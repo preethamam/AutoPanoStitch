@@ -5,20 +5,20 @@
 % Folder path
 if ismac
     % Code to run on Mac platform
-    folderPath = '../../../../../../../Team Work/Team CrackSTITCH/Datasets/Generic';
+    folderPath = '../../../../../../../../Team Work/Team CrackSTITCH/Datasets/Generic';
 elseif isunix
     % Code to run on Linux platform
-    folderPath = '../../../../../../../Team Work/Team CrackSTITCH/Datasets/Generic';
+    folderPath = '../../../../../../../../Team Work/Team CrackSTITCH/Datasets/Generic';
 elseif ispc
     % Code to run on Windows platform
-    folderPath = '..\..\..\..\..\..\Team Work\Team CrackSTITCH\Datasets\Generic';
+    folderPath = '..\..\..\..\..\..\..\Team Work\Team CrackSTITCH\Datasets\Generic';
 else
     disp('Platform not supported')
 end
 
 % Folder name that consists of the images set
 folderName = '';
-input.imageSaveFolder = '..\..\..\..\..\..\Team Work\Team CrackSTITCH\Results\AutoPanoStitch\Spherical 1 - MyTforms Maxmatches 300 MaxIter 100 Fglobal';
+input.imageSaveFolder = '..\..\..\..\..\..\..\Team Work\Team CrackSTITCH\Results\AutoPanoStitch\Spherical 2 - MyTforms Maxmatches 300 MaxIter 100 Fglobal';
 
 %% Inputs 2
 %--------------------------------------------------------------------------

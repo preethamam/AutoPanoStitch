@@ -251,7 +251,7 @@ In these examples, AutoPanoStitch is the most reliable of the four. They were ch
 
 # Run command
 
-Run `main.m` in the `Procedural Program` folder. Before the first run, set these in `inputs.m`:
+Run `main.m` in the `MATLAB/Procedural Program` folder. Before the first run, set these in `inputs.m`:
 
 * `folderPath`: the folder that contains your image sets, with one subfolder per set.
 * `folderName`: leave it empty (`''`) to stitch every set in `folderPath`.
@@ -263,9 +263,9 @@ You can download the whole Generic folder datasets in [AutoPanoStitch Stitching 
 
 Features can be matched in two ways:
 
-* Global (`input.matchFeaturesPairwise = 0`): matches the features of all images together, as in AutoStitch. `input.k` applies only to this mode. It uses compiled MEX files for 64-bit Windows and needs `opencv_world4120.dll`. The DLL (about 61 MB, from [OpenCV 4.12.0](https://github.com/opencv/opencv/releases/tag/4.12.0)) is in `Procedural Program/mex` and is stored with [Git LFS](https://git-lfs.com):
+* Global (`input.matchFeaturesPairwise = 0`): matches the features of all images together, as in AutoStitch. `input.k` applies only to this mode. It uses compiled MEX files for 64-bit Windows and needs `opencv_world4120.dll`. The DLL (about 61 MB, from [OpenCV 4.12.0](https://github.com/opencv/opencv/releases/tag/4.12.0)) is in `MATLAB/Procedural Program/mex` and is stored with [Git LFS](https://git-lfs.com):
   * Cloning: install Git LFS before you clone. In an existing clone, run `git lfs install` and then `git lfs pull`.
-  * Downloading a ZIP file: check the size of `opencv_world4120.dll` in `Procedural Program/mex`. It should be about 61 MB. If it is only about 130 bytes, it is a placeholder: download the DLL from the assets of [release 3.2.3](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch-MATLAB/releases/tag/3.2.3) and replace the placeholder with it.
+  * Downloading a ZIP file: check the size of `opencv_world4120.dll` in `MATLAB/Procedural Program/mex`. It should be about 61 MB. If it is only about 130 bytes, it is a placeholder: download the DLL from the assets of [release 3.2.3](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch-MATLAB/releases/tag/3.2.3) and replace the placeholder with it.
 * Pairwise (`input.matchFeaturesPairwise = 1`, default): matches the images pair by pair and needs no extra files. Use it on macOS and Linux, or if you do not want to download the DLL.
 
 Below is the full `inputs.m` with its default values. Apart from the folders, you can keep the defaults and change them only if needed.
@@ -278,20 +278,20 @@ Below is the full `inputs.m` with its default values. Apart from the folders, yo
 % Folder path
 if ismac
     % Code to run on Mac platform
-    folderPath = '../../../../../../../Team Work/Team CrackSTITCH/Datasets/Generic';
+    folderPath = '../../../../../../../../Team Work/Team CrackSTITCH/Datasets/Generic';
 elseif isunix
     % Code to run on Linux platform
-    folderPath = '../../../../../../../Team Work/Team CrackSTITCH/Datasets/Generic';
+    folderPath = '../../../../../../../../Team Work/Team CrackSTITCH/Datasets/Generic';
 elseif ispc
     % Code to run on Windows platform
-    folderPath = '..\..\..\..\..\..\Team Work\Team CrackSTITCH\Datasets\Generic';
+    folderPath = '..\..\..\..\..\..\..\Team Work\Team CrackSTITCH\Datasets\Generic';
 else
     disp('Platform not supported')
 end
 
 % Folder name that consists of the images set
 folderName = '';
-input.imageSaveFolder = '..\..\..\..\..\..\Team Work\Team CrackSTITCH\Results\AutoPanoStitch\Spherical 1 - MyTforms Maxmatches 300 MaxIter 100 Fglobal';
+input.imageSaveFolder = '..\..\..\..\..\..\..\Team Work\Team CrackSTITCH\Results\AutoPanoStitch\Spherical 2 - MyTforms Maxmatches 300 MaxIter 100 Fglobal';
 
 %% Inputs 2
 %--------------------------------------------------------------------------

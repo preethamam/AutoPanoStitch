@@ -19,7 +19,7 @@ node_modules
 *.PDF
 *.asv
 *.dll
-!Procedural Program/mex/opencv_world4120.dll
+!MATLAB/Procedural Program/mex/opencv_world4120.dll
 
 # Ignore files
 scrachPaper.m
@@ -35,7 +35,7 @@ scrachPaper.m
 !assets/dataset_samples_yellowstone.png
 !assets/grand_canyon_01.jpeg
 !assets/grand_canyon_02.jpeg
-!Procedural Program/requirements.txt
+!MATLAB/Procedural Program/requirements.txt
 
 # Ignore files related to API keys
 .env
