@@ -400,8 +400,8 @@ function total = addDetail(total, G, next, weight, sigma)
     %   total = addDetail(total, G, next, weight, sigma)
     %
     % Description
-    %   Is the same as
-    %   total + (G - pyramidUp(next, sigma)) .* weight, in one GPU pass.
+    %   Is the same as total + (G - pyramidUp(next, sigma)) .* weight, in one GPU
+    %   pass.
     %
     % Inputs
     %   total  - Sum over the previous images, h-by-w-by-3.

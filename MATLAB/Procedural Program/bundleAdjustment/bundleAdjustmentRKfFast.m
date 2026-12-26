@@ -207,7 +207,7 @@ function camera = addCamera(cameras, k, bestMatch, initialized, pairs, edges, op
     %
     % Description
     %   The rotation fits the matched rays (Kabsch / Wahba) of ALL edges to
-    %   already initialised images, not only of the best one:
+    %   already initialized images, not only of the best one:
     %   - Projecting K^-1 H K onto SO(3) fails when H is not close to a
     %     rotation (translating camera): the new camera then starts ~one
     %     image shift off and the first LM step can collapse f.
@@ -220,8 +220,8 @@ function camera = addCamera(cameras, k, bestMatch, initialized, pairs, edges, op
     % Inputs
     %   cameras     - 1-by-N struct array.
     %   k           - Index of the camera to add.
-    %   bestMatch   - Initialised image with the most matches to it.
-    %   initialized - Indices of the initialised cameras.
+    %   bestMatch   - Initialized image with the most matches to it.
+    %   initialized - Indices of the initialized cameras.
     %   pairs       - Struct array of image pairs with the field H.
     %   edges       - Struct array of matched points from buildEdges.
     %   opts        - Options struct (PaperExact: use the rotation of the best match).
@@ -412,14 +412,14 @@ function Rnew = rotationFromRaysMulti(edges, newCam, nbrs, cams)
     %
     % Description
     %   Absolute rotation R_new (world -> camera) that best maps the world rays
-    %   of the matches seen by already initialised neighbours onto the new
-    %   camera's rays, over every edge to those neighbours (orthogonal
+    %   of the matches seen by already initialized neighbors onto the new
+    %   camera's rays, over every edge to those neighbors (orthogonal
     %   Procrustes / Kabsch).
     %
     % Inputs
     %   edges  - Struct array of matched points from buildEdges.
-    %   newCam - Index of the camera to initialise.
-    %   nbrs   - Indices of its initialised neighbours (may be empty).
+    %   newCam - Index of the camera to initialize.
+    %   nbrs   - Indices of its initialized neighbors (may be empty).
     %   cams   - 1-by-N struct array with fields R, f, cx, cy.
     %
     % Outputs

@@ -11,7 +11,7 @@ function [cameras, rmse, it] = refineCameras(cameras, camList, seed, edges, opts
     %
     % Inputs
     %   cameras  - 1-by-N struct array with fields R, f, K, cx, cy.
-    %   camList  - Indices of the cameras to optimise.
+    %   camList  - Indices of the cameras to optimize.
     %   seed     - Index of the gauge camera (R fixed unless PaperExact).
     %   edges    - Struct array of matched points from buildEdges.
     %   opts     - Options struct (PaperExact, PriorSigmaF, OneDirection, Lambda0,
@@ -43,7 +43,7 @@ function [cameras, rmse, it] = refineCameras(cameras, camList, seed, edges, opts
     if isempty(E), return; end
 
     % Parameter layout: pidx(c,:) = columns of [tx ty tz f] in the state
-    % vector, 0 = not optimised. Seed keeps R fixed (only f free), except
+    % vector, 0 = not optimized. Seed keeps R fixed (only f free), except
     % with PaperExact (no gauge fixing).
     paper = opts.PaperExact;
     pidx = zeros(N, 4); P = 0;
@@ -126,7 +126,7 @@ function cams = applyDelta(cams, delta, camList, pidx, paper)
     %   cams    - 1-by-N struct array with fields R, f, K, cx, cy.
     %   delta   - P-by-1 parameter step.
     %   camList - Indices of the cameras to update.
-    %   pidx    - N-by-4 map to state columns [tx ty tz f] (0 = not optimised).
+    %   pidx    - N-by-4 map to state columns [tx ty tz f] (0 = not optimized).
     %   paper   - true: additive update of the absolute rotation vector;
     %             false: left-multiplicative update R <- expm([dtheta]x) R.
     %
@@ -226,11 +226,11 @@ function [cost, H, g, rmse, nBehind] = evaluateAll(cams, prep, pidx, P, sig, nee
     % Inputs
     %   cams  - 1-by-N struct array with fields R, f, cx, cy.
     %   prep  - Struct from prepareResiduals.
-    %   pidx  - N-by-4 map to state columns [tx ty tz f] (0 = not optimised).
-    %   P     - Number of optimised parameters.
+    %   pidx  - N-by-4 map to state columns [tx ty tz f] (0 = not optimized).
+    %   P     - Number of optimized parameters.
     %   sig   - Huber sigma in pixels (Inf = plain least squares).
     %   needJ - true: also compute H and g; false: cost only.
-    %   paper - true: Jacobians of the paper's parameterisation (Eq. 20-22).
+    %   paper - true: Jacobians of the paper's parameterization (Eq. 20-22).
     %
     % Outputs
     %   cost    - Total Huber cost.

@@ -191,9 +191,9 @@ function tree = maximumSpanningTree(G)
     %   tree = maximumSpanningTree(G)
     %
     % Description
-    %   Returns an undirected graph adjacency
-    %   matrix `tree` (N-by-N) representing the maximum spanning tree computed
-    %   from the input weight matrix G. Higher weights are preferred.
+    %   Returns an undirected graph adjacency matrix `tree` (N-by-N) representing the
+    %   maximum spanning tree computed from the input weight matrix G. Higher weights
+    %   are preferred.
     %
     % Inputs
     %   G    - N-by-N numeric weight matrix (e.g., match counts), symmetric or

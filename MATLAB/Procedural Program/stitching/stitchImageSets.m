@@ -7,8 +7,9 @@ function stitchImageSets(input, folders, selected)
     % Description
     %   With input.parallel.imageSets = 1, the sets are stitched one after another,
     %   and each uses all workers. Otherwise small sets are stitched at the same
-    %   time, one per worker. Sets with more than input.parallel.largeSet images are
-    %   always stitched alone, after the small ones.
+    %   time, one per worker: up to input.parallel.imageSets, or with 'auto' two per
+    %   GPU if the free RAM allows it. Sets with more than input.parallel.largeSet
+    %   images are always stitched alone, after the small ones.
     %
     % Inputs
     %   input    - Settings struct (see inputs.m). Uses parallel.
@@ -29,7 +30,7 @@ function stitchImageSets(input, folders, selected)
     end
 
     atOnce = input.parallel.imageSets;
-    if strcmpi(atOnce, 'auto'), atOnce = 2 * max(1, gpuDeviceCount); end
+    if strcmpi(atOnce, 'auto'), atOnce = automaticNumber(); end
     small = [];
 
     if atOnce > 1
@@ -52,6 +53,37 @@ function stitchImageSets(input, folders, selected)
 
     for number = selected
         stitchImageSet(input, folders(number), number);
+    end
+
+end
+
+function number = automaticNumber()
+    %AUTOMATICNUMBER Number of image sets that suits the GPUs and the free RAM.
+    %
+    % Syntax
+    %   number = automaticNumber()
+    %
+    % Description
+    %   Two sets per GPU, or two without a GPU, but not more than fit into the
+    %   free RAM with 5 GB each (2-5 GB were measured per worker).
+    %
+    % Outputs
+    %   number - Number of sets, at least 1.
+    %
+    % Notes
+    %   - The RAM is checked on Windows only, where MATLAB can read it.
+
+    number = 2 * max(1, gpuDeviceCount);
+    if ~ispc, return, end
+
+    [~, system] = memory;
+    freeGB = system.PhysicalMemory.Available / 2 ^ 30;
+    fitting = max(1, floor(freeGB / 5));
+
+    if fitting < number
+        fprintf('%.0f GB of RAM are free: stitching %d image set(s) at the same time instead of %d.\n', ...
+            freeGB, fitting, number);
+        number = fitting;
     end
 
 end

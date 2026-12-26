@@ -97,11 +97,12 @@ function [partner, nearest, second] = searchBinary(A, B, nBits, isExact)
     end
 
     if isExact
-        [~, partner, nearest, second] = nearest2HammingExhaustiveSuperfast(A, B, nBits);
+        [partner, nearest, second] = nearest2HammingExhaustiveMEX(A, B);
     else
-        [~, partner, nearest, second] = nearest2HammingExhaustiveOMP(A, B, nBits);
+        [partner, nearest, second] = nearest2HammingExhaustiveOMPMEX(A, B);
     end
 
+    second(~isfinite(second) | second == 0) = nBits; % no second neighbor
     nearest = (nearest / nBits) * 100;
     second = (second / nBits) * 100;
 end
@@ -129,20 +130,18 @@ function [partner, nearest, second] = searchNumeric(A, B, isExact, options)
     end
 
     if isExact
-        [~, partner, nearest, second] = nearest2SSDExhaustive(A, B);
+        [partner, nearest, second] = nearest2SSDExhaustive(A, B);
         return
     end
 
     switch lower(options.ApproxFloatNNMethod)
         case 'pca2nn'
-            search = struct('ApproxNumComponents', 48, 'UsePCA', true, 'BlockRows', 4000, ...
-                'UseParfor', true, 'UseGPU', true);
-            [~, partner, nearest, second] = nearest2ApproxFloatFast(A, B, search);
+            [partner, nearest, second] = nearest2ApproxFloatFast(A, B);
             return
         case 'kdtree'
-            [~, partner, nearest, second] = nearest2KDTree(A, B, options.ApproxKDBucketSize);
+            [partner, nearest, second] = nearest2KDTree(A, B, options.ApproxKDBucketSize);
         case 'subsetpdist2'
-            [~, partner, nearest, second] = nearest2SubsetPdist2(A, B, 12000);
+            [partner, nearest, second] = nearest2SubsetPdist2(A, B, 12000);
         otherwise
             error('matchFeaturesScratch:Method', 'Unknown nearest neighbor search: %s', options.ApproxFloatNNMethod);
     end
@@ -256,41 +255,11 @@ function [isBinary, A, B, nBits] = normalizeInputs(F1, F2)
 
 end
 
-function [idx1, idx2, d1, d2] = nearest2HammingExhaustiveSuperfast(Abytes, Bbytes, nBits)
-    %NEAREST2HAMMINGEXHAUSTIVESUPERFAST 2-NN under Hamming for binary features.
-    %
-    % Syntax
-    %   [idx1, idx2, d1, d2] = nearest2HammingExhaustiveSuperfast(Abytes,Bbytes,nBits)
-    %
-    % Description
-    %   Abytes,Bbytes are uint8 packed bit rows; distances are bit counts.
-    %
-    % Inputs
-    %   Abytes - N1-by-nbytes uint8 packed binary descriptors.
-    %   Bbytes - N2-by-nbytes uint8 packed binary descriptors.
-    %   nBits  - Scalar number of bits per descriptor.
-    %
-    % Outputs
-    %   idx1, idx2 - N1-by-1 idx1 = (1:N1)', idx2 = nearest row of B for each row of A.
-    %   d1, d2     - N1-by-1 first and second nearest Hamming distances (bit counts).
-
-    arguments
-        Abytes (:, :) uint8
-        Bbytes (:, :) uint8
-        nBits (1, 1) double {mustBeInteger, mustBePositive}
-    end
-
-    [idx2, d1, d2] = nearest2HammingExhaustiveMEX(Abytes, Bbytes);
-    idx1 = (1:size(Abytes, 1)).';
-    % guard second
-    d2(~isfinite(d2) | d2 == 0) = single(ceil(nBits));
-end
-
-function [idx1, idx2, d1, d2] = nearest2SSDExhaustive(A, B)
+function [idx2, d1, d2] = nearest2SSDExhaustive(A, B)
     %NEAREST2SSDEXHAUSTIVE 2-NN under SSD for float descriptors.
     %
     % Syntax
-    %   [idx1, idx2, d1, d2] = nearest2SSDExhaustive(A,B)
+    %   [idx2, d1, d2] = nearest2SSDExhaustive(A,B)
     %
     % Description
     %   Computes SSD in manageable blocks for memory efficiency.
@@ -300,8 +269,8 @@ function [idx1, idx2, d1, d2] = nearest2SSDExhaustive(A, B)
     %   B - N2-by-D numeric descriptors.
     %
     % Outputs
-    %   idx1, idx2 - N1-by-1 idx1 = (1:N1)', idx2 = nearest row of B for each row of A.
-    %   d1, d2     - N1-by-1 SSD distances for nearest and second-nearest.
+    %   idx2   - N1-by-1 nearest row of B for each row of A.
+    %   d1, d2 - N1-by-1 SSD distances for nearest and second-nearest.
 
     arguments
         A (:, :) {mustBeNumeric}
@@ -311,7 +280,6 @@ function [idx1, idx2, d1, d2] = nearest2SSDExhaustive(A, B)
     % Compute distances in chunks to control memory
     N1 = size(A, 1);
     N2 = size(B, 1);
-    % D = size(A, 2); % not used
     block = max(1, floor(1e7 / max(N2, 1))); % heuristic
     idx2 = zeros(N1, 1, 'uint32'); d1 = inf(N1, 1); d2 = inf(N1, 1);
 
@@ -333,15 +301,13 @@ function [idx1, idx2, d1, d2] = nearest2SSDExhaustive(A, B)
         d1(s:e) = best;
         d2(s:e) = second;
     end
-
-    idx1 = (1:N1).';
 end
 
-function [idx1, idx2, d1, d2] = nearest2SubsetPdist2(A, B, subset)
+function [idx2, d1, d2] = nearest2SubsetPdist2(A, B, subset)
     %NEAREST2SUBSETPDIST2 Approximate 2-NN via subset + pdist2.
     %
     % Syntax
-    %   [idx1, idx2, d1, d2] = nearest2SubsetPdist2(A,B,subset)
+    %   [idx2, d1, d2] = nearest2SubsetPdist2(A,B,subset)
     %
     % Description
     %   Returns Euclidean distances; caller may square to obtain SSD.
@@ -352,8 +318,8 @@ function [idx1, idx2, d1, d2] = nearest2SubsetPdist2(A, B, subset)
     %   subset - Scalar number of random candidate rows from B to consider.
     %
     % Outputs
-    %   idx1, idx2 - N1-by-1 idx1 = (1:N1)', idx2 = nearest row of B for each row of A.
-    %   d1, d2     - N1-by-1 Euclidean distances to those neighbors.
+    %   idx2   - N1-by-1 nearest row of B for each row of A.
+    %   d1, d2 - N1-by-1 Euclidean distances to those neighbors.
 
     arguments
         A (:, :) {mustBeNumeric}
@@ -379,17 +345,16 @@ function [idx1, idx2, d1, d2] = nearest2SubsetPdist2(A, B, subset)
         I = [I; I(1, :)];
     end
 
-    idx1 = (1:size(A, 1)).';
     idx2 = uint32(candB(I(1, :)).'); % map back into original B
     d1 = D(1, :).';
     d2 = D(2, :).';
 end
 
-function [idx1, idx2, d1, d2] = nearest2KDTree(A, B, bucketSize)
+function [idx2, d1, d2] = nearest2KDTree(A, B, bucketSize)
     %NEAREST2KDTREE KD-tree based 2-NN for float descriptors.
     %
     % Syntax
-    %   [idx1, idx2, d1, d2] = nearest2KDTree(A,B,bucketSize)
+    %   [idx2, d1, d2] = nearest2KDTree(A,B,bucketSize)
     %
     % Description
     %   Returns Euclidean distances; caller may square for SSD.
@@ -400,8 +365,8 @@ function [idx1, idx2, d1, d2] = nearest2KDTree(A, B, bucketSize)
     %   bucketSize - Integer BucketSize passed to createns.
     %
     % Outputs
-    %   idx1, idx2 - N1-by-1 idx1 = (1:N1)', idx2 = nearest row of B for each row of A.
-    %   d1, d2     - N1-by-1 Euclidean distances to first and second neighbors.
+    %   idx2   - N1-by-1 nearest row of B for each row of A.
+    %   d1, d2 - N1-by-1 Euclidean distances to first and second neighbors.
 
     arguments
         A (:, :) {mustBeNumeric}
@@ -409,9 +374,6 @@ function [idx1, idx2, d1, d2] = nearest2KDTree(A, B, bucketSize)
         bucketSize (1, 1) double {mustBeInteger, mustBePositive}
     end
 
-    idx1 = (1:size(A, 1)).';
-
-    % Primary: KD-tree with BucketSize
     Mdl = createns(B, 'NSMethod', 'kdtree', 'Distance', 'euclidean', 'BucketSize', bucketSize);
     [nbrIdx, nbrDist] = knnsearch(Mdl, A, 'K', 2); % Euclidean distances
 
@@ -421,142 +383,96 @@ function [idx1, idx2, d1, d2] = nearest2KDTree(A, B, bucketSize)
 
 end
 
-function [idx1, idx2, dBest, dSecond] = nearest2ApproxFloatFast(A, B, opts)
+function [partner, nearest, second] = nearest2ApproxFloatFast(A, B)
     %NEAREST2APPROXFLOATFAST Fast approximate 2-NN for float descriptors.
     %
     % Syntax
-    %   [idx1, idx2, dBest, dSecond] = nearest2ApproxFloatFast(A,B,opts)
+    %   [partner, nearest, second] = nearest2ApproxFloatFast(A, B)
     %
     % Description
-    %   Strategy: optional PCA, L2-normalize, block GEMM, then take top-2.
-    %   opts fields (defaults shown):
-    %     .ApproxNumComponents  (48)
-    %     .UsePCA               (true)
-    %     .BlockRows            (4000)
-    %     .UseParfor            (true)
-    %     .UseGPU               (false)
+    %   Reduces the descriptors to 48 principal components, scales them to unit
+    %   length and compares them in blocks of rows, on the GPU if there is one.
     %
     % Inputs
-    %   A    - N1-by-D numeric descriptors.
-    %   B    - N2-by-D numeric descriptors.
-    %   opts - Options struct (fields described above).
+    %   A - N1-by-D numeric descriptors.
+    %   B - N2-by-D numeric descriptors.
     %
     % Outputs
-    %   idx1, idx2 - N1-by-1 idx1 = (1:N1)', idx2 = nearest row of B for each row of A.
-    %   dBest, dSecond - N1-by-1 SSD between unit vectors, nearest and second nearest.
+    %   partner         - N1-by-1 nearest row of B for each row of A.
+    %   nearest, second - N1-by-1 SSD between unit vectors.
 
     arguments
         A (:, :) {mustBeNumeric}
         B (:, :) {mustBeNumeric}
-        opts (1, 1) struct
     end
 
-    if ~isfield(opts, 'ApproxNumComponents'), opts.ApproxNumComponents = 48; end
-    if ~isfield(opts, 'UsePCA'), opts.UsePCA = true; end
-    if ~isfield(opts, 'BlockRows'), opts.BlockRows = 4000; end
-    if ~isfield(opts, 'UseParfor'), opts.UseParfor = true; end
-    if ~isfield(opts, 'UseGPU'), opts.UseGPU = false; end
-
-    % -------- 0) cast to single --------
+    numComponents = 48;
+    blockRows = 4000;
     A = single(A); B = single(B);
 
-    % -------- 1) PCA (on B), then project A with same basis ------
-    if opts.UsePCA && size(A, 2) > opts.ApproxNumComponents
-        % center B, compute PCA basis
-        muB = mean(B, 1, 'omitnan');
-        [coeff, ~, ~, ~, ~, ~] = pca(bsxfun(@minus, B, muB), ...
-            'NumComponents', opts.ApproxNumComponents);
-        B = bsxfun(@minus, B, muB) * coeff;
-        A = bsxfun(@minus, A, muB) * coeff;
+    if size(A, 2) > numComponents % principal components of B for both sets
+        center = mean(B, 1, 'omitnan');
+        basis = pca(B - center, 'NumComponents', numComponents);
+        A = (A - center) * basis;
+        B = (B - center) * basis;
     end
 
-    % -------- 2) L2 normalize (so SSD ranking == cos-sim ranking) ------
-    A = bsxfun(@rdivide, A, sqrt(sum(A .^ 2, 2)) + eps('single'));
-    B = bsxfun(@rdivide, B, sqrt(sum(B .^ 2, 2)) + eps('single'));
+    % Unit vectors: the SSD and the cosine similarity give the same order
+    A = normalizeRowsL2(A); B = normalizeRowsL2(B);
 
     N1 = size(A, 1);
-    idx1 = (1:N1).';
-    idx2 = zeros(N1, 1, 'uint32');
-    dBest = inf(N1, 1, 'single');
-    dSecond = inf(N1, 1, 'single');
+    useGPU = canUseGPU();
 
-    blk = opts.BlockRows;
-    nBlocks = ceil(N1 / blk);
-
-    useGPU = opts.UseGPU && canUseGPU();
-    usePar = opts.UseParfor && (nBlocks > 1);
-
-    if usePar
-        % parallel over blocks
-        idx2Parts = cell(nBlocks, 1);
-        dBestParts = cell(nBlocks, 1);
-        dSecParts = cell(nBlocks, 1);
-
-        parfor bi = 1:nBlocks
-            s = (bi - 1) * blk + 1; e = min(bi * blk, N1);
-            [idx2Parts{bi}, dBestParts{bi}, dSecParts{bi}] = doBlock(A(s:e, :), B, useGPU);
-        end
-
-        idx2 = vertcat(idx2Parts{:});
-        dBest = vertcat(dBestParts{:});
-        dSecond = vertcat(dSecParts{:});
-
-    else
-
-        for s = 1:blk:N1
-            e = min(s + blk - 1, N1);
-            [idx2(s:e), dBest(s:e), dSecond(s:e)] = doBlock(A(s:e, :), B, useGPU);
-        end
-
+    if N1 <= blockRows
+        [partner, nearest, second] = nearest2UnitVectors(A, B, useGPU);
+        return
     end
 
+    numBlocks = ceil(N1 / blockRows);
+    parts = cell(numBlocks, 3);
+
+    parfor k = 1:numBlocks
+        rows = (k - 1) * blockRows + 1:min(k * blockRows, N1);
+        [partner, nearest, second] = nearest2UnitVectors(A(rows, :), B, useGPU); %#ok<PFBNS>
+        parts(k, :) = {partner, nearest, second};
+    end
+
+    partner = vertcat(parts{:, 1}); nearest = vertcat(parts{:, 2}); second = vertcat(parts{:, 3});
 end
 
-% convert cosine similarity to SSD on unit vectors:
-%   ||a-b||^2 = 2 - 2*(a·b)
-function [idBlock, d1Block, d2Block] = doBlock(Ablk, Bfull, useGPUflag)
-    %DOBLOCK Helper to compute 2-NN for a block, CPU or GPU path.
+function [partner, nearest, second] = nearest2UnitVectors(A, B, useGPU)
+    %NEAREST2UNITVECTORS Exact 2-NN of unit vectors on the CPU or the GPU.
     %
     % Syntax
-    %   [idBlock, d1Block, d2Block] = doBlock(Ablk,Bfull,useGPUflag)
+    %   [partner, nearest, second] = nearest2UnitVectors(A, B, useGPU)
+    %
+    % Description
+    %   For unit vectors, ||a - b||^2 = 2 - 2 * (a . b).
     %
     % Inputs
-    %   Ablk      - M-by-D block of descriptors from A.
-    %   Bfull     - N2-by-D full B matrix
-    %   useGPUflag- logical flag: compute on GPU if true.
+    %   A      - M-by-D unit vectors.
+    %   B      - N2-by-D unit vectors.
+    %   useGPU - true: compute on the GPU.
     %
     % Outputs
-    %   idBlock   - M-by-1 indices of nearest neighbor in Bfull (uint32).
-    %   d1Block   - M-by-1 first neighbor distance (converted metric).
-    %   d2Block   - M-by-1 second neighbor distance.
+    %   partner         - M-by-1 nearest row of B for each row of A (uint32).
+    %   nearest, second - M-by-1 squared distances (SSD).
 
     arguments
-        Ablk (:, :) {mustBeNumeric}
-        Bfull (:, :) {mustBeNumeric}
-        useGPUflag (1, 1) logical
+        A (:, :) {mustBeNumeric}
+        B (:, :) {mustBeNumeric}
+        useGPU (1, 1) logical
     end
 
-    if useGPUflag
-        GA = gpuArray(Ablk);
-        GB = gpuArray(Bfull);
-        G = GA * GB.'; % rows-by-N2 cosine sim
-        % top-2 along 2nd dimension
-        [sim1, id1] = max(G, [], 2);
-        G(sub2ind(size(G), (1:size(G, 1))', id1)) = -inf('single');
-        [sim2, ~] = max(G, [], 2);
-        idBlock = gather(uint32(id1));
-        d1Block = gather(single(2 - 2 * sim1));
-        d2Block = gather(single(2 - 2 * sim2));
-    else
-        G = Ablk * Bfull.'; % BLAS sgemm, multi-threaded
-        [sim1, id1] = max(G, [], 2);
-        G(sub2ind(size(G), (1:size(G, 1))', id1)) = -inf('single');
-        [sim2, ~] = max(G, [], 2);
-        idBlock = uint32(id1);
-        d1Block = single(2 - 2 * sim1);
-        d2Block = single(2 - 2 * sim2);
-    end
+    if useGPU, A = gpuArray(A); B = gpuArray(B); end
 
+    similarity = A * B.';
+    [best, partner] = max(similarity, [], 2);
+    similarity(sub2ind(size(similarity), (1:size(similarity, 1))', partner)) = -inf('single');
+
+    partner = gather(uint32(partner));
+    nearest = gather(2 - 2 * best);
+    second = gather(2 - 2 * max(similarity, [], 2));
 end
 
 function tf = canUseGPU()
@@ -573,32 +489,6 @@ function tf = canUseGPU()
     catch
         tf = false;
     end
-end
-
-function [idx1, idx2, d1, d2] = nearest2HammingExhaustiveOMP(Abytes, Bbytes, nBits)
-    %NEAREST2HAMMINGEXHAUSTIVEOMP 2-NN under Hamming on several threads (OpenMP).
-    %
-    % Syntax
-    %   [idx1, idx2, d1, d2] = nearest2HammingExhaustiveOMP(Abytes, Bbytes, nBits)
-    %
-    % Inputs
-    %   Abytes - N1-by-nbytes uint8 packed binary descriptors.
-    %   Bbytes - N2-by-nbytes uint8 packed binary descriptors.
-    %   nBits  - Number of bits per descriptor.
-    %
-    % Outputs
-    %   idx1, idx2 - N1-by-1 idx1 = (1:N1)', idx2 = nearest row of B for each row of A.
-    %   d1, d2     - N1-by-1 first and second nearest Hamming distances (bit counts).
-
-    arguments
-        Abytes (:, :) uint8
-        Bbytes (:, :) uint8
-        nBits (1, 1) double {mustBeInteger, mustBePositive}
-    end
-
-    [idx2, d1, d2] = nearest2HammingExhaustiveOMPMEX(Abytes, Bbytes);
-    idx1 = (1:size(Abytes, 1)).';
-    d2(~isfinite(d2) | d2 == 0) = single(ceil(nBits));
 end
 
 function [packed, nBits] = packBits(unpacked01)

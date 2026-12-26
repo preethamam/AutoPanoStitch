@@ -200,7 +200,7 @@ end
 % Levenberg-Marquardt (Eq. 17-18)
 % ======================================================================
 function [Gst, it, lambda] = runLM(Gst, obs, sel, inSet, seed, B, sig, delta, lambda, maxIters, tol)
-    %RUNLM Levenberg-Marquardt minimisation of the robust transfer error.
+    %RUNLM Levenberg-Marquardt minimization of the robust transfer error.
     %
     % Syntax
     %   [Gst, it, lambda] = runLM(Gst, obs, sel, inSet, seed, B, sig, delta, ...
@@ -215,7 +215,7 @@ function [Gst, it, lambda] = runLM(Gst, obs, sel, inSet, seed, B, sig, delta, la
     %   Gst      - 3x3xN image-to-canvas homographies.
     %   obs      - Observation struct from buildObservations.
     %   sel      - 1-by-T logical mask of the observations to use.
-    %   inSet    - 1-by-N logical mask of the images to optimise.
+    %   inSet    - 1-by-N logical mask of the images to optimize.
     %   seed     - Index of the fixed (gauge) image.
     %   B        - 3x3xP basis of the local update.
     %   sig      - 1-by-P prior standard deviations.

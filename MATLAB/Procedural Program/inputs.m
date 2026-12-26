@@ -29,7 +29,7 @@ input.files.writeLog = true;                            % Write command window o
 input.parallel.numWorkers = str2double(getenv('NUMBER_OF_PROCESSORS')); % Number of parallel workers; limited to the size of the 'Processes' profile
 input.parallel.poolType = 'processes';                  % 'processes' | 'threads' (MATLAB's SIFT does not run on threads)
 input.parallel.imageSets = 'auto';                           % Image sets stitched at the same time: 1 - one after another
-                                                        % 'auto' - two per GPU | N - up to N sets. For many small sets
+                                                        % 'auto' - two per GPU if the RAM allows | N - up to N sets
 input.parallel.largeSet = 10;                           % Sets with more images are always stitched alone, with all workers
 input.parallel.maxGPUs = Inf;                           % Largest number of GPUs that work together | Inf - all | 1 - one GPU
                                                         % Only large jobs (matching, panoramas) use several GPUs; the result is the same
@@ -162,7 +162,7 @@ input.panorama.planarWideAction = 'cylindrical';        % Planar projection of a
 %% Gain compensation
 %--------------------------------------------------------------------------
 input.gains.enabled = true;                             % One gain per image and color channel: true | false
-input.gains.sigmaN = 10;                                % Standard deviations of the normalised intensity error
+input.gains.sigmaN = 10;                                % Standard deviations of the normalized intensity error
 input.gains.sigmaG = 0.1;                               % Standard deviations of the gain
 input.gains.perBlock = true;                            % seamFinder = 'graphcut' only: gain per image block, reduces vignetting. true | false
 

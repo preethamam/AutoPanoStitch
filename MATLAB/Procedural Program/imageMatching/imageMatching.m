@@ -191,7 +191,7 @@ function links = closeLoops(links, isWeak, N)
     %   The focal length then drifts and both ends show the same scene. A weak pair
     %   is kept only if its images are already in the same panorama and at least
     %   minHops links apart, so weak pairs never join separate panoramas or add
-    %   redundant links between neighbours.
+    %   redundant links between neighbors.
     %
     % Inputs
     %   links  - Struct array of accepted and weak pairs.

@@ -43,7 +43,8 @@ function [canvas, mode] = panoramaCanvas(cameras, imgSize, mode, refIdx, opts)
     %            'cylindrical' (opts.planarWideAction). 'auto' becomes the
     %            chosen projection, 'planar' for flat scans.
     %
-    % See also: projectionNames, raysToSurface, renderPanorama, warpToCanvas
+    % See also: angularBounds, projectionNames, raysToSurface, renderPanorama,
+    %           viewToward, warpToCanvas
 
     arguments
         cameras struct
@@ -269,7 +270,7 @@ function canvas = turnCanvas(canvas, cameras, imgSize, mode, opts)
     switch lower(mode)
         case {'cylindrical', 'transversecylindrical'}
             canvas.surface = 'cylinder';
-            [thetaMin, thetaMax, low, high] = cylindricalBounds(cameras, imgSize);
+            [thetaMin, thetaMax, low, high] = angularBounds(cameras, imgSize, 'height');
 
             if canvas.transposed
                 [low, high] = limitRange(low, high, tand(80), mode, 'more than 80 deg left or right');
@@ -277,10 +278,10 @@ function canvas = turnCanvas(canvas, cameras, imgSize, mode, opts)
 
         case {'spherical', 'transversespherical'}
             canvas.surface = 'sphere';
-            [thetaMin, thetaMax, low, high] = sphericalBounds(cameras, imgSize);
+            [thetaMin, thetaMax, low, high] = angularBounds(cameras, imgSize);
         case {'mercator', 'transversemercator'}
             canvas.surface = 'mercator';
-            [thetaMin, thetaMax, low, high] = sphericalBounds(cameras, imgSize);
+            [thetaMin, thetaMax, low, high] = angularBounds(cameras, imgSize);
             [low, high] = limitRange(asinh(tan(low)), asinh(tan(high)), asinh(tand(85)), ...
                 mode, ['more than 85 deg ', side]);
         otherwise
@@ -399,7 +400,7 @@ function limits = surfaceLimits(rays, Rview, canvas, largest, mode, hiddenPart)
     %   limits = surfaceLimits(rays, Rview, canvas, largest, mode, hiddenPart)
     %
     % Description
-    %   warns when more than 1% of the sample points are not shown.
+    %   Warns when more than 1% of the sample points are not shown.
     %
     % Inputs
     %   rays       - 3-by-P-by-N world directions from imageRays.
@@ -446,8 +447,7 @@ function [low, high] = limitRange(low, high, largest, mode, hiddenPart)
     %   [low, high] = limitRange(low, high, largest, mode, hiddenPart)
     %
     % Description
-    %   Warns when
-    %   the bounds are cut.
+    %   Warns when the bounds are cut.
     %
     % Inputs
     %   low, high  - Bounds in surface units.
@@ -503,7 +503,7 @@ function mode = chooseProjection(cameras, imgSize)
     end
 
     % Bounds must not wrap at +/-180 deg
-    [thetaMin, thetaMax, phiMin, phiMax] = sphericalBounds(moveSeamToGap(cameras, imgSize), imgSize);
+    [thetaMin, thetaMax, phiMin, phiMax] = angularBounds(moveSeamToGap(cameras, imgSize), imgSize);
     mode = 'spherical';
 
     if max(abs([phiMin, phiMax])) <= pi / 4
@@ -545,56 +545,25 @@ function canvas = flatCanvas(canvas, cameras, imgSize)
     end
 
     N = numel(cameras);
-    xLimits = zeros(N, 2); yLimits = zeros(N, 2);
+    corners = zeros(3, 4, N);
 
     for i = 1:N
         H = cameras(i).H2refined;
-        [xLimits(i, :), yLimits(i, :)] = outputLimitsScratch(H, [1, imgSize(i, 2)], [1, imgSize(i, 1)]);
-        side = sign(H(3, :) * [imgSize(i, 2) / 2; imgSize(i, 1) / 2; 1]); % side of the image center
+        h = imgSize(i, 1); w = imgSize(i, 2);
+        corners(:, :, i) = H * [1 w w 1; 1 1 h h; 1 1 1 1];
+        side = sign(H(3, :) * [w / 2; h / 2; 1]); % side of the image center
         canvas.toImage(:, :, i) = side * (H \ eye(3));
     end
 
-    low = [min(xLimits(:, 1)), min(yLimits(:, 1))];
-    extent = [max(xLimits(:, 2)), max(yLimits(:, 2))] - low;
+    corners = corners(1:2, :) ./ corners(3, :);
+    corners = corners(:, all(isfinite(corners), 1));
+    low = min(corners, [], 2)';
+    extent = max(corners, [], 2)' - low;
     canvas.surface = 'flat';
     canvas.size = max(1, round(fliplr(extent)));
     canvas.origin = low;
     canvas.scale = fliplr(canvas.size) ./ extent;
     canvas.anglePower = 0;
-end
-
-function rays = imageRays(cams, imgSize, edgePoints)
-    %IMAGERAYS World directions of sample points in every image.
-    %
-    % Syntax
-    %   rays = imageRays(cams, imgSize, edgePoints)
-    %
-    % Inputs
-    %   cams       - Struct array of camera parameters (K, R world-to-camera).
-    %   imgSize    - N-by-3 array of per-image sizes.
-    %   edgePoints - Number of extra points on each image edge.
-    %
-    % Outputs
-    %   rays - 3-by-P-by-N directions (not normalized): a 48-by-32 grid and the
-    %          edge points of each image.
-
-    arguments
-        cams struct
-        imgSize (:, 3) {mustBeNumeric}
-        edgePoints (1, 1) double {mustBeInteger, mustBeNonnegative} = 0
-    end
-
-    rays = zeros(3, 48 * 32 + 4 * edgePoints, numel(cams));
-
-    for i = 1:numel(cams)
-        H = imgSize(i, 1); W = imgSize(i, 2);
-        [u, v] = meshgrid(linspace(1, W, 48), linspace(1, H, 32));
-        xe = linspace(1, W, edgePoints); ye = linspace(1, H, edgePoints);
-        low = ones(1, edgePoints);
-        u = [u(:)', xe, xe, low, W * low]; v = [v(:)', low, H * low, ye, ye];
-        rays(:, :, i) = cams(i).R' * (cams(i).K \ [u; v; ones(1, numel(u))]);
-    end
-
 end
 
 function limits = viewLimits(rays, Rview, surface, opts)
@@ -604,8 +573,8 @@ function limits = viewLimits(rays, Rview, surface, opts)
     %   limits = viewLimits(rays, Rview, surface, opts)
     %
     % Description
-    %   Ignores a few percent of
-    %   the points of each image, which removes extreme stretch.
+    %   Ignores a few percent of the points of each image, which removes extreme
+    %   stretch.
     %
     % Inputs
     %   rays    - 3-by-P-by-N world directions from imageRays.
@@ -687,71 +656,6 @@ function limits = padLimits(limits, opts)
     limits = limits + [-pad; pad];
 end
 
-function cams = moveSeamToGap(cams, imgSize)
-    %MOVESEAMTOGAP Rotate the world about +Y so the canvas cut lies in a gap.
-    %
-    % Syntax
-    %   cams = moveSeamToGap(cams, imgSize)
-    %
-    % Description
-    %   Finds the widest range of azimuth
-    %   that no image covers and turns all cameras about the vertical (Y) axis
-    %   so that this range is centred on theta = +/-180 deg, where the
-    %   cylindrical/spherical canvas is cut. Otherwise a panorama of slightly
-    %   less than 360 deg is cut through an image and the empty range shows up
-    %   as a black band inside the canvas.
-    %   Cameras are returned unchanged when there is no gap (closed 360 deg
-    %   panorama) or when the cut already lies in an uncovered range.
-    %
-    % Inputs
-    %   cams    - Struct array of camera parameters (K, R world-to-camera).
-    %   imgSize - N-by-3 array of per-image sizes.
-    %
-    % Outputs
-    %   cams    - Cameras with R replaced by R * Ry (relative poses unchanged).
-
-    arguments
-        cams struct
-        imgSize (:, 3) {mustBeNumeric}
-    end
-
-    nBins = 3600; % 0.1 deg azimuth bins, bin 1 starts at -180 deg
-    binW = 2 * pi / nBins;
-    covered = false(1, nBins);
-
-    for i = 1:numel(cams)
-        H = imgSize(i, 1); W = imgSize(i, 2);
-        [U, V] = meshgrid(linspace(1, W, 48), linspace(1, H, 32));
-        rayW = cams(i).R' * (cams(i).K \ [U(:)'; V(:)'; ones(1, numel(U))]);
-        theta = atan2(rayW(1, :), rayW(3, :));
-
-        % Azimuth interval of this image, measured from its optical axis
-        thetaC = atan2(cams(i).R(3, 1), cams(i).R(3, 3));
-        rel = mod(theta - thetaC + pi, 2 * pi) - pi;
-        b = floor((thetaC + min(rel) + pi) / binW):floor((thetaC + max(rel) + pi) / binW);
-        covered(mod(b, nBins) + 1) = true;
-    end
-
-    if all(covered) || ~any(covered) || ~(covered(1) && covered(end))
-        return
-    end
-
-    % Widest circular run of uncovered bins (bin 1 is covered: no wrap-around)
-    d = diff([false, ~covered, false]);
-    runStart = find(d == 1); runEnd = find(d == -1) - 1;
-    [~, k] = max(runEnd - runStart);
-    gapCentre = (runStart(k) + runEnd(k) - 1) / 2 * binW + binW / 2 - pi;
-
-    % New azimuth = old azimuth + a, with gapCentre + a = pi
-    a = pi - gapCentre;
-    Ry = [cos(a), 0, sin(a); 0, 1, 0; -sin(a), 0, cos(a)];
-
-    for i = 1:numel(cams)
-        cams(i).R = cams(i).R * Ry';
-    end
-
-end
-
 function [thetaMin, thetaMax] = padAzimuth(thetaMin, thetaMax, margin)
     %PADAZIMUTH Add a margin to the azimuth range, up to one full turn.
     %
@@ -759,9 +663,8 @@ function [thetaMin, thetaMax] = padAzimuth(thetaMin, thetaMax, margin)
     %   [thetaMin, thetaMax] = padAzimuth(thetaMin, thetaMax, margin)
     %
     % Description
-    %   Widens the
-    %   range by margin (a fraction of it) on both sides. A range over 360 deg
-    %   would show the same scene, and its image boxes, at both canvas ends.
+    %   Widens the range by margin (a fraction of it) on both sides. A range over 360
+    %   deg would show the same scene, and its image boxes, at both canvas ends.
     %
     % Inputs
     %   thetaMin, thetaMax - Azimuth bounds (radians).
@@ -781,54 +684,6 @@ function [thetaMin, thetaMax] = padAzimuth(thetaMin, thetaMax, margin)
     thetaMin = mid - span / 2; thetaMax = mid + span / 2;
 end
 
-function [thetaMin, thetaMax, heightMin, heightMax] = cylindricalBounds(cams, imgSize)
-    %CYLINDRICALBOUNDS Cylindrical bounds over all cameras.
-    %
-    % Syntax
-    %   [thetaMin, thetaMax, heightMin, heightMax] = cylindricalBounds(cams, imgSize)
-    %
-    % Inputs
-    %   cams    - Struct array of camera parameters (K, R world-to-camera).
-    %   imgSize - N-by-3 array of per-image sizes.
-    %
-    % Outputs
-    %   thetaMin, thetaMax - Azimuth bounds (radians).
-    %   heightMin, heightMax - Height bounds (normalized plane units).
-
-    arguments
-        cams struct
-        imgSize (:, 3) {mustBeNumeric}
-    end
-
-    rays = reshape(imageRays(cams, imgSize), 3, []);
-    [thetaMin, thetaMax] = bounds(atan2(rays(1, :), rays(3, :)));
-    [heightMin, heightMax] = bounds(rays(2, :) ./ hypot(rays(1, :), rays(3, :)));
-end
-
-function [thetaMin, thetaMax, phiMin, phiMax] = sphericalBounds(cams, imgSize)
-    %SPHERICALBOUNDS Spherical bounds over all cameras.
-    %
-    % Syntax
-    %   [thetaMin, thetaMax, phiMin, phiMax] = sphericalBounds(cams, imgSize)
-    %
-    % Inputs
-    %   cams    - Struct array of camera parameters (K, R world-to-camera).
-    %   imgSize - N-by-3 array of per-image sizes.
-    %
-    % Outputs
-    %   thetaMin, thetaMax - Azimuth bounds (radians).
-    %   phiMin, phiMax - Elevation bounds (radians).
-
-    arguments
-        cams struct
-        imgSize (:, 3) {mustBeNumeric}
-    end
-
-    rays = reshape(imageRays(cams, imgSize), 3, []);
-    [thetaMin, thetaMax] = bounds(atan2(rays(1, :), rays(3, :)));
-    [phiMin, phiMax] = bounds(atan2(rays(2, :), hypot(rays(1, :), rays(3, :))));
-end
-
 function [isWide, spanDeg] = exceedsPlane(cams, imgSize)
     %EXCEEDSPLANE Check whether a panorama is too wide for a planar projection.
     %
@@ -836,10 +691,9 @@ function [isWide, spanDeg] = exceedsPlane(cams, imgSize)
     %   [isWide, spanDeg] = exceedsPlane(cams, imgSize)
     %
     % Description
-    %   Is true when the images
-    %   cover 180 deg or more of azimuth and also do not fit in front of the
-    %   mean viewing direction. The second test keeps narrow panoramas that
-    %   look steeply up or down, whose azimuth range is large near the pole.
+    %   Is true when the images cover 180 deg or more of azimuth and also do not fit
+    %   in front of the mean viewing direction. The second test keeps narrow panoramas
+    %   that look steeply up or down, whose azimuth range is large near the pole.
     %
     % Inputs
     %   cams    - Struct array of camera parameters (K, R world-to-camera).
@@ -855,7 +709,7 @@ function [isWide, spanDeg] = exceedsPlane(cams, imgSize)
     end
 
     % Bounds must not wrap at +/-180 deg
-    [thetaMin, thetaMax] = sphericalBounds(moveSeamToGap(cams, imgSize), imgSize);
+    [thetaMin, thetaMax] = angularBounds(moveSeamToGap(cams, imgSize), imgSize);
     spanDeg = rad2deg(thetaMax - thetaMin);
     isWide = false;
     if spanDeg < 180, return, end
@@ -882,13 +736,12 @@ function Rview = centeredView(cams, imgSize, Rfallback)
     %   Rview = centeredView(cams, imgSize, Rfallback)
     %
     % Description
-    %   Returns the world->view
-    %   rotation whose optical axis bisects the azimuth and elevation ranges
-    %   covered by the images. The rectilinear stretch grows as 1/cos(angle)^2
-    %   away from the axis, so equal angles on both sides give the smallest
-    %   worst-case stretch. The view has no roll (world Y stays vertical).
-    %   A panorama of 180 deg or more does not fit on a plane from any
-    %   direction; Rfallback is returned in that case.
+    %   Returns the world->view rotation whose optical axis bisects the azimuth and
+    %   elevation ranges covered by the images. The rectilinear stretch grows as
+    %   1/cos(angle)^2 away from the axis, so equal angles on both sides give the
+    %   smallest worst-case stretch. The view has no roll (world Y stays vertical). A
+    %   panorama of 180 deg or more does not fit on a plane from any direction;
+    %   Rfallback is returned in that case.
     %
     % Inputs
     %   cams      - Struct array of camera parameters (K, R world-to-camera).
@@ -905,7 +758,7 @@ function Rview = centeredView(cams, imgSize, Rfallback)
     end
 
     % Bounds must not wrap at +/-180 deg
-    [thetaMin, thetaMax] = sphericalBounds(moveSeamToGap(cams, imgSize), imgSize);
+    [thetaMin, thetaMax] = angularBounds(moveSeamToGap(cams, imgSize), imgSize);
 
     if thetaMax - thetaMin >= pi
         Rview = Rfallback;
@@ -915,43 +768,6 @@ function Rview = centeredView(cams, imgSize, Rfallback)
     Rview = viewToward(cams, imgSize);
 end
 
-function Rview = viewToward(cams, imgSize, pitch)
-    %VIEWTOWARD View without roll towards the middle azimuth of the panorama.
-    %
-    % Syntax
-    %   Rview = viewToward(cams, imgSize)
-    %   Rview = viewToward(cams, imgSize, pitch)
-    %
-    % Description
-    %   Looks at the middle elevation as well, or up or down by the angle pitch.
-    %
-    % Inputs
-    %   cams    - Struct array of camera parameters (K, R world-to-camera).
-    %   imgSize - N-by-3 array of per-image sizes.
-    %   pitch   - Elevation in radians, positive: down (default: middle).
-    %
-    % Outputs
-    %   Rview   - 3-by-3 world->view rotation.
-
-    arguments
-        cams struct
-        imgSize (:, 3) {mustBeNumeric}
-        pitch (1, 1) double = NaN
-    end
-
-    % Bounds must not wrap at +/-180 deg. The returned view is expressed in the
-    % original world frame: undo the azimuth shift through the first camera.
-    shifted = moveSeamToGap(cams, imgSize);
-    [thetaMin, thetaMax, phiMin, phiMax] = sphericalBounds(shifted, imgSize);
-
-    t = (thetaMin + thetaMax) / 2; p = (phiMin + phiMax) / 2;
-    if ~isnan(pitch), p = pitch; end
-    Rview = [cos(t), 0, -sin(t); ...
-                 -sin(p) * sin(t), cos(p), -sin(p) * cos(t); ...
-                 cos(p) * sin(t), sin(p), cos(p) * cos(t)];
-    Rview = Rview * shifted(1).R' * cams(1).R;
-end
-
 function [hMin, hMax] = viewHeight(cams, imgSize, Rview)
     %VIEWHEIGHT Scene height range around a view, without planar stretch.
     %
@@ -959,9 +775,8 @@ function [hMin, hMax] = viewHeight(cams, imgSize, Rview)
     %   [hMin, hMax] = viewHeight(cams, imgSize, Rview)
     %
     % Description
-    %   Returns the cylindrical
-    %   height range (tangent of the elevation) in the frame of the view. On
-    %   the optical axis it equals the planar coordinate v.
+    %   Returns the cylindrical height range (tangent of the elevation) in the frame
+    %   of the view. On the optical axis it equals the planar coordinate v.
     %
     % Inputs
     %   cams    - Struct array of camera parameters (K, R world-to-camera).
@@ -981,5 +796,5 @@ function [hMin, hMax] = viewHeight(cams, imgSize, Rview)
         cams(i).R = cams(i).R * Rview';
     end
 
-    [~, ~, hMin, hMax] = cylindricalBounds(cams, imgSize);
+    [~, ~, hMin, hMax] = angularBounds(cams, imgSize, 'height');
 end

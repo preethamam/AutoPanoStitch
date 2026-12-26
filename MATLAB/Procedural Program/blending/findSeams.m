@@ -105,7 +105,7 @@ function maps = blockGainMaps(layers, visible, canvasSize, blockSize, sigmaN, si
     %   visible    - Indices of the images on the canvas.
     %   canvasSize - [height width] of the reduced canvas.
     %   blockSize  - Block side in pixels of the reduced canvas.
-    %   sigmaN     - Standard deviation of the intensity error (grey levels).
+    %   sigmaN     - Standard deviation of the intensity error (gray levels).
     %   sigmag     - Standard deviation of the gains.
     %
     % Outputs
@@ -221,9 +221,8 @@ function labels = cutSeams(layers, visible, canvasSize)
     %   labels = cutSeams(layers, visible, canvasSize)
     %
     % Description
-    %   Adds the images from left
-    %   to right. In the overlap with the images already placed, a minimum cut
-    %   finds the border with the smallest color difference.
+    %   Adds the images from left to right. In the overlap with the images already
+    %   placed, a minimum cut finds the border with the smallest color difference.
     %
     % Inputs
     %   layers     - Struct array of warped images (rows, cols, rgb, mask).
@@ -283,9 +282,8 @@ function newSide = bandedCut(cost, area, fromNew, fromOld)
     %   newSide = bandedCut(cost, area, fromNew, fromOld)
     %
     % Description
-    %   First cuts a copy
-    %   reduced 3 times, then cuts at full size in a band around that seam.
-    %   About 8 times faster than a cut of the whole area; the seams cost
+    %   First cuts a copy reduced 3 times, then cuts at full size in a band around
+    %   that seam. About 8 times faster than a cut of the whole area; the seams cost
     %   1-3% more.
     %
     % Inputs, outputs:

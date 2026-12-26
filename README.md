@@ -308,7 +308,7 @@ input.files.writeLog = true;                            % Write command window o
 input.parallel.numWorkers = str2double(getenv('NUMBER_OF_PROCESSORS')); % Number of parallel workers; limited to the size of the 'Processes' profile
 input.parallel.poolType = 'processes';                  % 'processes' | 'threads' (MATLAB's SIFT does not run on threads)
 input.parallel.imageSets = 'auto';                           % Image sets stitched at the same time: 1 - one after another
-                                                        % 'auto' - two per GPU | N - up to N sets. For many small sets
+                                                        % 'auto' - two per GPU if the RAM allows | N - up to N sets
 input.parallel.largeSet = 10;                           % Sets with more images are always stitched alone, with all workers
 input.parallel.maxGPUs = Inf;                           % Largest number of GPUs that work together | Inf - all | 1 - one GPU
                                                         % Only large jobs (matching, panoramas) use several GPUs; the result is the same
@@ -441,7 +441,7 @@ input.panorama.planarWideAction = 'cylindrical';        % Planar projection of a
 %% Gain compensation
 %--------------------------------------------------------------------------
 input.gains.enabled = true;                             % One gain per image and color channel: true | false
-input.gains.sigmaN = 10;                                % Standard deviations of the normalised intensity error
+input.gains.sigmaN = 10;                                % Standard deviations of the normalized intensity error
 input.gains.sigmaG = 0.1;                               % Standard deviations of the gain
 input.gains.perBlock = true;                            % seamFinder = 'graphcut' only: gain per image block, reduces vignetting. true | false
 
@@ -509,7 +509,8 @@ The time to draw the image numbers and outlines depends on the images and hardly
 | ----------- | - | - | --------------------------- | -- |
 | Time | 40 s | 21 s | 18 s | 23 s |
 
-* **Many small sets:** use `'auto'`, which means two sets per GPU. The number of workers is the upper limit, but higher values were slower here. Each worker needs 2-5 GB of RAM: a test with 32 sets used up nearly all of the 128 GB and was stopped after almost 3 minutes.
+* **Many small sets:** use `'auto'`, which means two sets per GPU, or two without a GPU. On Windows it chooses fewer if less than 5 GB of RAM are free per set.
+* **A number of your own:** the number of workers is the upper limit, but higher values than `'auto'` were slower here. Each worker needs 2-5 GB of RAM, which is not checked for your own number: a test with 32 sets used up nearly all of the 128 GB and was stopped after almost 3 minutes.
 * **A single small set:** use `1`. With any other value it runs on one worker, and its panorama is not shown, even with `input.output.show = true`.
 
 ## GPU memory
@@ -633,7 +634,7 @@ Below are some samples from the datasets. There are 150+ `panorama` or `image st
 2. **The feature matching written from scratch is slower than MATLAB's.** This applies to pairwise matching with `input.matching.useMATLAB = false`. The default settings (`input.matching.pairwise = true` and `input.matching.useMATLAB = true`) match on the GPU, or with MATLAB's faster `matchFeatures` if there is none.
 3. **Difficult image sets can still show artifacts.** The artifacts that earlier releases left in about 6-8% of the panoramas from the [AutoPanoStitch Stitching Datasets Compilation](https://1drv.ms/f/s!AlFYM4jwmzqrtaBpxVMpJegvN9QVZw?e=UIaYug) are fixed. These can still cause artifacts in difficult image sets:
    * Parallax: when the camera moves between the shots, near and far objects shift by different amounts, and no homography or rotation-only camera model can align both. Objects then look broken at the seams or, with `input.blending.seamFinder = 'none'`, appear twice.
-   * Lens distortion: it is not modelled, so small misalignments can remain.
+   * Lens distortion: it is not modeled, so small misalignments can remain.
    * Few or wrong matches: they give a poor starting point for the focal lengths and rotations, and the bundle adjustment can settle on a wrong solution. Aligning at a higher resolution (`input.images.maxHeight`, `input.images.maxWidth`) can help, but it is slower and does not always find more matches.
 4. **Results depend on the matching functions.** MATLAB's `matchFeatures` and `estgeotform2d` are stricter and usually keep fewer matches than the functions written from scratch, so image pairs can stay weakly connected or unconnected. If a panorama is distorted or incomplete, try the other setting of `input.matching.useMATLAB` (pairwise matching only) and `input.verification.useMATLAB`.
 5. **Results can differ between runs.** RANSAC and MLESAC pick matches at random, and without a GPU the matches of `matchFeatures` with `input.matching.method = 'Approximate'` can vary slightly. Occasionally, a set with weak overlaps is split or loses an image in one run and not in the next. Run it again, or increase `input.verification.maxTrials`.
@@ -651,7 +652,7 @@ Below are some samples from the datasets. There are 150+ `panorama` or `image st
   * `input.parallel.imageSets` stitches several small image sets at the same time (`1` by default: one after another).
   * Less memory: the workers read the features from a shared temporary file instead of receiving a copy each, original images are kept only for full-size rendering, and every picture is saved and released before the next one is rendered.
   * Image outlines are drawn with smooth lines, without the small steps they had before, and much faster on very large panoramas. Panoramas above 715 megapixels are now annotated too.
-  * Image sets that are stitched at the same time use much less GPU memory.
+  * Image sets that are stitched at the same time use much less GPU memory, and on Windows `input.parallel.imageSets = 'auto'` takes the free RAM into account.
   * New folder `tests`: `runAllTests` checks the matching, transforms, bundle adjustment, rendering and whole image sets with synthetic data.
   * The code is simpler: `main.m` calls the new functions `stitchImageSets` and `stitchImageSet`, and the image data, image pairs and panoramas are passed on as struct arrays. `cropNsavePanorama` is now `savePanorama`.
   * `input.verification.showMatches` shows the matches of the linked image pairs. Before, it had no effect.

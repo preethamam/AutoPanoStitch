@@ -126,7 +126,7 @@ function [cameras, info] = switchToPlanar(input, pairs, imageSizes, seed, opts, 
     %   [cameras, info] = switchToPlanar(input, pairs, imageSizes, seed, opts, model)
     %
     % Description
-    %   Re-initialises the cameras and refines the transforms of the images to
+    %   Re-initializes the cameras and refines the transforms of the images to
     %   the canvas with bundleAdjustmentHFast.
     %
     % Inputs

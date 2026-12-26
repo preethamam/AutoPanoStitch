@@ -38,7 +38,7 @@ function [tform, inlierIdx, isFound] = estimateTransformationMLESAC(points1, poi
     arguments
         points1 (:, 2) double
         points2 (:, 2) double
-        transformationType {mustBeTextScalar}
+        transformationType {mustBeMember(transformationType, {'translation', 'rigid', 'similarity', 'affine', 'projective'})}
         options (1, 1) struct = struct()
     end
 
@@ -47,83 +47,60 @@ function [tform, inlierIdx, isFound] = estimateTransformationMLESAC(points1, poi
         error('estimateTransformationMLESAC:PointCountMismatch', 'points1 and points2 must have the same number of rows.');
     end
 
-    % Establish defaults and derive MLESAC parameters with optional overrides
-    params = setDefaultParams(struct());
-    mlesacParams = struct();
+    % Defaults, replaced by the settings that options contains
+    settings = struct('maxDistance', 2, 'confidence', 99.9, 'maxTrials', 1000);
 
-    if isfield(options, 'maxDistance')
-        mlesacParams.maxDistance = options.maxDistance;
-    else
-        mlesacParams.maxDistance = params.maxDistance;
+    for name = intersect(fieldnames(settings), fieldnames(options))'
+        settings.(name{1}) = options.(name{1});
     end
 
-    if isfield(options, 'confidence')
-        mlesacParams.confidence = options.confidence;
-    else
-        mlesacParams.confidence = params.confidence;
+    % Model fitting function, error function and minimum number of matches
+    measureError = @evaluateTransform2d;
+
+    switch transformationType
+        case 'translation'
+            fitModel = @estimateTranslation; settings.sampleSize = 1;
+            measureError = @evaluateTranslation2d;
+        case 'rigid'
+            fitModel = @estimateRigid; settings.sampleSize = 2;
+        case 'similarity'
+            fitModel = @estimateSimilarity; settings.sampleSize = 2;
+        case 'affine'
+            fitModel = @estimateAffine; settings.sampleSize = 3;
+        case 'projective'
+            fitModel = @estimateHomography; settings.sampleSize = 4;
     end
 
-    if isfield(options, 'maxTrials')
-        mlesacParams.maxNumTrials = options.maxTrials;
-    else
-        mlesacParams.maxNumTrials = params.maxIterations;
-    end
-
-    % Fixed settings, not read from options
-    mlesacParams.maxSkipTrials = params.maxSkipTrials;
-    mlesacParams.recomputeModelFromInliers = params.recomputeFromInliers;
-
-    % Concatenate 2D points as 3D array
-    points = cat(3, points1, points2);
-
-    % Get the corresponding functions
-    mlesacFuncs = getMLESACFunctions(transformationType);
-
-    % Minimum number of features
-    if strcmp(transformationType, 'translation')
-        mlesacParams.sampleSize = 1;
-    elseif strcmp(transformationType, 'rigid') || strcmp(transformationType, 'similarity')
-        mlesacParams.sampleSize = 2;
-    elseif strcmp(transformationType, 'affine')
-        mlesacParams.sampleSize = 3;
-    else
-        mlesacParams.sampleSize = 4;
-    end
-
-    % MLESAC motion model transformation and inliers estimation
-    [isFound, tform, inlierIdx] = mlesac( ...
-        points, mlesacParams, mlesacFuncs);
+    [isFound, tform, inlierIdx] = mlesac(cat(3, points1, points2), settings, fitModel, measureError);
 end
 
 %--------------------------------------------------------------------------
 % MLESAC estimation
 %--------------------------------------------------------------------------
-% MLESAC iterative algorithm
-function [isFound, bestModelParams, inliers, reachedMaxSkipTrials] = mlesac( ...
-        allPoints, params, funcs, varargin)
+function [isFound, bestModel, inliers] = mlesac(points, settings, fitModel, measureError)
     %MLESAC Robust model fitting via Maximum Likelihood Estimation SAmple Consensus.
     %
     % Syntax
-    %   [isFound, bestModelParams, inliers, reachedMaxSkipTrials] = mlesac(allPoints, params, funcs, varargin)
+    %   [isFound, bestModel, inliers] = mlesac(points, settings, fitModel, measureError)
     %
     % Description
-    %   Iteratively samples minimal sets, fits candidate models, and evaluates
-    %   them with a truncated loss to select the model minimizing the accumulated
-    %   loss. Updates the required iteration count based on inlier ratio.
+    %   Fits models to random minimal samples and keeps the one with the smallest
+    %   sum of errors, where each error is limited to maxDistance. The number of
+    %   trials drops as the share of inliers grows. The best model is refitted to
+    %   its inliers.
     %
     % Inputs
-    %   allPoints - M-by-2-by-2 array of matched points; allPoints(:, :, 1) and (:, :, 2)
-    %               are [x y] points from view 1 and 2 respectively.
-    %   params    - Struct with fields: sampleSize, maxDistance, confidence, maxNumTrials,
-    %               optional maxSkipTrials, recomputeModelFromInliers.
-    %   funcs     - Struct with handles: fitFunc, evalFunc, checkFunc.
-    %   varargin  - Extra arguments passed on to the function handles.
+    %   points       - M-by-2-by-2 matched points; points(:, :, 1) and (:, :, 2) are
+    %                  the [x y] points of view 1 and 2.
+    %   settings     - Struct with the fields sampleSize, maxDistance, confidence and
+    %                  maxTrials.
+    %   fitModel     - Function handle: tform = fitModel(points).
+    %   measureError - Function handle: distance = measureError(tform, points).
     %
     % Outputs
-    %   isFound              - True if a valid model was found with sufficient inliers.
-    %   bestModelParams      - Best model parameters (e.g., 3-by-3 transform).
-    %   inliers              - M-by-1 logical vector of inlier flags.
-    %   reachedMaxSkipTrials - True if the algorithm aborted due to too many invalid models.
+    %   isFound   - True if a valid model was found with sufficient inliers.
+    %   bestModel - 3-by-3 transform, [] if no sample gave a valid one.
+    %   inliers   - M-by-1 logical vector of inlier flags.
     %
     % References
     %   P. H. S. Torr and A. Zisserman, "MLESAC: A New Robust Estimator with
@@ -133,210 +110,55 @@ function [isFound, bestModelParams, inliers, reachedMaxSkipTrials] = mlesac( ...
     % Copyright 2015-2022 The MathWorks, Inc.
 
     arguments
-        allPoints (:, :, :) {mustBeFloat}
-        params (1, 1) struct
-        funcs (1, 1) struct
+        points (:, 2, 2) double
+        settings (1, 1) struct
+        fitModel (1, 1) function_handle
+        measureError (1, 1) function_handle
     end
 
-    arguments (Repeating)
-        varargin
-    end
+    threshold = settings.maxDistance;
+    numPoints = size(points, 1);
+    numTrials = int32(settings.maxTrials);
+    maxSkipped = 10000; % samples without a valid model
+    trial = 1; skipped = 0;
 
-    confidence = params.confidence;
-    sampleSize = params.sampleSize;
-    maxDistance = params.maxDistance;
+    bestLoss = threshold * numPoints;
+    bestModel = [];
+    inliers = false(numPoints, 1);
 
-    threshold = cast(maxDistance, 'like', allPoints);
-    numPts = size(allPoints, 1);
-    idxTrial = 1;
-    numTrials = int32(params.maxNumTrials);
-    maxDis = cast(threshold * numPts, 'like', allPoints);
-    bestDis = maxDis;
+    while trial <= numTrials && skipped < maxSkipped
+        sample = randperm(numPoints, settings.sampleSize);
+        model = fitModel(points(sample, :, :));
 
-    if isfield(params, 'maxSkipTrials')
-        maxSkipTrials = params.maxSkipTrials;
-    else
-        maxSkipTrials = params.maxNumTrials * 10;
-    end
+        if ~all(isfinite(model(:)))
+            skipped = skipped + 1;
+            continue
+        end
 
-    skipTrials = 0;
-    reachedMaxSkipTrials = false;
+        trial = trial + 1;
+        distance = measureError(model, points);
+        distance(distance > threshold) = threshold; % NaN stays and rejects the model
+        loss = sum(distance);
 
-    bestInliers = false(numPts, 1);
-    bestModelParams = []; % stays empty if no valid model is found
-
-    while idxTrial <= numTrials && skipTrials < maxSkipTrials
-        % Random selection without replacement
-        indices = randperm(numPts, sampleSize);
-
-        % Compute a model from samples
-        samplePoints = allPoints(indices, :, :);
-        modelParams = funcs.fitFunc(samplePoints, varargin{:});
-
-        % Validate the model
-        isValidModel = funcs.checkFunc(modelParams, varargin{:});
-
-        if isValidModel
-            % Evaluate model with truncated loss
-            [model, dis, accDis] = evaluateModel(funcs.evalFunc, modelParams, ...
-                allPoints, threshold, varargin{:});
-
-            % Update the best model found so far
-            if accDis < bestDis
-                bestDis = accDis;
-                bestInliers = dis < threshold;
-                bestModelParams = model;
-                inlierNum = cast(sum(dis < threshold), 'like', allPoints);
-                num = vision.internal.ransac.computeLoopNumber(sampleSize, ...
-                    confidence, numPts, inlierNum);
-                numTrials = min(numTrials, num);
-            end
-
-            idxTrial = idxTrial + 1;
-        else
-            skipTrials = skipTrials + 1;
+        if loss < bestLoss
+            bestLoss = loss;
+            bestModel = model;
+            inliers = distance < threshold;
+            numTrials = min(numTrials, vision.internal.ransac.computeLoopNumber( ...
+                settings.sampleSize, settings.confidence, numPoints, sum(inliers)));
         end
 
     end
 
-    if isnumeric(bestModelParams)
-        modelParamsToCheck = bestModelParams(:);
-    else
-        modelParamsToCheck = bestModelParams;
-    end
-
-    isFound = funcs.checkFunc(modelParamsToCheck, varargin{:}) && ...
-        ~isempty(bestInliers) && sum(bestInliers(:)) >= sampleSize;
+    isFound = sum(inliers) >= settings.sampleSize;
 
     if isFound
-
-        if isfield(params, 'recomputeModelFromInliers') && ...
-                params.recomputeModelFromInliers
-            modelParams = funcs.fitFunc(allPoints(bestInliers, :, :), varargin{:});
-            [bestModelParams, dis] = evaluateModel(funcs.evalFunc, modelParams, ...
-                allPoints, threshold, varargin{:});
-
-            if isnumeric(bestModelParams)
-                modelParamsToCheck = bestModelParams(:);
-            else
-                modelParamsToCheck = bestModelParams;
-            end
-
-            isValidModel = funcs.checkFunc(modelParamsToCheck, varargin{:});
-            inliers = (dis < threshold);
-
-            if ~isValidModel || ~any(inliers)
-                isFound = false;
-                inliers = false(size(allPoints, 1), 1);
-                return;
-            end
-
-        else
-            inliers = bestInliers;
-        end
-
-    else
-        inliers = false(size(allPoints, 1), 1);
+        bestModel = fitModel(points(inliers, :, :));
+        inliers = measureError(bestModel, points) < threshold;
+        isFound = all(isfinite(bestModel(:))) && any(inliers);
     end
 
-    reachedMaxSkipTrials = skipTrials >= maxSkipTrials;
-end
-
-%--------------------------------------------------------------------------
-% MLESAC evaluation
-function [modelOut, distances, sumDistances] = evaluateModel(evalFunc, modelIn, ...
-        allPoints, threshold, varargin)
-    %EVALUATEMODEL Evaluate candidate model with truncated loss and optional selection.
-    %
-    % Syntax
-    %   [modelOut, distances, sumDistances] = evaluateModel(evalFunc, modelIn, allPoints, threshold, varargin)
-    %
-    % Description
-    %   Computes point-wise residuals using evalFunc, truncates them at the given
-    %   threshold, and accumulates total loss. If modelIn is a cell array, selects
-    %   the model with minimal accumulated loss.
-    %
-    % Inputs
-    %   evalFunc   - Function handle: distance = evalFunc(model, allPoints, ...).
-    %   modelIn    - Model or cell array of models to test.
-    %   allPoints  - M-by-2-by-2 matched points array.
-    %   threshold  - Scalar truncation threshold applied to residuals.
-    %   varargin   - Extra arguments passed on to evalFunc.
-    %
-    % Outputs
-    %   modelOut      - Selected model (same type as elements of modelIn).
-    %   distances     - M-by-1 vector of per-point (truncated) distances for the chosen model.
-    %   sumDistances  - Scalar accumulated truncated loss over points.
-
-    arguments
-        evalFunc (1, 1) function_handle
-        modelIn {mustBeA(modelIn, {'numeric', 'cell'})}
-        allPoints (:, :, :) {mustBeFloat}
-        threshold (1, 1) {mustBeNumeric}
-    end
-
-    arguments (Repeating)
-        varargin
-    end
-
-    dis = evalFunc(modelIn, allPoints, varargin{:});
-    dis(dis > threshold) = threshold;
-    accDis = sum(dis);
-
-    if iscell(modelIn)
-        [sumDistances, minIdx] = min(accDis);
-        distances = dis(:, minIdx);
-        modelOut = modelIn{minIdx(1)};
-    else
-        distances = dis;
-        modelOut = modelIn;
-        sumDistances = accDis;
-    end
-
-end
-
-%--------------------------------------------------------------------------
-% MLESAC function handlers
-function mlesacFuncs = getMLESACFunctions(tformType)
-    %GETMLESACFUNCTIONS Return function handles for a given transform type.
-    %
-    % Syntax
-    %   mlesacFuncs = getMLESACFunctions(tformType)
-    %
-    % Inputs
-    %   tformType - Char/string specifying the transformation model:
-    %               'rigid' | 'similarity' | 'affine' | 'projective' | 'translation'.
-    %
-    % Outputs
-    %   mlesacFuncs - Struct with fields:
-    %                 - fitFunc  - Model fitting function handle.
-    %                 - evalFunc - Model evaluation (distance) function handle.
-    %                 - checkFunc- Model validity checker function handle.
-
-    arguments
-        tformType {mustBeTextScalar}
-    end
-
-    mlesacFuncs.checkFunc = @checkTForm;
-
-    switch (tformType)
-        case 'rigid'
-            mlesacFuncs.fitFunc = @estimateRigid;
-            mlesacFuncs.evalFunc = @evaluateTransform2d;
-        case 'similarity'
-            mlesacFuncs.fitFunc = @estimateSimilarity;
-            mlesacFuncs.evalFunc = @evaluateTransform2d;
-        case 'affine'
-            mlesacFuncs.fitFunc = @estimateAffine;
-            mlesacFuncs.evalFunc = @evaluateTransform2d;
-        case 'projective'
-            mlesacFuncs.fitFunc = @estimateHomography;
-            mlesacFuncs.evalFunc = @evaluateTransform2d;
-        otherwise % 't'
-            mlesacFuncs.fitFunc = @estimateTranslation;
-            mlesacFuncs.evalFunc = @evaluateTranslation2d;
-    end
-
+    if ~isFound, inliers = false(numPoints, 1); end
 end
 
 %--------------------------------------------------------------------------
@@ -359,10 +181,8 @@ function T = estimateHomography(points)
         points (:, 2, 2) double
     end
 
-    classToUse = class(points);
-
-    [points1, points2, normMatrix1, normMatrix2] = ...
-        normalizePoints(points, classToUse);
+    [points1, normMatrix1] = normalizePoints(points(:, :, 1));
+    [points2, normMatrix2] = normalizePoints(points(:, :, 2));
 
     % Get points
     numPts = size(points1, 1);
@@ -405,10 +225,8 @@ function T = estimateAffine(points)
         points (:, 2, 2) double
     end
 
-    classToUse = class(points);
-
-    [points1, points2, normMatrix1, normMatrix2] = ...
-        normalizePoints(points, classToUse);
+    [points1, normMatrix1] = normalizePoints(points(:, :, 1));
+    [points2, normMatrix2] = normalizePoints(points(:, :, 2));
 
     numPts = size(points1, 1);
     constraints = zeros(2 * numPts, 7, 'like', points);
@@ -442,10 +260,8 @@ function T = estimateSimilarity(points)
         points (:, 2, 2) double
     end
 
-    classToUse = class(points);
-
-    [points1, points2, normMatrix1, normMatrix2] = ...
-        normalizePoints(points, classToUse);
+    [points1, normMatrix1] = normalizePoints(points(:, :, 1));
+    [points2, normMatrix2] = normalizePoints(points(:, :, 2));
 
     numPts = size(points1, 1);
     constraints = zeros(2 * numPts, 5, 'like', points);
@@ -486,8 +302,8 @@ function T = estimateRigid(points)
     centroid1 = mean(points1);
     centroid2 = mean(points2);
 
-    normPoints1 = bsxfun(@minus, points1, centroid1);
-    normPoints2 = bsxfun(@minus, points2, centroid2);
+    normPoints1 = points1 - centroid1;
+    normPoints2 = points2 - centroid2;
 
     % Covariance matrix
     C = normPoints1' * normPoints2;
@@ -590,103 +406,36 @@ end
 %--------------------------------------------------------------------------
 % Normalization functions
 %--------------------------------------------------------------------------
-function [samples1, samples2, normMatrix1, normMatrix2] = normalizePoints(points, ...
-        classToUse)
-    %NORMALIZEPOINTS Normalize matched point sets for numerically stable DLT.
+function [normalized, T] = normalizePoints(points)
+    %NORMALIZEPOINTS Center points and scale them to a mean distance of sqrt(2).
     %
     % Syntax
-    %   [samples1, samples2, normMatrix1, normMatrix2] = normalizePoints(points, classToUse)
+    %   [normalized, T] = normalizePoints(points)
+    %
+    % Description
+    %   Keeps the linear equations of the model fits well conditioned (Hartley
+    %   and Zisserman).
     %
     % Inputs
-    %   points     - M-by-2-by-2 matched points array.
-    %   classToUse - Output numeric class for computations (e.g., 'double','single').
+    %   points - M-by-2 points [x y].
     %
     % Outputs
-    %   samples1   - M-by-2 normalized points from view 1.
-    %   samples2   - M-by-2 normalized points from view 2.
-    %   normMatrix1- 3-by-3 normalization matrix for view 1 (to homogeneous coords).
-    %   normMatrix2- 3-by-3 normalization matrix for view 2.
+    %   normalized - M-by-2 normalized points.
+    %   T          - 3-by-3 matrix from points to normalized points.
 
     arguments
-        points (:, 2, 2) double
-        classToUse {mustBeTextScalar}
+        points (:, 2) double
     end
 
-    points1 = cast(points(:, :, 1), classToUse);
-    points2 = cast(points(:, :, 2), classToUse);
+    centroid = mean(points', 2);
+    centered = points' - centroid;
+    meanDistance = mean(sqrt(sum(centered .^ 2)));
 
-    [samples1, normMatrix1] = normalizePointsHartleyZisserman(points1', 2, classToUse);
-    [samples2, normMatrix2] = normalizePointsHartleyZisserman(points2', 2, classToUse);
+    scale = 1;
+    if meanDistance > 0, scale = sqrt(2) / meanDistance; end % all points equal: no scaling
 
-    samples1 = samples1';
-    samples2 = samples2';
-end
-
-function [normPoints, T, Tinv] = normalizePointsHartleyZisserman(p, numDims, outputClass)
-    %NORMALIZEPOINTSHARTLEYZISSERMAN Hartley-Zisserman isotropic normalization.
-    %
-    % Syntax
-    %   [normPoints, T, Tinv] = normalizePointsHartleyZisserman(p, numDims, outputClass)
-    %
-    % Inputs
-    %   p           - D-by-N points (possibly homogeneous if size(p,1)=D+1).
-    %   numDims     - Dimensionality of inhomogeneous coordinates (e.g., 2).
-    %   outputClass - Numeric class for outputs.
-    %
-    % Outputs
-    %   normPoints  - Normalized points (homogeneous if p is homogeneous).
-    %   T           - (D+1)-by-(D+1) normalization matrix such that mean distance = sqrt(D).
-    %   Tinv        - Inverse normalization matrix.
-
-    arguments
-        p double
-        numDims (1, 1) double {mustBeInteger, mustBePositive}
-        outputClass {mustBeTextScalar}
-    end
-
-    % strip off the homogeneous coordinate
-    points = p(1:numDims, :);
-
-    % compute centroid
-    centroid = cast(mean(points, 2), outputClass);
-
-    % translate points so that the centroid is at [0,0]
-    translatedPoints = bsxfun(@minus, points, centroid);
-
-    % compute the scale to make mean distance from centroid sqrt(2)
-    meanDistanceFromCenter = cast(mean(sqrt(sum(translatedPoints .^ 2))), ...
-        outputClass);
-
-    if meanDistanceFromCenter > 0 % protect against division by 0
-        scale = cast(sqrt(numDims), outputClass) / meanDistanceFromCenter;
-    else
-        scale = cast(1, outputClass);
-    end
-
-    % compute the matrix to scale and translate the points
-    % the matrix is of the size numDims+1-by-numDims+1 of the form
-    % [scale   0     ... -scale*center(1)]
-    % [  0   scale   ... -scale*center(2)]
-    %           ...
-    % [  0     0     ...       1         ]
-    T = diag(ones(1, numDims + 1) * scale);
-    T(1:end - 1, end) = -scale * centroid;
-    T(end) = 1;
-
-    if size(p, 1) > numDims
-        normPoints = T * p;
-    else
-        normPoints = translatedPoints * scale;
-    end
-
-    % the following must be true: mean(sqrt(sum(normPoints(1:2,:).^2, 1))) == sqrt(2)
-
-    if nargout > 2
-        Tinv = diag(ones(1, numDims + 1) / scale);
-        Tinv(1:end - 1, end) = centroid;
-        Tinv(end) = 1;
-    end
-
+    normalized = (centered * scale)';
+    T = [scale * eye(2), -scale * centroid; 0 0 1];
 end
 
 function tform = denormalizeTform(tform, normMatrix1, normMatrix2)
@@ -711,65 +460,4 @@ function tform = denormalizeTform(tform, normMatrix1, normMatrix2)
 
     tform = (normMatrix2 \ tform) * normMatrix1;
     tform = tform ./ tform(end);
-end
-
-%--------------------------------------------------------------------------
-% Helper functions
-%--------------------------------------------------------------------------
-function tf = checkTForm(tform)
-    %CHECKTFORM Validate a transform matrix contains finite values.
-    %
-    % Syntax
-    %   tf = checkTForm(tform)
-    %
-    % Inputs
-    %   tform - Numeric array representing a transform (e.g., 3-by-3).
-    %
-    % Outputs
-    %   tf    - Logical true if all elements are finite.
-
-    arguments
-        tform double
-    end
-
-    tf = all(isfinite(tform(:)));
-end
-
-function params = setDefaultParams(params)
-    %SETDEFAULTPARAMS Populate default MLESAC parameter values if missing.
-    %
-    % Syntax
-    %   params = setDefaultParams(params)
-    %
-    % Inputs
-    %   params - Struct possibly missing fields.
-    %
-    % Outputs
-    %   params - Struct with fields set: maxIterations, confidence, maxDistance,
-    %            maxSkipTrials, recomputeFromInliers.
-
-    arguments
-        params (1, 1) struct
-    end
-
-    if ~isfield(params, 'maxIterations')
-        params.maxIterations = 1000;
-    end
-
-    if ~isfield(params, 'confidence')
-        params.confidence = 99.9; % percent
-    end
-
-    if ~isfield(params, 'maxDistance')
-        params.maxDistance = 2.0;
-    end
-
-    if ~isfield(params, 'maxSkipTrials')
-        params.maxSkipTrials = params.maxIterations * 10;
-    end
-
-    if ~isfield(params, 'recomputeFromInliers')
-        params.recomputeFromInliers = true;
-    end
-
 end
