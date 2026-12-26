@@ -1,30 +1,28 @@
 function croppedImage = panoramaCropper(input, stitchedImage)
-    % PANORAMACROPPER Crop a stitched panorama to a rectangle without background.
-    %   croppedImage = panoramaCropper(input, stitchedImage) separates the content
-    %   from the background by thresholding with respect to the canvas color, and
-    %   returns the largest rectangle that lies completely inside the content.
-    %   Holes in the content count as content.
+    %PANORAMACROPPER Crop a stitched panorama to a rectangle without background.
     %
-    %   Inputs
-    %   - input: settings struct (see inputs.m). Uses:
-    %       panorama.canvasColor - "black" or "white" background for empty canvas.
-    %       output.blackRange    - Threshold in [0,255] when canvasColor = "black".
-    %       output.whiteRange    - Threshold in [0,255] when canvasColor = "white".
-    %       output.imageOutlines - true: draw the crop rectangle ...
-    %       output.show          - ... if panoramas are displayed.
-    %   - stitchedImage: M-by-N-by-3 numeric RGB image to crop.
+    % Syntax
+    %   croppedImage = panoramaCropper(input, stitchedImage)
     %
-    %   Output
-    %   - croppedImage: Cropped RGB image. If the image has only background, it
-    %     is returned unchanged and a warning is issued.
+    % Description
+    %   Separates the images from the background by their brightness and returns the
+    %   largest rectangle that lies completely inside the images. Holes in the images
+    %   count as part of them.
     %
-    %   Notes
-    %   - If output.imageOutlines and output.show are both true, the crop
-    %     rectangle is drawn and exported to 'pano_bbox.jpg' in the
-    %     current folder.
-    %   - Assumes an 8-bit intensity range; thresholds are interpreted in [0,255].
+    % Inputs
+    %   input         - Settings struct (see inputs.m). Uses panorama.canvasColor and
+    %                   output.blackRange, whiteRange, imageOutlines and show.
+    %   stitchedImage - M-by-N-by-3 image to crop, 8 bits per channel.
     %
-    %   See also savePanorama, imbinarize, imfill, exportgraphics
+    % Outputs
+    %   croppedImage - Cropped image. An image with only background is returned
+    %                  unchanged, with a warning.
+    %
+    % Notes
+    %   - If output.imageOutlines and output.show are both true, the rectangle is drawn
+    %     and exported to pano_bbox.jpg in the current folder.
+    %
+    % See also: savePanorama, imbinarize, imfill, exportgraphics
 
     arguments
         input (1, 1) struct

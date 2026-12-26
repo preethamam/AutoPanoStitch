@@ -17,9 +17,9 @@ function annotated = annotatePanorama(panorama, canvas, crop, showOutlines, show
     %   showNumbers  - true: draw the image numbers (default true).
     %
     % Outputs
-    %   annotated - Annotated copy of panorama; not annotated above 715 megapixels.
+    %   annotated - Annotated copy of panorama.
     %
-    % See also: renderPanorama, insertShape, insertText
+    % See also: renderPanorama, insertText
 
     arguments
         panorama (:, :, 3) uint8
@@ -29,17 +29,9 @@ function annotated = annotatePanorama(panorama, canvas, crop, showOutlines, show
         showNumbers (1, 1) logical = true
     end
 
-    if numel(panorama) > intmax('int32')
-        % insertShape and insertText crash MATLAB on larger arrays
-        warning('renderPanorama:TooLargeToAnnotate', ...
-            'The panorama is too large to draw the image outlines and numbers (more than 715 megapixels).');
-        annotated = panorama;
-        return
-    end
-
     N = size(canvas.toImage, 3);
     [H, W, ~] = size(panorama);
-    lineCells = {}; owner = []; % image index of each line
+    lines = cell(1, N);
     centers = zeros(N, 2);
     onCanvas = false(N, 1); % some projections leave images out
 
@@ -53,14 +45,11 @@ function annotated = annotatePanorama(panorama, canvas, crop, showOutlines, show
 
         if canvas.transposed
             % A full turn runs down the canvas: swap x and y, and swap them back
-            lines = outlineOnCanvas(y, x, canvas.period, H);
-            lines = cellfun(@(p) reshape(flipud(reshape(p, 2, [])), 1, []), lines, 'UniformOutput', false);
+            lines{i} = cellfun(@flipud, outlineOnCanvas(y, x, canvas.period, H), 'UniformOutput', false);
         else
-            lines = outlineOnCanvas(x, y, canvas.period, W);
+            lines{i} = outlineOnCanvas(x, y, canvas.period, W);
         end
 
-        lineCells = [lineCells, lines]; %#ok<AGROW>
-        owner = [owner, repmat(i, 1, numel(lines))]; %#ok<AGROW>
     end
 
     % Flat projections stretch the canvas far beyond the image size, so their
@@ -69,33 +58,136 @@ function annotated = annotatePanorama(panorama, canvas, crop, showOutlines, show
     colors = brightColors(N);
     annotated = panorama;
 
-    if ~isempty(lineCells)
-        annotated = insertShape(annotated, 'Line', lineCells, 'Color', colors(owner, :), 'LineWidth', lineWidth);
+    for i = 1:N
+
+        for k = 1:numel(lines{i})
+            annotated = drawLine(annotated, lines{i}{k}, colors(i, :), lineWidth);
+        end
+
     end
 
     % Numbers at the projected image centers, kept on the canvas
     centers = wrapTurn(centers, canvas);
     shown = onCanvas & all(isfinite(centers), 2);
     centers = max(1, min([W, H] - 2 * fontSize, centers));
-    labels = arrayfun(@num2str, 1:N, 'UniformOutput', false);
 
-    if showNumbers && any(shown)
-        annotated = insertText(annotated, centers(shown, :), labels(shown), ...
-            'FontSize', fontSize, 'BoxColor', 'red', 'TextColor', 'white');
+    for i = find(shown & showNumbers)'
+        annotated = drawNumber(annotated, i, centers(i, :), fontSize);
     end
 
 end
 
+function image = drawLine(image, points, color, width)
+    %DRAWLINE Draw a line with smooth edges.
+    %
+    % Syntax
+    %   image = drawLine(image, points, color, width)
+    %
+    % Description
+    %   Computes only the pixels near the line, so the time does not depend on the
+    %   size of the image as it does with insertShape.
+    %
+    % Inputs
+    %   image  - H-by-W-by-3 uint8.
+    %   points - 2-by-K corner points [x; y] in pixels, also outside the image.
+    %   color  - 1-by-3 uint8.
+    %   width  - Line width in pixels.
+    %
+    % Outputs
+    %   image - Image with the line.
+
+    arguments
+        image (:, :, 3) uint8
+        points (2, :) double
+        color (1, 3) uint8
+        width (1, 1) double {mustBePositive}
+    end
+
+    [H, W, ~] = size(image);
+    reach = width / 2 + 0.5;                        % center of the line to the last pixel
+
+    % Pieces that can touch the image, each at most half a line width long
+    a = points(:, 1:end - 1); b = points(:, 2:end);
+    near = all(max(a, b) >= 1 - reach & min(a, b) <= [W; H] + reach, 1);
+    a = a(:, near); step = b(:, near) - a;
+    count = max(1, ceil(vecnorm(step) / max(4, width / 2)));
+    piece = repelem(1:numel(count), count);
+    order = (1:numel(piece)) - repelem(cumsum(count) - count, count);
+    step = step(:, piece) ./ count(piece);
+    a = a(:, piece) + step .* (order - 1);
+
+    % Pixels around each piece and their distance to it
+    middle = round(a + step / 2);
+    radius = ceil(reach + max(4, width / 2) / 2);
+    [dx, dy] = meshgrid(-radius:radius);
+    x = middle(1, :) + dx(:); y = middle(2, :) + dy(:);
+    along = ((x - a(1, :)) .* step(1, :) + (y - a(2, :)) .* step(2, :)) ./ max(sum(step .^ 2, 1), eps);
+    along = min(max(along, 0), 1);
+    distance = hypot(x - a(1, :) - along .* step(1, :), y - a(2, :) - along .* step(2, :));
+    cover = min(reach - distance, 1);               % 1 inside, below 1 at the edges
+    drawn = cover > 0 & x >= 1 & x <= W & y >= 1 & y <= H;
+    index = y(drawn) + (x(drawn) - 1) * H; cover = cover(drawn);
+
+    % A pixel can belong to several pieces: the largest value is written last
+    isEdge = cover < 1;
+    inside = index(~isEdge);
+    [cover, order] = sort(cover(isEdge)); index = index(isEdge); index = index(order);
+
+    for channel = 1:3
+        offset = (channel - 1) * H * W;
+        old = double(image(index + offset));
+        image(index + offset) = old + cover .* (double(color(channel)) - old);
+        image(inside + offset) = color(channel);
+    end
+
+end
+
+function image = drawNumber(image, number, position, fontSize)
+    %DRAWNUMBER Write a number in a red box.
+    %
+    % Syntax
+    %   image = drawNumber(image, number, position, fontSize)
+    %
+    % Description
+    %   Gives insertText only the part of the image with the box, which is much
+    %   faster on large images.
+    %
+    % Inputs
+    %   image    - H-by-W-by-3 uint8.
+    %   number   - Number to write.
+    %   position - [x y] of the upper left corner of the box.
+    %   fontSize - Font size, up to 200.
+    %
+    % Outputs
+    %   image - Image with the number.
+
+    arguments
+        image (:, :, 3) uint8
+        number (1, 1) double
+        position (1, 2) double
+        fontSize (1, 1) double
+    end
+
+    label = num2str(number);
+    first = floor(position);
+    rows = first(2):min(size(image, 1), first(2) + 3 * fontSize);
+    cols = first(1):min(size(image, 2), first(1) + (numel(label) + 2) * fontSize);
+    image(rows, cols, :) = insertText(image(rows, cols, :), position - first + 1, label, ...
+        'FontSize', fontSize, 'BoxColor', 'red', 'TextColor', 'white');
+end
+
 function points = wrapTurn(points, canvas)
-    % WRAPTURN Move points into the first full turn of the canvas.
+    %WRAPTURN Move points into the first full turn of the canvas.
+    %
+    % Syntax
     %   points = wrapTurn(points, canvas)
     %
-    % Inputs:
-    %   points - N-by-2 [x y] in canvas pixels
-    %   canvas - canvas struct (see panoramaCanvas)
+    % Inputs
+    %   points - N-by-2 [x y] in canvas pixels.
+    %   canvas - Canvas struct (see panoramaCanvas).
     %
-    % Outputs:
-    %   points - the same points; unchanged if the canvas has no full turn
+    % Outputs
+    %   points - The same points; unchanged if the canvas has no full turn.
 
     arguments
         points (:, 2) double
@@ -110,17 +202,19 @@ function points = wrapTurn(points, canvas)
 end
 
 function [x, y, center] = imageOutline(canvas, i)
-    % IMAGEOUTLINE Project the border and the center of an image to the canvas.
+    %IMAGEOUTLINE Project the border and the center of an image to the canvas.
+    %
+    % Syntax
     %   [x, y, center] = imageOutline(canvas, i)
     %
-    % Inputs:
-    %   canvas - canvas struct (see panoramaCanvas)
-    %   i      - image index
+    % Inputs
+    %   canvas - Canvas struct (see panoramaCanvas).
+    %   i      - Image index.
     %
-    % Outputs:
-    %   x, y   - canvas columns and rows of the closed outline; NaN where the
-    %            border is not visible
-    %   center - [x y] of the image center
+    % Outputs
+    %   x, y   - Canvas columns and rows of the closed outline; NaN where the
+    %            border is not visible.
+    %   center - [x y] of the image center.
 
     arguments
         canvas (1, 1) struct
@@ -147,20 +241,22 @@ end
 function lines = outlineOnCanvas(x, y, period, W)
     %OUTLINEONCANVAS Copies of a projected outline that are visible on the canvas.
     %
+    % Syntax
     %   lines = outlineOnCanvas(x, y, period, W)
     %
-    % On a wrap-around canvas the outline is made continuous across the seam and
-    % repeated every full turn. Each copy that reaches the canvas is returned
-    % whole; insertShape cuts off the part outside the image, which leaves the
-    % box open at the seam instead of closing it with a false vertical edge.
+    % Description
+    %   On a wrap-around canvas the outline is made continuous across the seam and
+    %   repeated every full turn. Each copy that reaches the canvas is returned
+    %   whole; drawLine cuts off the part outside the image, which leaves the
+    %   box open at the seam instead of closing it with a false vertical edge.
     %
     % Inputs
-    %   x, y   : 1xN outline coordinates in pixels. NaN breaks the line.
+    %   x, y   : 1-by-N outline coordinates in pixels. NaN breaks the line.
     %   period : width of a full turn in pixels, inf if the canvas does not wrap.
     %   W      : canvas width in pixels.
     %
-    % Output
-    %   lines  : 1xM cell array of [x1 y1 x2 y2 ...] vectors for insertShape.
+    % Outputs
+    %   lines  : 1-by-M cell array of 2-by-K points [x; y].
 
     arguments
         x (1, :) {mustBeNumeric, mustBeReal}
@@ -188,7 +284,7 @@ function lines = outlineOnCanvas(x, y, period, W)
         end
 
         for s = shifts
-            lines{end + 1} = reshape([xr + s; yr], 1, []); %#ok<AGROW>
+            lines{end + 1} = [xr + s; yr]; %#ok<AGROW>
         end
 
     end
@@ -196,16 +292,19 @@ function lines = outlineOnCanvas(x, y, period, W)
 end
 
 function colorMat = brightColors(N)
-    % BRIGHTCOLORS  Generate N vivid, bright RGB colors (uint8).
+    %BRIGHTCOLORS Generate N vivid, bright RGB colors (uint8).
     %
+    % Syntax
     %   colorMat = brightColors(N)
+    %
+    % Description
     %   returns an N-by-3 uint8 matrix of saturated, high-intensity colors.
     %
-    % Inputs:
-    %   N - positive integer number of colors to generate
+    % Inputs
+    %   N - Positive integer number of colors to generate.
     %
-    % Outputs:
-    %   colorMat - N-by-3 uint8 matrix of RGB colors
+    % Outputs
+    %   colorMat - N-by-3 uint8 matrix of RGB colors.
 
     arguments
         N (1, 1) {mustBeNumeric, mustBeFinite, mustBePositive}
@@ -225,21 +324,25 @@ function colorMat = brightColors(N)
 end
 
 function [lineWidth, fontSize] = annotationSizes(imageSizes, canvasSize, stretched)
-    % ANNOTATIONSIZES Box line width and label font size for the image resolution.
+    %ANNOTATIONSIZES Box line width and label font size for the image resolution.
+    %
+    % Syntax
     %   [lineWidth, fontSize] = annotationSizes(imageSizes, canvasSize, stretched)
+    %
+    % Description
     %   A line width of 2 and a font size of 24 suit images with an 800 pixel long
     %   side. Both grow in proportion for larger images, so the annotations look
     %   the same with and without input resizing. They never go below 2 and 24.
     %
-    % Inputs:
-    %   imageSizes - N-by-3 image sizes
-    %   canvasSize - [height width] of the panorama
+    % Inputs
+    %   imageSizes - N-by-3 image sizes.
+    %   canvasSize - [height width] of the panorama.
     %   stretched  - true: use the larger of the image and canvas scales, which
-    %                keeps the annotations readable on strongly stretched canvases
+    %                keeps the annotations readable on strongly stretched canvases.
     %
-    % Outputs:
-    %   lineWidth - line width in pixels for insertShape (integer, >= 2)
-    %   fontSize  - font size for insertText (integer, 24 to 200)
+    % Outputs
+    %   lineWidth - Line width in pixels (integer, >= 2).
+    %   fontSize  - Font size for insertText (integer, 24 to 200).
 
     arguments
         imageSizes (:, 3) double

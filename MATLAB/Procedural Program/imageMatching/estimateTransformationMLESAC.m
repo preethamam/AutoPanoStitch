@@ -17,9 +17,9 @@ function [tform, inlierIdx, isFound] = estimateTransformationMLESAC(points1, poi
     %   points2            - M-by-2 array of [x y] coordinates in image 2 (matched to points1).
     %   transformationType - Char/string: 'translation' | 'rigid' | 'similarity' | 'affine' | 'projective'.
     %   options            - Optional struct (input.verification) overriding defaults, with the fields:
-    %                        • maxDistance (scalar)        - Inlier threshold (pixels, default 2).
-    %                        • confidence (0-100)          - Desired confidence (%, default 99.9).
-    %                        • maxTrials (integer)         - Max MLESAC iterations (default 1000).
+    %                        - maxDistance (scalar)        - Inlier threshold (pixels, default 2).
+    %                        - confidence (0-100)          - Desired confidence (%, default 99.9).
+    %                        - maxTrials (integer)         - Max MLESAC iterations (default 1000).
     %
     % Outputs
     %   tform     - 3-by-3 homogeneous transform matrix, maps points1 to points2;
@@ -121,7 +121,7 @@ function [isFound, bestModelParams, inliers, reachedMaxSkipTrials] = mlesac( ...
     %
     % Outputs
     %   isFound              - True if a valid model was found with sufficient inliers.
-    %   bestModelParams      - Best model parameters (e.g., 3x3 transform).
+    %   bestModelParams      - Best model parameters (e.g., 3-by-3 transform).
     %   inliers              - M-by-1 logical vector of inlier flags.
     %   reachedMaxSkipTrials - True if the algorithm aborted due to too many invalid models.
     %
@@ -257,7 +257,7 @@ function [modelOut, distances, sumDistances] = evaluateModel(evalFunc, modelIn, 
     %   the model with minimal accumulated loss.
     %
     % Inputs
-    %   evalFunc   - Function handle: distance = evalFunc(model, allPoints, ...)
+    %   evalFunc   - Function handle: distance = evalFunc(model, allPoints, ...).
     %   modelIn    - Model or cell array of models to test.
     %   allPoints  - M-by-2-by-2 matched points array.
     %   threshold  - Scalar truncation threshold applied to residuals.
@@ -305,13 +305,13 @@ function mlesacFuncs = getMLESACFunctions(tformType)
     %
     % Inputs
     %   tformType - Char/string specifying the transformation model:
-    %               'rigid' | 'similarity' | 'affine' | 'projective' | 'translation'
+    %               'rigid' | 'similarity' | 'affine' | 'projective' | 'translation'.
     %
-    % Output
+    % Outputs
     %   mlesacFuncs - Struct with fields:
-    %                 • fitFunc  - Model fitting function handle.
-    %                 • evalFunc - Model evaluation (distance) function handle.
-    %                 • checkFunc- Model validity checker function handle.
+    %                 - fitFunc  - Model fitting function handle.
+    %                 - evalFunc - Model evaluation (distance) function handle.
+    %                 - checkFunc- Model validity checker function handle.
 
     arguments
         tformType {mustBeTextScalar}
@@ -344,15 +344,15 @@ end
 %--------------------------------------------------------------------------
 % Homography transformation matrix
 function T = estimateHomography(points)
-    %ESTIMATEHOMOGRAPHY Estimate 3x3 projective transform (homography) via DLT.
+    %ESTIMATEHOMOGRAPHY Estimate 3-by-3 projective transform (homography) via DLT.
     %
     % Syntax
     %   T = estimateHomography(points)
     %
-    % Input
+    % Inputs
     %   points - M-by-2-by-2 matched points array.
     %
-    % Output
+    % Outputs
     %   T      - 3-by-3 homography matrix mapping points1 -> points2.
 
     arguments
@@ -395,10 +395,10 @@ function T = estimateAffine(points)
     % Syntax
     %   T = estimateAffine(points)
     %
-    % Input
+    % Inputs
     %   points - M-by-2-by-2 matched points array.
     %
-    % Output
+    % Outputs
     %   T      - 3-by-3 affine transform matrix.
 
     arguments
@@ -432,10 +432,10 @@ function T = estimateSimilarity(points)
     % Syntax
     %   T = estimateSimilarity(points)
     %
-    % Input
+    % Inputs
     %   points - M-by-2-by-2 matched points array.
     %
-    % Output
+    % Outputs
     %   T      - 3-by-3 similarity transform matrix.
 
     arguments
@@ -469,10 +469,10 @@ function T = estimateRigid(points)
     % Syntax
     %   T = estimateRigid(points)
     %
-    % Input
+    % Inputs
     %   points - M-by-2-by-2 matched points array.
     %
-    % Output
+    % Outputs
     %   T      - 3-by-3 rigid transform matrix.
 
     arguments
@@ -511,10 +511,10 @@ function T = estimateTranslation(points)
     % Syntax
     %   T = estimateTranslation(points)
     %
-    % Input
+    % Inputs
     %   points - M-by-2-by-2 matched points array.
     %
-    % Output
+    % Outputs
     %   T      - 3-by-3 translation transform matrix.
 
     arguments
@@ -541,7 +541,7 @@ function distance = evaluateTransform2d(tform, points)
     %   tform  - 3-by-3 homogeneous transform matrix.
     %   points - M-by-2-by-2 matched points array.
     %
-    % Output
+    % Outputs
     %   distance - M-by-1 vector of Euclidean distances after transforming points1 to points2.
 
     arguments
@@ -563,7 +563,6 @@ end
 
 function distance = evaluateTranslation2d(tform, points)
     %EVALUATETRANSLATION2D Compute residuals for a pure translation model.
-    %   Evaluates a 2-D translation between two sets of matched points.
     %
     % Syntax
     %   distance = evaluateTranslation2d(tform, points)
@@ -572,7 +571,7 @@ function distance = evaluateTranslation2d(tform, points)
     %   tform  - 3-by-3 translation transform matrix.
     %   points - M-by-2-by-2 matched points array.
     %
-    % Output
+    % Outputs
     %   distance - M-by-1 vector of Euclidean distances after translation.
 
     arguments
@@ -701,7 +700,7 @@ function tform = denormalizeTform(tform, normMatrix1, normMatrix2)
     %   normMatrix1- 3-by-3 normalization matrix for source points.
     %   normMatrix2- 3-by-3 normalization matrix for destination points.
     %
-    % Output
+    % Outputs
     %   tform      - 3-by-3 transform in the original coordinate system.
 
     arguments
@@ -723,10 +722,10 @@ function tf = checkTForm(tform)
     % Syntax
     %   tf = checkTForm(tform)
     %
-    % Input
+    % Inputs
     %   tform - Numeric array representing a transform (e.g., 3-by-3).
     %
-    % Output
+    % Outputs
     %   tf    - Logical true if all elements are finite.
 
     arguments
@@ -742,10 +741,10 @@ function params = setDefaultParams(params)
     % Syntax
     %   params = setDefaultParams(params)
     %
-    % Input
+    % Inputs
     %   params - Struct possibly missing fields.
     %
-    % Output
+    % Outputs
     %   params - Struct with fields set: maxIterations, confidence, maxDistance,
     %            maxSkipTrials, recomputeFromInliers.
 

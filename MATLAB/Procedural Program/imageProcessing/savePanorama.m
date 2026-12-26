@@ -58,17 +58,19 @@ function [files, cropped] = savePanorama(input, panorama, annotated, projection,
 end
 
 function file = writePanorama(output, panorama, fileName)
-    % WRITEPANORAMA Save one image in the format output.format.
+    %WRITEPANORAMA Save one image in the format output.format.
+    %
+    % Syntax
     %   file = writePanorama(output, panorama, fileName)
     %
-    % Inputs:
-    %   output   - struct input.output; uses format
-    %              ('jpg' | 'png' | 'tif') and jpegQuality
-    %   panorama - image to save
-    %   fileName - file name without extension
+    % Inputs
+    %   output   - Struct input.output; uses format
+    %              ('jpg' | 'png' | 'tif') and jpegQuality.
+    %   panorama - Image to save.
+    %   fileName - File name without extension.
     %
-    % Outputs:
-    %   file - name of the written file
+    % Outputs
+    %   file - Name of the written file.
 
     arguments
         output (1, 1) struct

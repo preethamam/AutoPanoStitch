@@ -26,7 +26,7 @@ function [panorama, limits] = blendPanorama(images, canvas, coverage, gains, opt
     %                canvasColor - 'black' | 'white'
     %                useGPU     - false: use the CPU only
     %                maxGPUs    - largest number of GPUs to use
-    %                tileSize   - tile side in pixels, [] - automatic
+    %                tileSize   - tile side in pixels, [] - automatic.
     %
     % Outputs
     %   panorama - H-by-W-by-3 uint8 panorama.
@@ -109,16 +109,18 @@ function [panorama, limits] = blendPanorama(images, canvas, coverage, gains, opt
 end
 
 function [tiles, work] = planTiles(plan, opts)
-    % PLANTILES Split the canvas into tiles and drop the empty ones.
+    %PLANTILES Split the canvas into tiles and drop the empty ones.
+    %
+    % Syntax
     %   [tiles, work] = planTiles(plan, opts)
     %
-    % Inputs:
-    %   plan - struct of blendPanorama
-    %   opts - options struct; uses tileSize and maxGPUs
+    % Inputs
+    %   plan - Struct of blendPanorama.
+    %   opts - Options struct; uses tileSize and maxGPUs.
     %
-    % Outputs:
-    %   tiles - T-by-4 [firstRow lastRow firstCol lastCol]
-    %   work  - T-by-1 image pixels to warp and blend in each tile
+    % Outputs
+    %   tiles - T-by-4 [firstRow lastRow firstCol lastCol].
+    %   work  - T-by-1 image pixels to warp and blend in each tile.
 
     arguments
         plan (1, 1) struct
@@ -163,16 +165,18 @@ function [tiles, work] = planTiles(plan, opts)
 end
 
 function parts = splitRange(n, side, unit)
-    % SPLITRANGE Split 1:n into parts of similar length.
+    %SPLITRANGE Split 1:n into parts of similar length.
+    %
+    % Syntax
     %   parts = splitRange(n, side, unit)
     %
-    % Inputs:
-    %   n    - number of pixels
-    %   side - largest length of a part
-    %   unit - parts start on multiples of this number, if side allows it
+    % Inputs
+    %   n    - Number of pixels.
+    %   side - Largest length of a part.
+    %   unit - Parts start on multiples of this number, if side allows it.
     %
-    % Outputs:
-    %   parts - P-by-2 [first last]
+    % Outputs
+    %   parts - P-by-2 [first last].
 
     arguments
         n (1, 1) double {mustBeInteger, mustBePositive}
@@ -187,14 +191,16 @@ function parts = splitRange(n, side, unit)
 end
 
 function bytes = bytesPerPixel(method)
-    % BYTESPERPIXEL Peak GPU memory of blendTile per pixel, margins included.
+    %BYTESPERPIXEL Peak GPU memory of blendTile per pixel, margins included.
+    %
+    % Syntax
     %   bytes = bytesPerPixel(method)
     %
-    % Inputs:
-    %   method - 'seams' | 'smooth' | 'linear' | 'none'
+    % Inputs
+    %   method - 'seams' | 'smooth' | 'linear' | 'none'.
     %
-    % Outputs:
-    %   bytes - bytes per tile pixel
+    % Outputs
+    %   bytes - Bytes per tile pixel.
 
     arguments
         method (1, :) char
@@ -205,17 +211,19 @@ function bytes = bytesPerPixel(method)
 end
 
 function devices = chooseDevices(plan, work, tileCount, opts)
-    % CHOOSEDEVICES GPUs or CPU threads that share the tiles.
+    %CHOOSEDEVICES GPUs or CPU threads that share the tiles.
+    %
+    % Syntax
     %   devices = chooseDevices(plan, work, tileCount, opts)
     %
-    % Inputs:
-    %   plan      - struct of blendPanorama
-    %   work      - image pixels to blend
-    %   tileCount - number of tiles
-    %   opts      - options struct; uses maxGPUs
+    % Inputs
+    %   plan      - Struct of blendPanorama.
+    %   work      - Image pixels to blend.
+    %   tileCount - Number of tiles.
+    %   opts      - Options struct; uses maxGPUs.
     %
-    % Outputs:
-    %   devices - GPU indices, the current GPU first; zeros for CPU threads
+    % Outputs
+    %   devices - GPU indices, the current GPU first; zeros for CPU threads.
 
     arguments
         plan (1, 1) struct
@@ -250,16 +258,18 @@ function devices = chooseDevices(plan, work, tileCount, opts)
 end
 
 function results = blendTiles(plan, tiles, device)
-    % BLENDTILES Blend some tiles on one GPU or CPU thread.
+    %BLENDTILES Blend some tiles on one GPU or CPU thread.
+    %
+    % Syntax
     %   results = blendTiles(plan, tiles, device)
     %
-    % Inputs:
-    %   plan   - struct of blendPanorama
-    %   tiles  - T-by-4 [firstRow lastRow firstCol lastCol]
-    %   device - GPU index | 0: CPU
+    % Inputs
+    %   plan   - Struct of blendPanorama.
+    %   tiles  - T-by-4 [firstRow lastRow firstCol lastCol].
+    %   device - GPU index | 0: CPU.
     %
-    % Outputs:
-    %   results - T-by-1 struct array with the outputs tile and limits of blendTile
+    % Outputs
+    %   results - T-by-1 struct array with the outputs tile and limits of blendTile.
 
     arguments
         plan (1, 1) struct
@@ -296,17 +306,19 @@ function results = blendTiles(plan, tiles, device)
 end
 
 function images = keepOnGPU(images, source, needed, budget)
-    % KEEPONGPU Upload the images of a tile and drop the ones not needed.
+    %KEEPONGPU Upload the images of a tile and drop the ones not needed.
+    %
+    % Syntax
     %   images = keepOnGPU(images, source, needed, budget)
     %
-    % Inputs:
-    %   images - cell array of images, some of them gpuArrays
-    %   source - the same images in CPU memory
-    %   needed - N-by-1 logical, images of the next tile
-    %   budget - largest number of bytes to keep on the GPU
+    % Inputs
+    %   images - Cell array of images, some of them gpuArrays.
+    %   source - The same images in CPU memory.
+    %   needed - N-by-1 logical, images of the next tile.
+    %   budget - Largest number of bytes to keep on the GPU.
     %
-    % Outputs:
-    %   images - updated cell array; images over the budget stay in CPU memory
+    % Outputs
+    %   images - Updated cell array; images over the budget stay in CPU memory.
 
     arguments
         images cell
@@ -332,17 +344,21 @@ function images = keepOnGPU(images, source, needed, budget)
 end
 
 function [tile, limits] = blendOrSplit(plan, source, rowLimits, colLimits)
-    % BLENDORSPLIT Blend a tile; split it when the GPU runs out of memory.
+    %BLENDORSPLIT Blend a tile; split it when the GPU runs out of memory.
+    %
+    % Syntax
     %   [tile, limits] = blendOrSplit(plan, source, rowLimits, colLimits). Other
+    %
+    % Description
     %   programs can take GPU memory at any time, so no estimate is safe.
     %
-    % Inputs:
-    %   plan                 - struct of blendPanorama
-    %   source               - images in CPU memory
-    %   rowLimits, colLimits - [first last] row and column of the tile
+    % Inputs
+    %   plan                 - Struct of blendPanorama.
+    %   source               - Images in CPU memory.
+    %   rowLimits, colLimits - [first last] row and column of the tile.
     %
-    % Outputs:
-    %   tile, limits - see blendTile
+    % Outputs
+    %   tile, limits - See blendTile.
 
     arguments
         plan (1, 1) struct
@@ -389,14 +405,16 @@ function [tile, limits] = blendOrSplit(plan, source, rowLimits, colLimits)
 end
 
 function limits = joinLimits(a, b)
-    % JOINLIMITS Smallest box around two boxes.
+    %JOINLIMITS Smallest box around two boxes.
+    %
+    % Syntax
     %   limits = joinLimits(a, b)
     %
-    % Inputs:
-    %   a, b - [firstRow lastRow firstCol lastCol] or []
+    % Inputs
+    %   a, b - [firstRow lastRow firstCol lastCol] or [].
     %
-    % Outputs:
-    %   limits - box of the same form, [] if both are empty
+    % Outputs
+    %   limits - Box of the same form, [] if both are empty.
 
     arguments
         a (:, :) double

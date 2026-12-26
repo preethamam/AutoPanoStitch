@@ -17,7 +17,7 @@ function [rgb, weight] = warpToCanvas(image, canvas, i, x, y, options)
     %   i      - Image index in the canvas.
     %   x, y   - Canvas columns and rows (vectors, 1-based, fractions allowed).
     %
-    % Name-Value options
+    % Name-Value Arguments
     %   'UseGPU'  - true: compute on the current GPU. Default: true if image is a
     %               gpuArray.
     %   'Feather' - true: weights fall from the image center to its edges
@@ -105,16 +105,21 @@ function [rgb, weight] = warpToCanvas(image, canvas, i, x, y, options)
     if ~isempty(visible), weight = weight .* visible; end
 
     function [u, v, weight] = project(sx, cx, cy, sy, cz)
-        % PROJECT Image position and weight of canvas pixels.
-        %   [u, v, weight] = project(sx, cx, cy, sy, cz) works on scalars inside
+        %PROJECT Image position and weight of canvas pixels.
+        %
+        % Syntax
+        %   [u, v, weight] = project(sx, cx, cy, sy, cz)
+        %
+        % Description
+        %   Works on scalars inside
         %   arrayfun and on matrices with implicit expansion.
         %
-        % Inputs:
-        %   sx, cx, cy, sy, cz - ray factors from canvasRays
+        % Inputs
+        %   sx, cx, cy, sy, cz - Ray factors from canvasRays.
         %
-        % Outputs:
-        %   u, v   - image column and row
-        %   weight - blending weight, 0 outside the image
+        % Outputs
+        %   u, v   - Image column and row.
+        %   weight - Blending weight, 0 outside the image.
         X = sx .* cy; Z = cx .* cy + cz;
         depth = m31 .* X + m32 .* sy + m33 .* Z;
         inside = depth > minDepth;
@@ -138,29 +143,35 @@ function [rgb, weight] = warpToCanvas(image, canvas, i, x, y, options)
     end
 
     function weight = weightAt(sx, cx, cy, sy, cz)
-        % WEIGHTAT Weight of canvas pixels, without colors.
+        %WEIGHTAT Weight of canvas pixels, without colors.
+        %
+        % Syntax
         %   weight = weightAt(sx, cx, cy, sy, cz)
         %
-        % Inputs:
-        %   sx, cx, cy, sy, cz - ray factors from canvasRays
+        % Inputs
+        %   sx, cx, cy, sy, cz - Ray factors from canvasRays.
         %
-        % Outputs:
-        %   weight - blending weight, 0 outside the image
+        % Outputs
+        %   weight - Blending weight, 0 outside the image.
         [~, ~, weight] = project(sx, cx, cy, sy, cz);
     end
 
     function [r, g, b, weight] = colorAt(sx, cx, cy, sy, cz)
-        % COLORAT Color and weight of one canvas pixel (GPU kernel).
+        %COLORAT Color and weight of one canvas pixel (GPU kernel).
+        %
+        % Syntax
         %   [r, g, b, weight] = colorAt(sx, cx, cy, sy, cz). Keep the image reads
+        %
+        % Description
         %   in this form: arrayfun is about 5 times slower when the channel is a
         %   variable or the reads are moved to another function.
         %
-        % Inputs:
-        %   sx, cx, cy, sy, cz - ray factors from canvasRays (scalars)
+        % Inputs
+        %   sx, cx, cy, sy, cz - Ray factors from canvasRays (scalars).
         %
-        % Outputs:
-        %   r, g, b - bilinear color in [0,1]
-        %   weight  - blending weight, 0 outside the image
+        % Outputs
+        %   r, g, b - Bilinear color in [0,1].
+        %   weight  - Blending weight, 0 outside the image.
         [u, v, weight] = project(sx, cx, cy, sy, cz);
         r = single(0); g = r; b = r;
 
@@ -182,12 +193,17 @@ function [rgb, weight] = warpToCanvas(image, canvas, i, x, y, options)
     end
 
     function [rgb, weight] = colorsOnCPU()
-        % COLORSONCPU Colors and weights of all canvas pixels, without a GPU.
-        %   [rgb, weight] = colorsOnCPU() uses the same formulas as colorAt.
+        %COLORSONCPU Colors and weights of all canvas pixels, without a GPU.
         %
-        % Outputs:
-        %   rgb    - bilinear colors in [0,1]
-        %   weight - blending weights, 0 outside the image
+        % Syntax
+        %   [rgb, weight] = colorsOnCPU()
+        %
+        % Description
+        %   Uses the same formulas as colorAt.
+        %
+        % Outputs
+        %   rgb    - Bilinear colors in [0,1].
+        %   weight - Blending weights, 0 outside the image.
         [u, v, weight] = project(sx, cx, cy, sy, cz);
         rgb = zeros([size(weight), 3], 'single');
         shown = true(size(weight));
@@ -213,24 +229,28 @@ function [rgb, weight] = warpToCanvas(image, canvas, i, x, y, options)
 end
 
 function [sx, cx, cy, sy, cz, visible] = canvasRays(canvas, x, y, useGPU)
-    % CANVASRAYS Viewing rays of canvas pixels, split into row and column factors.
+    %CANVASRAYS Viewing rays of canvas pixels, split into row and column factors.
+    %
+    % Syntax
     %   [sx, cx, cy, sy, cz, visible] = canvasRays(canvas, x, y, useGPU). The ray
+    %
+    % Description
     %   of a pixel is [sx*cy; sy; cx*cy + cz], so that sines and cosines are
     %   computed once per row and column. Only round surfaces need a value of cz
     %   for every pixel. See raysToSurface for the projections.
     %
-    % Inputs:
-    %   canvas - canvas struct (see panoramaCanvas)
-    %   x, y   - canvas columns and rows (vectors)
-    %   useGPU - true: compute the matrices of round surfaces on the GPU
+    % Inputs
+    %   canvas - Canvas struct (see panoramaCanvas).
+    %   x, y   - Canvas columns and rows (vectors).
+    %   useGPU - true: compute the matrices of round surfaces on the GPU.
     %
-    % Outputs:
-    %   sx, cx     - 1-by-numel(x) single row vectors
+    % Outputs
+    %   sx, cx     - 1-by-numel(x) single row vectors.
     %   cy, sy, cz - numel(y)-by-1 single column vectors; on a transposed canvas
     %                rows and columns change places. cz is a numel(y)-by-numel(x)
     %                matrix on round surfaces.
     %   visible    - numel(y)-by-numel(x) single mask, 0 outside a round surface;
-    %                [] if everything is visible
+    %                [] if everything is visible.
 
     arguments
         canvas (1, 1) struct

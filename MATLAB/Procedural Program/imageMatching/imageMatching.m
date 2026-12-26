@@ -28,7 +28,7 @@ function [links, components] = imageMatching(input, images, pairs)
     %   links      - 1-by-L struct array of the accepted pairs with the fields
     %                  i, j    - image indices, i < j
     %                  matches - K-by-2 inlier matches [index_i index_j]
-    %                  H       - 3-by-3 transform, maps points in image j to image i
+    %                  H       - 3-by-3 transform, maps points in image j to image i.
     %   components - 1-by-N connected component label of each image.
     %
     % Notes

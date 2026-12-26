@@ -21,7 +21,7 @@ function pairs = featureMatchingGlobal(input, images)
     %                           descriptor itself and the ratio test needs two
     %                           others, so use 3 or more
     %              maxRatio   - ratio threshold
-    %              bruteForce - true: brute-force search for binary descriptors
+    %              bruteForce - true: brute-force search for binary descriptors.
     %   images - 1-by-N struct array from loadImages. Uses descriptors: K-by-D matrix
     %            (SIFT, SURF, KAZE) or binaryFeatures object (ORB, BRISK).
     %
@@ -57,17 +57,19 @@ end
 % Auxiliary functions
 %--------------------------------------------------------------------------------------------------------
 function [pool, isBinary, counts] = poolDescriptors(descriptors)
-    % POOLDESCRIPTORS Put the descriptors of all images into one matrix.
+    %POOLDESCRIPTORS Put the descriptors of all images into one matrix.
+    %
+    % Syntax
     %   [pool, isBinary, counts] = poolDescriptors(descriptors)
     %
     % Inputs
-    %   descriptors - 1-by-N cell array of matrices or binaryFeatures objects
+    %   descriptors - 1-by-N cell array of matrices or binaryFeatures objects.
     %
     % Outputs
     %   pool     - F-by-D matrix: uint8 for binary descriptors, otherwise single
-    %              with rows of unit length
-    %   isBinary - true for binary descriptors
-    %   counts   - N-by-1 number of descriptors of each image
+    %              with rows of unit length.
+    %   isBinary - true for binary descriptors.
+    %   counts   - N-by-1 number of descriptors of each image.
 
     arguments
         descriptors (1, :) cell
@@ -96,16 +98,18 @@ function [pool, isBinary, counts] = poolDescriptors(descriptors)
 end
 
 function neighbors = searchNeighbors(pool, isBinary, options)
-    % SEARCHNEIGHBORS Nearest neighbors of every descriptor in the pool.
+    %SEARCHNEIGHBORS Nearest neighbors of every descriptor in the pool.
+    %
+    % Syntax
     %   neighbors = searchNeighbors(pool, isBinary, options)
     %
     % Inputs
-    %   pool     - F-by-D descriptors
-    %   isBinary - true for binary descriptors
-    %   options  - struct input.matching; uses k and bruteForce
+    %   pool     - F-by-D descriptors.
+    %   isBinary - true for binary descriptors.
+    %   options  - Struct input.matching; uses k and bruteForce.
     %
     % Outputs
-    %   neighbors - struct with the F-by-k fields index and distance, nearest first
+    %   neighbors - Struct with the F-by-k fields index and distance, nearest first.
 
     arguments
         pool (:, :) {mustBeNumeric}
@@ -126,17 +130,19 @@ function neighbors = searchNeighbors(pool, isBinary, options)
 end
 
 function matches = filterNeighbors(neighbors, counts, maxRatio, pairs)
-    % FILTERNEIGHBORS Ratio test for all descriptors at once.
+    %FILTERNEIGHBORS Ratio test for all descriptors at once.
+    %
+    % Syntax
     %   matches = filterNeighbors(neighbors, counts, maxRatio, pairs)
     %
     % Inputs
-    %   neighbors - struct from searchNeighbors
-    %   counts    - N-by-1 number of descriptors of each image
-    %   maxRatio  - ratio threshold
-    %   pairs     - P-by-2 image pairs [i j] with i < j
+    %   neighbors - Struct from searchNeighbors.
+    %   counts    - N-by-1 number of descriptors of each image.
+    %   maxRatio  - Ratio threshold.
+    %   pairs     - P-by-2 image pairs [i j] with i < j.
     %
     % Outputs
-    %   matches - 1-by-P cell array of K-by-2 uint32 indices, [] without a match
+    %   matches - 1-by-P cell array of K-by-2 uint32 indices, [] without a match.
 
     arguments
         neighbors (1, 1) struct

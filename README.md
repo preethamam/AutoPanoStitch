@@ -472,6 +472,10 @@ input.output.blackRange = 0;                            % Largest dark pixel val
 input.output.whiteRange = 250;                          % Smallest bright pixel value of the canvas when cropping (white canvas)
 ```
 
+## Tests
+
+To check the program after a change, run `runAllTests` in the folder `MATLAB/Procedural Program/tests`. The tests take one to two minutes, need no image sets and write only to a temporary folder.
+
 # Speed and GPU memory
 
 These times and sizes were measured with the default `inputs.m`, without saving the panoramas, on one PC: AMD Ryzen Threadripper 2950X (16 cores), 128 GB RAM, four NVIDIA GeForce RTX 2080 Ti (11 GB each), Windows 11, MATLAB R2025b and 32 workers. Most values come from one or two runs, so expect some variation, and other results on other computers.
@@ -482,28 +486,30 @@ Total time per image set, from loading the images to the blended panorama:
 
 | Image set | Images | Matching on the CPU | GPU matching, first set | GPU matching, later sets |
 | --------- | ------ | ------------------- | ----------------------- | ------------------------ |
-| Grand Canyon 1 | 35 | 28 s | 22 s | 15 s |
-| Rio | 56 | 52 s | 36 s | 26 s |
+| Grand Canyon 1 | 35 | 28 s | 21 s | 13 s |
+| Rio | 56 | 52 s | 33 s | 23 s |
 
 The CPU column is the code before GPU matching and the faster bundle adjustment were added, so the gain comes from both:
 
 | Stage | Grand Canyon 1, before | Grand Canyon 1, now | Rio, before | Rio, now |
 | ----- | ---------------------- | ------------------- | ----------- | -------- |
-| Matching, one GPU | 13.1 s (CPU) | 9.6 s | 24.6 s (CPU) | 16.2 s |
-| Matching, four GPUs | 13.1 s (CPU) | 4-5 s | 24.6 s (CPU) | 7 s |
-| Bundle adjustment | 6.0 s | 3.4 s | 16.1 s | 8.0 s |
+| Matching, one GPU | 13.1 s (CPU) | 9.5 s | 24.6 s (CPU) | 15.1 s |
+| Matching, four GPUs | 13.1 s (CPU) | 4.1 s | 24.6 s (CPU) | 6.9 s |
+| Bundle adjustment | 6.0 s | 2.1 s | 16.1 s | 5.3 s |
 
 Matching starts on one GPU. Starting the others takes about 11 s once per MATLAB session, so they join only when a session has enough matching work. Small sets take about as long as before.
+
+The time to draw the image numbers and outlines depends on the images and hardly on the size of the panorama: 15 s instead of 35 s for 35 images on 470 megapixels.
 
 ## Many small image sets
 
 `input.parallel.imageSets` sets how many small sets (up to `input.parallel.largeSet` images) are stitched at the same time. Total time for 32 small sets:
 
-| `imageSets` | 1 | 4 | 8 (`'auto'` with four GPUs) | 12 | 16 |
-| ----------- | - | - | --------------------------- | -- | -- |
-| Time | 45 s | 17 s | 12 s | 17 s | 17 s |
+| `imageSets` | 1 | 4 | 8 (`'auto'` with four GPUs) | 16 |
+| ----------- | - | - | --------------------------- | -- |
+| Time | 40 s | 21 s | 18 s | 23 s |
 
-* **Many small sets:** use `'auto'`, which means two sets per GPU. The number of workers is the upper limit, but higher values were slower here. With 16 sets, the GPU memory was almost full. A test with 32 sets used up nearly all of the RAM and was stopped after almost 3 minutes.
+* **Many small sets:** use `'auto'`, which means two sets per GPU. The number of workers is the upper limit, but higher values were slower here. Each worker needs 2-5 GB of RAM: a test with 32 sets used up nearly all of the 128 GB and was stopped after almost 3 minutes.
 * **A single small set:** use `1`. With any other value it runs on one worker, and its panorama is not shown, even with `input.output.show = true`.
 
 ## GPU memory
@@ -514,12 +520,13 @@ Highest memory use of each GPU, including the memory that MATLAB keeps reserved:
 | ---- | --------- | -------------- |
 | Church (3 images) | 0.6 GB | not used |
 | Rio (56 images), first set | 4 GB | not used |
-| Rio (56 images), all GPUs working | 4 GB | 3-4 GB |
-| 8 small sets at the same time | 6-10 GB | 6-10 GB |
+| Rio (56 images), all GPUs working | 4 GB | 3-6 GB |
+| 8 small sets at the same time | about 1 GB | about 1 GB |
 
 The GPUs are managed automatically:
 
 * **Which GPUs:** an image set uses one GPU, and more only for large matching jobs and panoramas. Sets stitched at the same time use one GPU each. `input.parallel.maxGPUs` limits the number of GPUs that work on one set.
+* **Sets at the same time:** their workers give unused GPU memory back at once, because several of them share a GPU.
 * **How much memory:** matching and blending adapt the size of their parts to the free GPU memory, so very large panoramas can use more than the table shows.
 * **Not enough memory:** blending tries smaller tiles and then the CPU, and matching switches to the CPU with a warning.
 * **Limitation:** sets stitched at the same time do not coordinate their memory. If the GPUs fill up, use a smaller `input.parallel.imageSets`.
@@ -640,9 +647,12 @@ Below are some samples from the datasets. There are 150+ `panorama` or `image st
   * The settings in `inputs.m` are grouped by stage and have clearer names, see the table below. An `inputs.m` from an older release does not work any more. The defaults are the same. On/off settings are `true` or `false` instead of 1 or 0.
   * Faster: RANSAC computes its trials in batches (image matching takes 3-6 times less time on larger sets), images are loaded and searched for features in one step, and the block gains of the seams and the filter of global matching are vectorized. With the same feature matches and random numbers, the panoramas are the same as before.
   * Pairwise matching runs on the GPUs (`input.matching.useGPU = true`). It compares all features, so the matches are the same as those of `matchFeatures` with `'Exhaustive'` and do not change between runs; the approximate search missed about 0.5% of them. The matching of 56 images takes 7 s with four GPUs and 16 s with one, instead of 25 s with 32 CPU workers. Without a GPU and for binary features, nothing changes.
-  * Bundle adjustment is about twice as fast on large sets with the same result, and several panoramas of one image set are adjusted at the same time.
+  * Bundle adjustment is about three times as fast on large sets with the same result, and several panoramas of one image set are adjusted at the same time.
   * `input.parallel.imageSets` stitches several small image sets at the same time (`1` by default: one after another).
   * Less memory: the workers read the features from a shared temporary file instead of receiving a copy each, original images are kept only for full-size rendering, and every picture is saved and released before the next one is rendered.
+  * Image outlines are drawn with smooth lines, without the small steps they had before, and much faster on very large panoramas. Panoramas above 715 megapixels are now annotated too.
+  * Image sets that are stitched at the same time use much less GPU memory.
+  * New folder `tests`: `runAllTests` checks the matching, transforms, bundle adjustment, rendering and whole image sets with synthetic data.
   * The code is simpler: `main.m` calls the new functions `stitchImageSets` and `stitchImageSet`, and the image data, image pairs and panoramas are passed on as struct arrays. `cropNsavePanorama` is now `savePanorama`.
   * `input.verification.showMatches` shows the matches of the linked image pairs. Before, it had no effect.
   * New names of the settings (all are fields of `input`):

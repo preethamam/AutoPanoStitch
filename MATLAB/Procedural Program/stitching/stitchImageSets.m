@@ -57,17 +57,19 @@ function stitchImageSets(input, folders, selected)
 end
 
 function text = stitchOnWorker(input, folder, number, threads)
-    % STITCHONWORKER Stitch one set on a worker and collect its messages.
+    %STITCHONWORKER Stitch one set on a worker and collect its messages.
+    %
+    % Syntax
     %   text = stitchOnWorker(input, folder, number, threads)
     %
     % Inputs
-    %   input   - settings struct
-    %   folder  - folder of the image set
-    %   number  - number of the set
-    %   threads - number of computational threads for this worker
+    %   input   - Settings struct.
+    %   folder  - Folder of the image set.
+    %   number  - Number of the set.
+    %   threads - Number of computational threads for this worker.
     %
     % Outputs
-    %   text - command window output of the set
+    %   text - Command window output of the set.
 
     arguments
         input (1, 1) struct
@@ -78,6 +80,15 @@ function text = stitchOnWorker(input, folder, number, threads)
 
     input.parallel.maxGPUs = 1;
     input.output.show = false;
+
+    if gpuDeviceCount > 0
+        % Free unused GPU memory at once, because several workers share a GPU
+        device = gpuDevice;
+        policy = device.CachePolicy;
+        device.CachePolicy = 'minimum';
+        restorePolicy = onCleanup(@() setCachePolicy(device, policy));
+    end
+
     previous = maxNumCompThreads(threads); % workers start with one thread
     restore = onCleanup(@() maxNumCompThreads(previous));
 
@@ -88,4 +99,22 @@ function text = stitchOnWorker(input, folder, number, threads)
             getReport(ME, 'extended', 'hyperlinks', 'off'));
     end
 
+end
+
+function setCachePolicy(device, policy)
+    %SETCACHEPOLICY Set how much unused memory MATLAB keeps on a GPU.
+    %
+    % Syntax
+    %   setCachePolicy(device, policy)
+    %
+    % Inputs
+    %   device - GPU device object.
+    %   policy - 'minimum' | 'balanced' | 'maximum'.
+
+    arguments
+        device (1, 1)
+        policy {mustBeTextScalar}
+    end
+
+    device.CachePolicy = policy;
 end

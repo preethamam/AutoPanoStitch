@@ -16,7 +16,7 @@ function [panorama, rgbAnnotation, mode] = renderPanorama(images, imgSize, camer
     % Inputs
     %   images  - 1-by-N or N-by-1 cell array of images (uint8, uint16 or single).
     %   imgSize - N-by-3 array of [height, width, channels].
-    %   cameras - 1-by-N struct array with the fields R (3x3 world->camera), K (3x3)
+    %   cameras - 1-by-N struct array with the fields R (3-by-3 world->camera), K (3-by-3)
     %             and isPlanar, and H2refined for flat scans.
     %   mode    - One of projectionNames, 'perspective' (same as 'planar') or 'auto'.
     %             'equirectangular' is the same as 'spherical'. Flat scans ignore it.
@@ -101,16 +101,18 @@ function [panorama, rgbAnnotation, mode] = renderPanorama(images, imgSize, camer
 end
 
 function opts = defaultOptions(opts, cameras, refIdx)
-    % DEFAULTOPTIONS Fill in missing options and check the values.
+    %DEFAULTOPTIONS Fill in missing options and check the values.
+    %
+    % Syntax
     %   opts = defaultOptions(opts, cameras, refIdx)
     %
-    % Inputs:
-    %   opts    - options struct, may be empty
-    %   cameras - camera struct array
-    %   refIdx  - reference camera
+    % Inputs
+    %   opts    - Options struct, may be empty.
+    %   cameras - Camera struct array.
+    %   refIdx  - Reference camera.
     %
-    % Outputs:
-    %   opts - complete options struct
+    % Outputs
+    %   opts - Complete options struct.
 
     arguments
         opts (1, 1) struct
@@ -178,17 +180,19 @@ function opts = defaultOptions(opts, cameras, refIdx)
 end
 
 function scale = outputScale(canvas, coverage, opts)
-    % OUTPUTSCALE Reduction that meets the scale and size options.
+    %OUTPUTSCALE Reduction that meets the scale and size options.
+    %
+    % Syntax
     %   scale = outputScale(canvas, coverage, opts)
     %
-    % Inputs:
-    %   canvas   - full-size canvas struct
-    %   coverage - struct from canvasCoverage
-    %   opts     - options struct; uses panoramaScale, maxPanoramaWidth,
-    %              maxPanoramaHeight, maxMegapixel and cropBorder
+    % Inputs
+    %   canvas   - Full-size canvas struct.
+    %   coverage - Struct from canvasCoverage.
+    %   opts     - Options struct; uses panoramaScale, maxPanoramaWidth,
+    %              maxPanoramaHeight, maxMegapixel and cropBorder.
     %
-    % Outputs:
-    %   scale - factor for the images, 1 or less
+    % Outputs
+    %   scale - Factor for the images, 1 or less.
 
     arguments
         canvas (1, 1) struct
@@ -226,21 +230,25 @@ function scale = outputScale(canvas, coverage, opts)
 end
 
 function [images, cameras, imgSize] = shrinkInputs(images, cameras, refIdx, scale)
-    % SHRINKINPUTS Reduce the images and adapt the cameras to them.
+    %SHRINKINPUTS Reduce the images and adapt the cameras to them.
+    %
+    % Syntax
     %   [images, cameras, imgSize] = shrinkInputs(images, cameras, refIdx, scale)
+    %
+    % Description
     %   makes the panorama smaller by the same scale. Reducing the images first
     %   avoids aliasing and saves time and memory in all later steps.
     %
-    % Inputs:
-    %   images  - cell array of source images
-    %   cameras - camera struct array
-    %   refIdx  - reference camera index
-    %   scale   - scale factor below 1
+    % Inputs
+    %   images  - Cell array of source images.
+    %   cameras - Camera struct array.
+    %   refIdx  - Reference camera index.
+    %   scale   - Scale factor below 1.
     %
-    % Outputs:
-    %   images  - reduced images
-    %   cameras - cameras that match the reduced images
-    %   imgSize - N-by-3 sizes of the reduced images
+    % Outputs
+    %   images  - Reduced images.
+    %   cameras - Cameras that match the reduced images.
+    %   imgSize - N-by-3 sizes of the reduced images.
 
     arguments
         images cell

@@ -80,17 +80,19 @@ end
 % Auxiliary functions
 %--------------------------------------------------------------------------------------------------------
 function matches = matchOnDevice(descriptors, i, j, device, options)
-    % MATCHONDEVICE Match some pairs on one GPU.
+    %MATCHONDEVICE Match some pairs on one GPU.
+    %
+    % Syntax
     %   matches = matchOnDevice(descriptors, i, j, device, options)
     %
     % Inputs
-    %   descriptors - 1-by-N cell array of M-by-D descriptors
-    %   i, j        - 1-by-P image indices
-    %   device      - GPU index
-    %   options     - options of matchFeaturesGPU
+    %   descriptors - 1-by-N cell array of M-by-D descriptors.
+    %   i, j        - 1-by-P image indices.
+    %   device      - GPU index.
+    %   options     - Options of matchFeaturesGPU.
     %
     % Outputs
-    %   matches - 1-by-P cell array of K-by-2 indices
+    %   matches - 1-by-P cell array of K-by-2 indices.
 
     arguments
         descriptors (1, :) cell
@@ -134,18 +136,22 @@ function matches = matchOnDevice(descriptors, i, j, device, options)
 end
 
 function matches = matchPairOnGPU(x, y, threshold, maxRatio, partSize)
-    % MATCHPAIRONGPU Mutual nearest neighbors of two descriptor sets.
+    %MATCHPAIRONGPU Mutual nearest neighbors of two descriptor sets.
+    %
+    % Syntax
     %   matches = matchPairOnGPU(x, y, threshold, maxRatio, partSize)
+    %
+    % Description
     %   For unit vectors, the squared distance is 2 - 2 * dot product.
     %
     % Inputs
-    %   x, y      - D-by-M gpuArrays of unit column vectors
-    %   threshold - largest distance in percent of the largest possible one, 4
-    %   maxRatio  - largest ratio of the best and second best distance
-    %   partSize  - largest number of dot products computed at once
+    %   x, y      - D-by-M gpuArrays of unit column vectors.
+    %   threshold - Largest distance in percent of the largest possible one, 4.
+    %   maxRatio  - Largest ratio of the best and second best distance.
+    %   partSize  - Largest number of dot products computed at once.
     %
     % Outputs
-    %   matches - K-by-2 indices [index_x index_y], sorted by index_x
+    %   matches - K-by-2 indices [index_x index_y], sorted by index_x.
 
     arguments
         x (:, :) gpuArray                           % (single would move the data to the CPU)

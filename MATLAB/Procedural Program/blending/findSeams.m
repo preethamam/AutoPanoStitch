@@ -19,7 +19,7 @@ function seams = findSeams(images, canvas, coverage, gains, opts, useGPU)
     %   opts     - Struct with the fields:
     %                blockGains - true: one gain per image block | false: off
     %                sigmaN     - noise standard deviation of the block gains
-    %                sigmag     - gain standard deviation of the block gains
+    %                sigmag     - gain standard deviation of the block gains.
     %   useGPU   - true: warp on the current GPU.
     %
     % Outputs
@@ -27,7 +27,7 @@ function seams = findSeams(images, canvas, coverage, gains, opts, useGPU)
     %             labels         - reduced canvas, index of the image to show (0: none)
     %             x, y           - canvas columns and rows of the label pixels
     %             maps           - blocksY-by-blocksX-by-N gains, [] without block gains
-    %             xBlock, yBlock - canvas columns and rows of the block centers
+    %             xBlock, yBlock - canvas columns and rows of the block centers.
     %
     % See also: blendPanorama, blendTile, maxflow
 
@@ -91,21 +91,25 @@ function seams = findSeams(images, canvas, coverage, gains, opts, useGPU)
 end
 
 function maps = blockGainMaps(layers, visible, canvasSize, blockSize, sigmaN, sigmag)
-    % BLOCKGAINMAPS Solve one brightness gain per image block.
+    %BLOCKGAINMAPS Solve one brightness gain per image block.
+    %
+    % Syntax
     %   maps = blockGainMaps(layers, visible, canvasSize, blockSize, sigmaN, sigmag)
+    %
+    % Description
     %   extends the gain compensation of Brown and Lowe to blocks, which also
     %   reduces vignetting. All gains are solved together and smoothed.
     %
-    % Inputs:
-    %   layers     - struct array of warped images (rows, cols, rgb, mask)
-    %   visible    - indices of the images on the canvas
-    %   canvasSize - [height width] of the reduced canvas
-    %   blockSize  - block side in pixels of the reduced canvas
-    %   sigmaN     - standard deviation of the intensity error (grey levels)
-    %   sigmag     - standard deviation of the gains
+    % Inputs
+    %   layers     - Struct array of warped images (rows, cols, rgb, mask).
+    %   visible    - Indices of the images on the canvas.
+    %   canvasSize - [height width] of the reduced canvas.
+    %   blockSize  - Block side in pixels of the reduced canvas.
+    %   sigmaN     - Standard deviation of the intensity error (grey levels).
+    %   sigmag     - Standard deviation of the gains.
     %
-    % Outputs:
-    %   maps - blocksY-by-blocksX-by-N single gains
+    % Outputs
+    %   maps - BlocksY-by-blocksX-by-N single gains.
 
     arguments
         layers (1, :) struct
@@ -187,16 +191,18 @@ function maps = blockGainMaps(layers, visible, canvasSize, blockSize, sigmaN, si
 end
 
 function [members, blocks] = blockMembers(positions, blockSize)
-    % BLOCKMEMBERS Assign rows or columns to blocks.
+    %BLOCKMEMBERS Assign rows or columns to blocks.
+    %
+    % Syntax
     %   [members, blocks] = blockMembers(positions, blockSize)
     %
-    % Inputs:
-    %   positions - 1-by-P consecutive rows or columns of the reduced canvas
-    %   blockSize - block side in pixels
+    % Inputs
+    %   positions - 1-by-P consecutive rows or columns of the reduced canvas.
+    %   blockSize - Block side in pixels.
     %
-    % Outputs:
-    %   members - P-by-B matrix, 1 where a position lies in a block, otherwise 0
-    %   blocks  - 1-by-B block numbers
+    % Outputs
+    %   members - P-by-B matrix, 1 where a position lies in a block, otherwise 0.
+    %   blocks  - 1-by-B block numbers.
 
     arguments
         positions (1, :) double
@@ -209,18 +215,23 @@ function [members, blocks] = blockMembers(positions, blockSize)
 end
 
 function labels = cutSeams(layers, visible, canvasSize)
-    % CUTSEAMS Choose one image per pixel with seams where the images agree.
-    %   labels = cutSeams(layers, visible, canvasSize) adds the images from left
+    %CUTSEAMS Choose one image per pixel with seams where the images agree.
+    %
+    % Syntax
+    %   labels = cutSeams(layers, visible, canvasSize)
+    %
+    % Description
+    %   Adds the images from left
     %   to right. In the overlap with the images already placed, a minimum cut
     %   finds the border with the smallest color difference.
     %
-    % Inputs:
-    %   layers     - struct array of warped images (rows, cols, rgb, mask)
-    %   visible    - indices of the images on the canvas
-    %   canvasSize - [height width] of the reduced canvas
+    % Inputs
+    %   layers     - Struct array of warped images (rows, cols, rgb, mask).
+    %   visible    - Indices of the images on the canvas.
+    %   canvasSize - [height width] of the reduced canvas.
     %
-    % Outputs:
-    %   labels - canvasSize matrix of image indices, 0 where there is no image
+    % Outputs
+    %   labels - CanvasSize matrix of image indices, 0 where there is no image.
 
     arguments
         layers (1, :) struct
@@ -266,8 +277,13 @@ function labels = cutSeams(layers, visible, canvasSize)
 end
 
 function newSide = bandedCut(cost, area, fromNew, fromOld)
-    % BANDEDCUT Minimum cut that is refined only near a coarse solution.
-    %   newSide = bandedCut(cost, area, fromNew, fromOld) first cuts a copy
+    %BANDEDCUT Minimum cut that is refined only near a coarse solution.
+    %
+    % Syntax
+    %   newSide = bandedCut(cost, area, fromNew, fromOld)
+    %
+    % Description
+    %   First cuts a copy
     %   reduced 3 times, then cuts at full size in a band around that seam.
     %   About 8 times faster than a cut of the whole area; the seams cost
     %   1-3% more.
@@ -316,17 +332,19 @@ function newSide = bandedCut(cost, area, fromNew, fromOld)
 end
 
 function newSide = minimumCut(cost, area, fromNew, fromOld)
-    % MINIMUMCUT Split an area where the two images differ least.
+    %MINIMUMCUT Split an area where the two images differ least.
+    %
+    % Syntax
     %   newSide = minimumCut(cost, area, fromNew, fromOld)
     %
-    % Inputs:
-    %   cost    - color difference of the images at each pixel
-    %   area    - logical, pixels to split
-    %   fromNew - logical, pixels of the area that must stay with the new image
-    %   fromOld - logical, pixels of the area that must stay with the old images
+    % Inputs
+    %   cost    - Color difference of the images at each pixel.
+    %   area    - Logical, pixels to split.
+    %   fromNew - Logical, pixels of the area that must stay with the new image.
+    %   fromOld - Logical, pixels of the area that must stay with the old images.
     %
-    % Outputs:
-    %   newSide - logical, pixels of the area that go to the new image
+    % Outputs
+    %   newSide - Logical, pixels of the area that go to the new image.
 
     arguments
         cost (:, :) double

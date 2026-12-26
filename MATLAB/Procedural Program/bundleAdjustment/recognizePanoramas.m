@@ -22,7 +22,7 @@ function panoramas = recognizePanoramas(input, images, links, components)
     %                 number    - component label, used in the file names
     %                 images    - indices of its images
     %                 cameras   - camera struct array (see bundleAdjustmentRKfFast)
-    %                 reference - reference image, as an index into cameras
+    %                 reference - reference image, as an index into cameras.
     %
     % See also: imageMatching, bundleAdjustmentRKfFast, straightening
 
@@ -88,16 +88,18 @@ end
 % Auxiliary functions
 %--------------------------------------------------------------------------------------------------------
 function [cameras, reference] = adjustPanorama(input, job)
-    % ADJUSTPANORAMA Bundle adjustment of one panorama.
+    %ADJUSTPANORAMA Bundle adjustment of one panorama.
+    %
+    % Syntax
     %   [cameras, reference] = adjustPanorama(input, job)
     %
     % Inputs
-    %   input - settings struct
-    %   job   - struct with the fields links, keypoints and sizes of the panorama
+    %   input - Settings struct.
+    %   job   - Struct with the fields links, keypoints and sizes of the panorama.
     %
     % Outputs
-    %   cameras   - camera struct array
-    %   reference - reference image, as an index into cameras
+    %   cameras   - Camera struct array.
+    %   reference - Reference image, as an index into cameras.
 
     arguments
         input (1, 1) struct
@@ -110,15 +112,17 @@ function [cameras, reference] = adjustPanorama(input, job)
 end
 
 function [text, cameras, reference] = adjustOnWorker(input, job)
-    % ADJUSTONWORKER Run adjustPanorama on a worker and collect its messages.
+    %ADJUSTONWORKER Run adjustPanorama on a worker and collect its messages.
+    %
+    % Syntax
     %   [text, cameras, reference] = adjustOnWorker(input, job)
     %
     % Inputs
-    %   input, job - see adjustPanorama
+    %   input, job - See adjustPanorama.
     %
     % Outputs
-    %   text               - command window output
-    %   cameras, reference - see adjustPanorama
+    %   text               - Command window output.
+    %   cameras, reference - See adjustPanorama.
 
     arguments
         input (1, 1) struct %#ok<INUSA> used by evalc

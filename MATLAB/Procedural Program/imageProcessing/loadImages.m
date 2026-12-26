@@ -22,7 +22,7 @@ function images = loadImages(input, folder)
     %                            input.panorama.fullSize is true
     %              size        - [height width channels] of image
     %              keypoints   - K-by-2 keypoints [x y] in image
-    %              descriptors - K-by-D matrix or binaryFeatures object
+    %              descriptors - K-by-D matrix or binaryFeatures object.
     %
     % Notes
     %   - Each image is resized with one scale factor, so its aspect ratio is kept
@@ -46,15 +46,17 @@ function images = loadImages(input, folder)
 end
 
 function item = loadImage(input, file)
-    % LOADIMAGE Read one image, reduce it and extract its features.
+    %LOADIMAGE Read one image, reduce it and extract its features.
+    %
+    % Syntax
     %   item = loadImage(input, file)
     %
     % Inputs
-    %   input - settings struct, see loadImages
-    %   file  - image file
+    %   input - Settings struct, see loadImages.
+    %   file  - Image file.
     %
     % Outputs
-    %   item - one element of the struct array that loadImages returns
+    %   item - One element of the struct array that loadImages returns.
 
     arguments
         input (1, 1) struct
@@ -73,54 +75,19 @@ function item = loadImage(input, file)
 end
 
 function img = imreadAutoRotate(filename, autoOrientation)
-    % IMREADAUTOROTATE Read an image file and correct its orientation using EXIF data.
+    %IMREADAUTOROTATE Read an image and turn it upright with its EXIF data.
     %
-    %   IMG = IMREADAUTOROTATE(FILENAME, AUTOORIENTATION) reads the image at the path FILENAME,
-    %   inspects available EXIF orientation metadata (if present), and returns
-    %   IMG rotated and/or flipped so that it appears in the standard upright
-    %   orientation. The image class (e.g., uint8, uint16) is kept.
-    %
-    %   Syntax
-    %   ------
+    % Syntax
     %   img = imreadAutoRotate(filename, autoOrientation)
     %
-    %   Inputs
-    %   ------
-    %   filename  - string or character vector specifying the path to the image
-    %               file. Can be an absolute or relative path.
-    %   autoOrientation - true
-    %               applies the EXIF orientation, false returns the image
-    %               as stored.
+    % Inputs
+    %   filename        - Image file.
+    %   autoOrientation - true: apply the EXIF orientation | false: return the image as
+    %                     stored.
     %
-    %   Outputs
-    %   -------
-    %   img       - image array as returned by imread (e.g., MxN for grayscale,
-    %               MxNx3 for RGB) with orientation corrected.
-    %
-    %   Behavior / Notes
-    %   ----------------
-    %   - The function uses imread to load the image and imfinfo to query the
-    %     EXIF metadata. If imfinfo fails or finds no orientation tag, the image
-    %     is returned as stored.
-    %   - EXIF orientation values and typical corrective actions:
-    %       1: no change
-    %       2: flip left-right (mirror horizontal)
-    %       3: rotate 180 degrees
-    %       4: flip up-down (mirror vertical)
-    %       5: mirror horizontal, then rotate 90 degrees counterclockwise
-    %       6: rotate 90 degrees clockwise
-    %       7: mirror horizontal, then rotate 90 degrees clockwise
-    %       8: rotate 90 degrees counterclockwise
-    %   - Errors of imread, e.g., for a missing file, are not caught.
-    %
-    %   Examples
-    %   --------
-    %   img = imreadAutoRotate('photo.jpg', true);       % read and auto-rotate a JPEG
-    %   img = imreadAutoRotate('C:\img\scan.tif', true);%  read a TIFF and correct orient
-    %
-    %   See also
-    %   --------
-    %   imread, imfinfo, rot90, flip
+    % Outputs
+    %   img - Image of the class stored in the file. It is returned as stored if the
+    %         file has no orientation tag.
 
     arguments
         filename {mustBeTextScalar}

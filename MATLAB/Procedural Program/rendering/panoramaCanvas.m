@@ -38,7 +38,7 @@ function [canvas, mode] = panoramaCanvas(cameras, imgSize, mode, refIdx, opts)
     %                           canvas (transverse projections); period is vertical
     %              limit      - radius of the visible circle ('fisheye'), Inf: none
     %              stretched  - true: grows far beyond the image size, so the
-    %                           megapixel limit applies
+    %                           megapixel limit applies.
     %   mode   - Projection used. A planar panorama of 180 deg or more becomes
     %            'cylindrical' (opts.planarWideAction). 'auto' becomes the
     %            chosen projection, 'planar' for flat scans.
@@ -59,7 +59,7 @@ function [canvas, mode] = panoramaCanvas(cameras, imgSize, mode, refIdx, opts)
         'period', Inf, 'edgePad', 0, 'transposed', false, 'limit', Inf, ...
         'stretched', false);
 
-    % ---- Flat scans: homographies to a common plane ----
+    % Flat scans: homographies to a common plane
     if cameras(1).isPlanar
         canvas = flatCanvas(canvas, cameras, imgSize);
         if strcmpi(mode, 'auto'), mode = 'planar'; end
@@ -67,67 +67,119 @@ function [canvas, mode] = panoramaCanvas(cameras, imgSize, mode, refIdx, opts)
     end
 
     if strcmpi(mode, 'auto'), mode = chooseProjection(cameras, imgSize); end
-
-    % ---- Projections with their own view direction ----
-    if ismember(lower(mode), {'fisheye', 'orthographic', 'vedutismo', ...
-            'transversevedutismo', 'stereographicdown'})
-        canvas = viewCanvas(canvas, cameras, imgSize, mode, opts);
-        return
-    end
-
-    % ---- A plane cannot show a panorama of 180 deg or more ----
-    planarView = lower(validatestring(opts.planarView, {'center', 'minCanvas', 'reference'}, ...
-        'renderPanorama', 'opts.planarView'));
-    isPlane = ismember(lower(mode), {'planar', 'perspective'});
     spanDeg = 0;
 
-    if isPlane
-        [isWide, spanDeg] = exceedsPlane(cameras, imgSize);
-
-        if isWide && strcmpi(opts.planarWideAction, 'cylindrical')
-            warning('renderPanorama:PlanarTooWide', ...
-                ['Panorama spans %.0f deg horizontally; a planar projection must stay below 180 deg. ', ...
-                 'Rendering cylindrical instead.'], spanDeg);
-            mode = 'cylindrical'; isPlane = false;
-        elseif isWide
-            warning('renderPanorama:PlanarTooWide', ...
-                ['Panorama spans %.0f deg horizontally; a planar projection must stay below 180 deg. ', ...
-                 'Parts of the scene will be missing.'], spanDeg);
-        end
-
+    if ismember(lower(mode), {'planar', 'perspective'})
+        [mode, spanDeg] = checkPlane(mode, cameras, imgSize, opts);
     end
 
-    isStereographic = strcmpi(mode, 'stereographic');
-    Rview = eye(3); % world to view; only the flat projections need a view direction
+    switch lower(mode)
+        case {'planar', 'perspective', 'stereographic'}
+            canvas = planeCanvas(canvas, cameras, imgSize, mode, refIdx, spanDeg, opts);
+        case {'fisheye', 'orthographic', 'vedutismo', 'transversevedutismo', 'stereographicdown'}
+            canvas = viewCanvas(canvas, cameras, imgSize, mode, opts);
+        otherwise
+            canvas = turnCanvas(canvas, cameras, imgSize, mode, opts);
+    end
 
-    if isPlane || isStereographic
-        surface = 'plane';
-        if isStereographic, surface = 'stereographic'; end
-        rays = imageRays(cameras, imgSize, 512);
-        Rview = cameras(refIdx).R;
+end
 
-        % Input image that gives the smallest canvas. 'center' needs it only as
-        % fallback: 180 deg or more has no centered view
-        if (isStereographic && opts.autoRef) || (isPlane && (strcmp(planarView, 'mincanvas') || ...
-                (strcmp(planarView, 'center') && spanDeg >= 180)))
-            bestArea = Inf;
+%--------------------------------------------------------------------------------------------------------
+% Auxiliary functions
+%--------------------------------------------------------------------------------------------------------
+function [mode, spanDeg] = checkPlane(mode, cameras, imgSize, opts)
+    %CHECKPLANE Warn if a plane cannot show the panorama (180 deg or more).
+    %
+    % Syntax
+    %   [mode, spanDeg] = checkPlane(mode, cameras, imgSize, opts)
+    %
+    % Inputs
+    %   mode    - 'planar' | 'perspective'.
+    %   cameras - Struct array of camera parameters (K, R world-to-camera).
+    %   imgSize - N-by-3 image sizes.
+    %   opts    - Options struct; uses planarWideAction.
+    %
+    % Outputs
+    %   mode    - 'cylindrical' if the panorama is too wide and
+    %             opts.planarWideAction allows the change, otherwise the input.
+    %   spanDeg - Horizontal span in degrees.
 
-            for i = 1:N
-                limits = padLimits(viewLimits(rays, cameras(i).R, surface, opts), opts);
-                area = prod(limits(2, :) - limits(1, :));
-                if area < bestArea, bestArea = area; Rview = cameras(i).R; end
-            end
+    arguments
+        mode (1, :) char
+        cameras struct
+        imgSize (:, 3) {mustBeNumeric}
+        opts (1, 1) struct
+    end
 
+    [isWide, spanDeg] = exceedsPlane(cameras, imgSize);
+    if ~isWide, return, end
+
+    result = 'Parts of the scene will be missing.';
+
+    if strcmpi(opts.planarWideAction, 'cylindrical')
+        mode = 'cylindrical';
+        result = 'Rendering cylindrical instead.';
+    end
+
+    warning('renderPanorama:PlanarTooWide', ...
+        'Panorama spans %.0f deg horizontally; a planar projection must stay below 180 deg. %s', spanDeg, result);
+end
+
+function canvas = planeCanvas(canvas, cameras, imgSize, mode, refIdx, spanDeg, opts)
+    %PLANECANVAS Canvas of the planar and stereographic projections.
+    %
+    % Syntax
+    %   canvas = planeCanvas(canvas, cameras, imgSize, mode, refIdx, spanDeg, opts)
+    %
+    % Inputs
+    %   canvas  - Canvas struct to fill in (see panoramaCanvas).
+    %   cameras - Struct array of camera parameters (K, R world-to-camera).
+    %   imgSize - N-by-3 image sizes.
+    %   mode    - 'planar' | 'perspective' | 'stereographic'.
+    %   refIdx  - Reference camera.
+    %   spanDeg - Horizontal span of a planar panorama in degrees.
+    %   opts    - Options struct (see panoramaCanvas).
+    %
+    % Outputs
+    %   canvas - Completed canvas struct.
+
+    arguments
+        canvas (1, 1) struct
+        cameras struct
+        imgSize (:, 3) {mustBeNumeric}
+        mode (1, :) char
+        refIdx (1, 1) double
+        spanDeg (1, 1) double
+        opts (1, 1) struct
+    end
+
+    rays = imageRays(cameras, imgSize, 512);
+    Rview = cameras(refIdx).R; % world to view
+
+    if strcmpi(mode, 'stereographic')
+        canvas.surface = 'stereographic';
+        if opts.autoRef, Rview = smallestView(rays, cameras, canvas.surface, opts); end
+        limits = viewLimits(rays, Rview, canvas.surface, opts);
+    else
+        canvas.surface = 'plane';
+
+        switch lower(validatestring(opts.planarView, {'center', 'minCanvas', 'reference'}, ...
+                'renderPanorama', 'opts.planarView'))
+            case 'center' % the middle of the panorama, not along an existing camera
+
+                if spanDeg < 180
+                    Rview = centeredView(cameras, imgSize, Rview);
+                else % no centered view
+                    Rview = smallestView(rays, cameras, canvas.surface, opts);
+                end
+
+            case 'mincanvas'
+                Rview = smallestView(rays, cameras, canvas.surface, opts);
         end
 
-        if isPlane && strcmp(planarView, 'center')
-            % Look at the middle of the panorama, not along an existing camera
-            Rview = centeredView(cameras, imgSize, Rview);
-        end
+        limits = viewLimits(rays, Rview, canvas.surface, opts);
 
-        limits = viewLimits(rays, Rview, surface, opts);
-
-        if isPlane && isfinite(opts.planarVertStretch)
+        if isfinite(opts.planarVertStretch)
             % v = h / cos(theta): the corners of a wide panorama flare out far
             % beyond the scene height h, so limit v to a multiple of h
             [hMin, hMax] = viewHeight(cameras, imgSize, Rview);
@@ -136,74 +188,160 @@ function [canvas, mode] = panoramaCanvas(cameras, imgSize, mode, refIdx, opts)
             limits(2, 2) = min(limits(2, 2), (hMin + hMax) / 2 + hHalf);
         end
 
-        limits = padLimits(limits, opts);
-        canvas.surface = surface;
-        canvas.edgePad = opts.pixelPad;
-        canvas.stretched = true;
-    else
-        canvas.transposed = startsWith(mode, 'transverse', 'IgnoreCase', true);
+    end
 
-        if canvas.transposed
-            % The axis of the surface is horizontal: swap right and down
-            Rside = [0 1 0; 1 0 0; 0 0 1] * viewToward(cameras, imgSize, 0);
-            for i = 1:N, cameras(i).R = cameras(i).R * Rside'; end
-        end
+    canvas.edgePad = opts.pixelPad;
+    canvas.stretched = true;
+    canvas = placeCanvas(canvas, padLimits(limits, opts), cameras, Rview, opts.fPan);
+end
 
-        % Cut wrap-around canvases inside an empty azimuth gap, not through an image
-        cameras = moveSeamToGap(cameras, imgSize);
+function Rview = smallestView(rays, cameras, surface, opts)
+    %SMALLESTVIEW View along the input image that gives the smallest canvas.
+    %
+    % Syntax
+    %   Rview = smallestView(rays, cameras, surface, opts)
+    %
+    % Inputs
+    %   rays    - 3-by-P-by-N world directions from imageRays.
+    %   cameras - Struct array with the field R (world-to-camera).
+    %   surface - 'plane' | 'stereographic'.
+    %   opts    - Options struct (see viewLimits and padLimits).
+    %
+    % Outputs
+    %   Rview - 3-by-3 world->view rotation.
 
-        switch lower(mode)
-            case {'cylindrical', 'transversecylindrical'}
-                canvas.surface = 'cylinder';
-                [thetaMin, thetaMax, low, high] = cylindricalBounds(cameras, imgSize);
+    arguments
+        rays (3, :, :) double
+        cameras struct
+        surface (1, :) char
+        opts (1, 1) struct
+    end
 
-                if canvas.transposed
-                    [low, high] = limitRange(low, high, tand(80), mode, 'more than 80 deg left or right');
-                end
+    area = zeros(1, numel(cameras));
 
-            case {'spherical', 'transversespherical'}
-                canvas.surface = 'sphere';
-                [thetaMin, thetaMax, low, high] = sphericalBounds(cameras, imgSize);
-            case {'mercator', 'transversemercator'}
-                canvas.surface = 'mercator';
-                [thetaMin, thetaMax, low, high] = sphericalBounds(cameras, imgSize);
-                side = 'above or below the horizon';
-                if canvas.transposed, side = 'left or right'; end
-                [low, high] = limitRange(asinh(tan(low)), asinh(tan(high)), asinh(tand(85)), ...
-                    mode, ['more than 85 deg ', side]);
-            otherwise
-                error('renderPanorama:Mode', 'Unknown projection: %s', mode);
-        end
+    for i = 1:numel(cameras)
+        limits = padLimits(viewLimits(rays, cameras(i).R, surface, opts), opts);
+        area(i) = prod(limits(2, :) - limits(1, :));
+    end
 
-        [thetaMin, thetaMax] = padAzimuth(thetaMin, thetaMax, opts.margin);
-        pad = opts.margin * (high - low);
-        limits = [thetaMin, low - pad; thetaMax, high + pad];
-        canvas.period = 2 * pi * opts.fPan;
+    [~, best] = min(area);
+    Rview = cameras(best).R;
+end
+
+function canvas = turnCanvas(canvas, cameras, imgSize, mode, opts)
+    %TURNCANVAS Canvas of a surface that can show a full turn.
+    %
+    % Syntax
+    %   canvas = turnCanvas(canvas, cameras, imgSize, mode, opts)
+    %
+    % Inputs
+    %   canvas  - Canvas struct to fill in (see panoramaCanvas).
+    %   cameras - Struct array of camera parameters (K, R world-to-camera).
+    %   imgSize - N-by-3 image sizes.
+    %   mode    - 'cylindrical' | 'spherical' | 'mercator', or one of them with
+    %             'transverse' in front.
+    %   opts    - Options struct (see panoramaCanvas).
+    %
+    % Outputs
+    %   canvas - Completed canvas struct.
+
+    arguments
+        canvas (1, 1) struct
+        cameras struct
+        imgSize (:, 3) {mustBeNumeric}
+        mode (1, :) char
+        opts (1, 1) struct
+    end
+
+    canvas.transposed = startsWith(mode, 'transverse', 'IgnoreCase', true);
+    side = 'above or below the horizon';
+
+    if canvas.transposed
+        % The axis of the surface is horizontal: swap right and down
+        Rside = [0 1 0; 1 0 0; 0 0 1] * viewToward(cameras, imgSize, 0);
+        for i = 1:numel(cameras), cameras(i).R = cameras(i).R * Rside'; end
+        side = 'left or right';
+    end
+
+    % Cut wrap-around canvases inside an empty azimuth gap, not through an image
+    cameras = moveSeamToGap(cameras, imgSize);
+
+    switch lower(mode)
+        case {'cylindrical', 'transversecylindrical'}
+            canvas.surface = 'cylinder';
+            [thetaMin, thetaMax, low, high] = cylindricalBounds(cameras, imgSize);
+
+            if canvas.transposed
+                [low, high] = limitRange(low, high, tand(80), mode, 'more than 80 deg left or right');
+            end
+
+        case {'spherical', 'transversespherical'}
+            canvas.surface = 'sphere';
+            [thetaMin, thetaMax, low, high] = sphericalBounds(cameras, imgSize);
+        case {'mercator', 'transversemercator'}
+            canvas.surface = 'mercator';
+            [thetaMin, thetaMax, low, high] = sphericalBounds(cameras, imgSize);
+            [low, high] = limitRange(asinh(tan(low)), asinh(tan(high)), asinh(tand(85)), ...
+                mode, ['more than 85 deg ', side]);
+        otherwise
+            error('renderPanorama:Mode', 'Unknown projection: %s', mode);
+    end
+
+    [thetaMin, thetaMax] = padAzimuth(thetaMin, thetaMax, opts.margin);
+    pad = opts.margin * (high - low);
+    canvas.period = 2 * pi * opts.fPan;
+    canvas = placeCanvas(canvas, [thetaMin, low - pad; thetaMax, high + pad], cameras, eye(3), opts.fPan);
+end
+
+function canvas = placeCanvas(canvas, limits, cameras, Rview, resolution)
+    %PLACECANVAS Size of the canvas and the matrices to the images.
+    %
+    % Syntax
+    %   canvas = placeCanvas(canvas, limits, cameras, Rview, resolution)
+    %
+    % Inputs
+    %   canvas     - Canvas struct; uses transposed.
+    %   limits     - [aMin bMin; aMax bMax] on the surface.
+    %   cameras    - Struct array of camera parameters (K, R world-to-camera).
+    %   Rview      - 3-by-3 world->surface rotation.
+    %   resolution - Pixels per surface unit.
+    %
+    % Outputs
+    %   canvas - Canvas struct with origin, size and toImage.
+
+    arguments
+        canvas (1, 1) struct
+        limits (2, 2) double
+        cameras struct
+        Rview (3, 3) double
+        resolution (1, 1) double
     end
 
     if canvas.transposed, limits = fliplr(limits); end
     canvas.origin = limits(1, :);
-    canvas.size = max(1, ceil(opts.fPan * fliplr(limits(2, :) - limits(1, :))));
+    canvas.size = max(1, ceil(resolution * fliplr(limits(2, :) - limits(1, :))));
 
-    for i = 1:N
+    for i = 1:numel(cameras)
         canvas.toImage(:, :, i) = cameras(i).K * cameras(i).R * Rview';
     end
 
 end
 
 function canvas = viewCanvas(canvas, cameras, imgSize, mode, opts)
-    % VIEWCANVAS Canvas of a projection that looks in a direction of its own.
+    %VIEWCANVAS Canvas of a projection that looks in a direction of its own.
+    %
+    % Syntax
     %   canvas = viewCanvas(canvas, cameras, imgSize, mode, opts)
     %
-    % Inputs:
-    %   canvas  - canvas struct to fill in (see panoramaCanvas)
-    %   cameras - struct array of camera parameters (K, R world-to-camera)
-    %   imgSize - N-by-3 image sizes
-    %   mode    - name of the projection
-    %   opts    - options struct (see panoramaCanvas)
+    % Inputs
+    %   canvas  - Canvas struct to fill in (see panoramaCanvas).
+    %   cameras - Struct array of camera parameters (K, R world-to-camera).
+    %   imgSize - N-by-3 image sizes.
+    %   mode    - Name of the projection.
+    %   opts    - Options struct (see panoramaCanvas).
     %
-    % Outputs:
-    %   canvas - completed canvas struct
+    % Outputs
+    %   canvas - Completed canvas struct.
 
     arguments
         canvas (1, 1) struct
@@ -251,31 +389,28 @@ function canvas = viewCanvas(canvas, cameras, imgSize, mode, opts)
             limits = limits + [-pad; pad];
     end
 
-    if canvas.transposed, limits = fliplr(limits); end
-    canvas.origin = limits(1, :);
-    canvas.size = max(1, ceil(opts.fPan * fliplr(limits(2, :) - limits(1, :))));
-
-    for i = 1:numel(cameras)
-        canvas.toImage(:, :, i) = cameras(i).K * cameras(i).R * Rview';
-    end
-
+    canvas = placeCanvas(canvas, limits, cameras, Rview, opts.fPan);
 end
 
 function limits = surfaceLimits(rays, Rview, canvas, largest, mode, hiddenPart)
-    % SURFACELIMITS Bounds of the images on the surface, within a largest size.
+    %SURFACELIMITS Bounds of the images on the surface, within a largest size.
+    %
+    % Syntax
     %   limits = surfaceLimits(rays, Rview, canvas, largest, mode, hiddenPart)
+    %
+    % Description
     %   warns when more than 1% of the sample points are not shown.
     %
-    % Inputs:
-    %   rays       - 3-by-P-by-N world directions from imageRays
-    %   Rview      - 3x3 world->surface rotation
-    %   canvas     - canvas struct; uses surface and limit
-    %   largest    - largest [|a| |b|]
-    %   mode       - name of the projection, for the warning
-    %   hiddenPart - description of the part that is not shown, for the warning
+    % Inputs
+    %   rays       - 3-by-P-by-N world directions from imageRays.
+    %   Rview      - 3-by-3 world->surface rotation.
+    %   canvas     - Canvas struct; uses surface and limit.
+    %   largest    - Largest [|a| |b|].
+    %   mode       - Name of the projection, for the warning.
+    %   hiddenPart - Description of the part that is not shown, for the warning.
     %
-    % Outputs:
-    %   limits - [aMin bMin; aMax bMax]
+    % Outputs
+    %   limits - [aMin bMin; aMax bMax].
 
     arguments
         rays (3, :, :) double
@@ -305,18 +440,23 @@ function limits = surfaceLimits(rays, Rview, canvas, largest, mode, hiddenPart)
 end
 
 function [low, high] = limitRange(low, high, largest, mode, hiddenPart)
-    % LIMITRANGE Keep bounds away from the poles, where the surface is infinite.
-    %   [low, high] = limitRange(low, high, largest, mode, hiddenPart) warns when
+    %LIMITRANGE Keep bounds away from the poles, where the surface is infinite.
+    %
+    % Syntax
+    %   [low, high] = limitRange(low, high, largest, mode, hiddenPart)
+    %
+    % Description
+    %   Warns when
     %   the bounds are cut.
     %
-    % Inputs:
-    %   low, high  - bounds in surface units
-    %   largest    - largest absolute value
-    %   mode       - name of the projection, for the warning
-    %   hiddenPart - description of the part that is not shown, for the warning
+    % Inputs
+    %   low, high  - Bounds in surface units.
+    %   largest    - Largest absolute value.
+    %   mode       - Name of the projection, for the warning.
+    %   hiddenPart - Description of the part that is not shown, for the warning.
     %
-    % Outputs:
-    %   low, high - bounds within [-largest, largest]
+    % Outputs
+    %   low, high - Bounds within [-largest, largest].
 
     arguments
         low (1, 1) double
@@ -336,8 +476,12 @@ function [low, high] = limitRange(low, high, largest, mode, hiddenPart)
 end
 
 function mode = chooseProjection(cameras, imgSize)
-    % CHOOSEPROJECTION Projection that suits the angles a panorama covers.
+    %CHOOSEPROJECTION Projection that suits the angles a panorama covers.
+    %
+    % Syntax
     %   mode = chooseProjection(cameras, imgSize)
+    %
+    % Description
     %   A plane stretches the scene by 1/cos(angle)^2 away from the view
     %   direction, and a cylinder does so away from the horizon. Both reach a
     %   factor of 2 at 45 deg, which is the limit for each:
@@ -346,12 +490,12 @@ function mode = chooseProjection(cameras, imgSize)
     %     'cylindrical' - wider, but within 45 deg of the horizon
     %     'spherical'   - everything else
     %
-    % Inputs:
-    %   cameras - struct array of camera parameters (K, R world-to-camera)
-    %   imgSize - N-by-3 image sizes
+    % Inputs
+    %   cameras - Struct array of camera parameters (K, R world-to-camera).
+    %   imgSize - N-by-3 image sizes.
     %
-    % Outputs:
-    %   mode - 'planar' | 'cylindrical' | 'spherical'
+    % Outputs
+    %   mode - 'planar' | 'cylindrical' | 'spherical'.
 
     arguments
         cameras struct
@@ -381,16 +525,18 @@ function mode = chooseProjection(cameras, imgSize)
 end
 
 function canvas = flatCanvas(canvas, cameras, imgSize)
-    % FLATCANVAS Canvas of a flat scene.
+    %FLATCANVAS Canvas of a flat scene.
+    %
+    % Syntax
     %   canvas = flatCanvas(canvas, cameras, imgSize)
     %
-    % Inputs:
-    %   canvas  - canvas struct to fill in (see panoramaCanvas)
-    %   cameras - struct array with the field H2refined (image to canvas plane)
-    %   imgSize - N-by-3 image sizes
+    % Inputs
+    %   canvas  - Canvas struct to fill in (see panoramaCanvas).
+    %   cameras - Struct array with the field H2refined (image to canvas plane).
+    %   imgSize - N-by-3 image sizes.
     %
-    % Outputs:
-    %   canvas - completed canvas struct
+    % Outputs
+    %   canvas - Completed canvas struct.
 
     arguments
         canvas (1, 1) struct
@@ -418,17 +564,19 @@ function canvas = flatCanvas(canvas, cameras, imgSize)
 end
 
 function rays = imageRays(cams, imgSize, edgePoints)
-    % IMAGERAYS World directions of sample points in every image.
+    %IMAGERAYS World directions of sample points in every image.
+    %
+    % Syntax
     %   rays = imageRays(cams, imgSize, edgePoints)
     %
-    % Inputs:
-    %   cams       - struct array of camera parameters (K, R world-to-camera)
-    %   imgSize    - Nx3 array of per-image sizes
-    %   edgePoints - number of extra points on each image edge
+    % Inputs
+    %   cams       - Struct array of camera parameters (K, R world-to-camera).
+    %   imgSize    - N-by-3 array of per-image sizes.
+    %   edgePoints - Number of extra points on each image edge.
     %
-    % Outputs:
+    % Outputs
     %   rays - 3-by-P-by-N directions (not normalized): a 48-by-32 grid and the
-    %          edge points of each image
+    %          edge points of each image.
 
     arguments
         cams struct
@@ -450,19 +598,24 @@ function rays = imageRays(cams, imgSize, edgePoints)
 end
 
 function limits = viewLimits(rays, Rview, surface, opts)
-    % VIEWLIMITS Robust bounds on the planar or stereographic surface.
-    %   limits = viewLimits(rays, Rview, surface, opts) ignores a few percent of
+    %VIEWLIMITS Robust bounds on the planar or stereographic surface.
+    %
+    % Syntax
+    %   limits = viewLimits(rays, Rview, surface, opts)
+    %
+    % Description
+    %   Ignores a few percent of
     %   the points of each image, which removes extreme stretch.
     %
-    % Inputs:
-    %   rays    - 3-by-P-by-N world directions from imageRays
-    %   Rview   - 3x3 world->view rotation
-    %   surface - 'plane' | 'stereographic'
-    %   opts    - options struct; uses robustPct ([low high] percentiles) and
-    %             uvAbsCap (largest absolute coordinate)
+    % Inputs
+    %   rays    - 3-by-P-by-N world directions from imageRays.
+    %   Rview   - 3-by-3 world->view rotation.
+    %   surface - 'plane' | 'stereographic'.
+    %   opts    - Options struct; uses robustPct ([low high] percentiles) and
+    %             uvAbsCap (largest absolute coordinate).
     %
-    % Outputs:
-    %   limits - [xMin yMin; xMax yMax]; symmetric for 'stereographic'
+    % Outputs
+    %   limits - [xMin yMin; xMax yMax]; symmetric for 'stereographic'.
 
     arguments
         rays (3, :, :) double
@@ -513,15 +666,17 @@ function limits = viewLimits(rays, Rview, surface, opts)
 end
 
 function limits = padLimits(limits, opts)
-    % PADLIMITS Add the relative and the fixed margin to the bounds.
+    %PADLIMITS Add the relative and the fixed margin to the bounds.
+    %
+    % Syntax
     %   limits = padLimits(limits, opts)
     %
-    % Inputs:
-    %   limits - [xMin yMin; xMax yMax] in surface units
-    %   opts   - options struct; uses margin (fraction), pixelPad and fPan
+    % Inputs
+    %   limits - [xMin yMin; xMax yMax] in surface units.
+    %   opts   - Options struct; uses margin (fraction), pixelPad and fPan.
     %
-    % Outputs:
-    %   limits - wider bounds
+    % Outputs
+    %   limits - Wider bounds.
 
     arguments
         limits (2, 2) double
@@ -533,23 +688,27 @@ function limits = padLimits(limits, opts)
 end
 
 function cams = moveSeamToGap(cams, imgSize)
-    % MOVESEAMTOGAP Rotate the world about +Y so the canvas cut lies in a gap.
-    %   cams = moveSeamToGap(cams, imgSize) finds the widest range of azimuth
+    %MOVESEAMTOGAP Rotate the world about +Y so the canvas cut lies in a gap.
+    %
+    % Syntax
+    %   cams = moveSeamToGap(cams, imgSize)
+    %
+    % Description
+    %   Finds the widest range of azimuth
     %   that no image covers and turns all cameras about the vertical (Y) axis
     %   so that this range is centred on theta = +/-180 deg, where the
     %   cylindrical/spherical canvas is cut. Otherwise a panorama of slightly
     %   less than 360 deg is cut through an image and the empty range shows up
     %   as a black band inside the canvas.
-    %
     %   Cameras are returned unchanged when there is no gap (closed 360 deg
     %   panorama) or when the cut already lies in an uncovered range.
     %
-    % Inputs:
-    %   cams    - struct array of camera parameters (K, R world-to-camera)
-    %   imgSize - Nx3 array of per-image sizes
+    % Inputs
+    %   cams    - Struct array of camera parameters (K, R world-to-camera).
+    %   imgSize - N-by-3 array of per-image sizes.
     %
-    % Output:
-    %   cams    - cameras with R replaced by R * Ry (relative poses unchanged)
+    % Outputs
+    %   cams    - Cameras with R replaced by R * Ry (relative poses unchanged).
 
     arguments
         cams struct
@@ -594,17 +753,22 @@ function cams = moveSeamToGap(cams, imgSize)
 end
 
 function [thetaMin, thetaMax] = padAzimuth(thetaMin, thetaMax, margin)
-    % PADAZIMUTH Add a margin to the azimuth range, up to one full turn.
-    %   [thetaMin, thetaMax] = padAzimuth(thetaMin, thetaMax, margin) widens the
+    %PADAZIMUTH Add a margin to the azimuth range, up to one full turn.
+    %
+    % Syntax
+    %   [thetaMin, thetaMax] = padAzimuth(thetaMin, thetaMax, margin)
+    %
+    % Description
+    %   Widens the
     %   range by margin (a fraction of it) on both sides. A range over 360 deg
     %   would show the same scene, and its image boxes, at both canvas ends.
     %
-    % Inputs:
-    %   thetaMin, thetaMax - azimuth bounds (radians)
-    %   margin             - margin as a fraction of the range
+    % Inputs
+    %   thetaMin, thetaMax - Azimuth bounds (radians).
+    %   margin             - Margin as a fraction of the range.
     %
-    % Outputs:
-    %   thetaMin, thetaMax - padded azimuth bounds (radians)
+    % Outputs
+    %   thetaMin, thetaMax - Padded azimuth bounds (radians).
 
     arguments
         thetaMin (1, 1) {mustBeNumeric, mustBeFinite}
@@ -618,16 +782,18 @@ function [thetaMin, thetaMax] = padAzimuth(thetaMin, thetaMax, margin)
 end
 
 function [thetaMin, thetaMax, heightMin, heightMax] = cylindricalBounds(cams, imgSize)
-    % CYLINDRICALBOUNDS Cylindrical bounds over all cameras.
+    %CYLINDRICALBOUNDS Cylindrical bounds over all cameras.
+    %
+    % Syntax
     %   [thetaMin, thetaMax, heightMin, heightMax] = cylindricalBounds(cams, imgSize)
     %
-    % Inputs:
-    %   cams    - struct array of camera parameters (K, R world-to-camera)
-    %   imgSize - Nx3 array of per-image sizes
+    % Inputs
+    %   cams    - Struct array of camera parameters (K, R world-to-camera).
+    %   imgSize - N-by-3 array of per-image sizes.
     %
-    % Outputs:
-    %   thetaMin, thetaMax - azimuth bounds (radians)
-    %   heightMin, heightMax - height bounds (normalized plane units)
+    % Outputs
+    %   thetaMin, thetaMax - Azimuth bounds (radians).
+    %   heightMin, heightMax - Height bounds (normalized plane units).
 
     arguments
         cams struct
@@ -640,16 +806,18 @@ function [thetaMin, thetaMax, heightMin, heightMax] = cylindricalBounds(cams, im
 end
 
 function [thetaMin, thetaMax, phiMin, phiMax] = sphericalBounds(cams, imgSize)
-    % SPHERICALBOUNDS Spherical bounds over all cameras.
+    %SPHERICALBOUNDS Spherical bounds over all cameras.
+    %
+    % Syntax
     %   [thetaMin, thetaMax, phiMin, phiMax] = sphericalBounds(cams, imgSize)
     %
-    % Inputs:
-    %   cams    - struct array of camera parameters (K, R world-to-camera)
-    %   imgSize - Nx3 array of per-image sizes
+    % Inputs
+    %   cams    - Struct array of camera parameters (K, R world-to-camera).
+    %   imgSize - N-by-3 array of per-image sizes.
     %
-    % Outputs:
-    %   thetaMin, thetaMax - azimuth bounds (radians)
-    %   phiMin, phiMax - elevation bounds (radians)
+    % Outputs
+    %   thetaMin, thetaMax - Azimuth bounds (radians).
+    %   phiMin, phiMax - Elevation bounds (radians).
 
     arguments
         cams struct
@@ -662,19 +830,24 @@ function [thetaMin, thetaMax, phiMin, phiMax] = sphericalBounds(cams, imgSize)
 end
 
 function [isWide, spanDeg] = exceedsPlane(cams, imgSize)
-    % EXCEEDSPLANE Check whether a panorama is too wide for a planar projection.
-    %   [isWide, spanDeg] = exceedsPlane(cams, imgSize) is true when the images
+    %EXCEEDSPLANE Check whether a panorama is too wide for a planar projection.
+    %
+    % Syntax
+    %   [isWide, spanDeg] = exceedsPlane(cams, imgSize)
+    %
+    % Description
+    %   Is true when the images
     %   cover 180 deg or more of azimuth and also do not fit in front of the
     %   mean viewing direction. The second test keeps narrow panoramas that
     %   look steeply up or down, whose azimuth range is large near the pole.
     %
-    % Inputs:
-    %   cams    - struct array of camera parameters (K, R world-to-camera)
-    %   imgSize - Nx3 array of per-image sizes
+    % Inputs
+    %   cams    - Struct array of camera parameters (K, R world-to-camera).
+    %   imgSize - N-by-3 array of per-image sizes.
     %
-    % Outputs:
-    %   isWide  - true when no planar view can show the whole panorama
-    %   spanDeg - horizontal span (degrees)
+    % Outputs
+    %   isWide  - true when no planar view can show the whole panorama.
+    %   spanDeg - Horizontal span (degrees).
 
     arguments
         cams struct
@@ -703,23 +876,27 @@ function [isWide, spanDeg] = exceedsPlane(cams, imgSize)
 end
 
 function Rview = centeredView(cams, imgSize, Rfallback)
-    % CENTEREDVIEW Level view rotation towards the middle of the panorama.
-    %   Rview = centeredView(cams, imgSize, Rfallback) returns the world->view
+    %CENTEREDVIEW Level view rotation towards the middle of the panorama.
+    %
+    % Syntax
+    %   Rview = centeredView(cams, imgSize, Rfallback)
+    %
+    % Description
+    %   Returns the world->view
     %   rotation whose optical axis bisects the azimuth and elevation ranges
     %   covered by the images. The rectilinear stretch grows as 1/cos(angle)^2
     %   away from the axis, so equal angles on both sides give the smallest
     %   worst-case stretch. The view has no roll (world Y stays vertical).
-    %
     %   A panorama of 180 deg or more does not fit on a plane from any
     %   direction; Rfallback is returned in that case.
     %
-    % Inputs:
-    %   cams      - struct array of camera parameters (K, R world-to-camera)
-    %   imgSize   - Nx3 array of per-image sizes
-    %   Rfallback - 3x3 rotation used for panoramas of 180 deg or more
+    % Inputs
+    %   cams      - Struct array of camera parameters (K, R world-to-camera).
+    %   imgSize   - N-by-3 array of per-image sizes.
+    %   Rfallback - 3-by-3 rotation used for panoramas of 180 deg or more.
     %
-    % Output:
-    %   Rview     - 3x3 world->view rotation
+    % Outputs
+    %   Rview     - 3-by-3 world->view rotation.
 
     arguments
         cams struct
@@ -739,17 +916,22 @@ function Rview = centeredView(cams, imgSize, Rfallback)
 end
 
 function Rview = viewToward(cams, imgSize, pitch)
-    % VIEWTOWARD View without roll towards the middle azimuth of the panorama.
-    %   Rview = viewToward(cams, imgSize) looks at the middle elevation as well.
-    %   Rview = viewToward(cams, imgSize, pitch) looks up or down by a set angle.
+    %VIEWTOWARD View without roll towards the middle azimuth of the panorama.
     %
-    % Inputs:
-    %   cams    - struct array of camera parameters (K, R world-to-camera)
-    %   imgSize - Nx3 array of per-image sizes
-    %   pitch   - elevation in radians, positive: down (default: middle)
+    % Syntax
+    %   Rview = viewToward(cams, imgSize)
+    %   Rview = viewToward(cams, imgSize, pitch)
     %
-    % Output:
-    %   Rview   - 3x3 world->view rotation
+    % Description
+    %   Looks at the middle elevation as well, or up or down by the angle pitch.
+    %
+    % Inputs
+    %   cams    - Struct array of camera parameters (K, R world-to-camera).
+    %   imgSize - N-by-3 array of per-image sizes.
+    %   pitch   - Elevation in radians, positive: down (default: middle).
+    %
+    % Outputs
+    %   Rview   - 3-by-3 world->view rotation.
 
     arguments
         cams struct
@@ -771,18 +953,23 @@ function Rview = viewToward(cams, imgSize, pitch)
 end
 
 function [hMin, hMax] = viewHeight(cams, imgSize, Rview)
-    % VIEWHEIGHT Scene height range around a view, without planar stretch.
-    %   [hMin, hMax] = viewHeight(cams, imgSize, Rview) returns the cylindrical
+    %VIEWHEIGHT Scene height range around a view, without planar stretch.
+    %
+    % Syntax
+    %   [hMin, hMax] = viewHeight(cams, imgSize, Rview)
+    %
+    % Description
+    %   Returns the cylindrical
     %   height range (tangent of the elevation) in the frame of the view. On
     %   the optical axis it equals the planar coordinate v.
     %
-    % Inputs:
-    %   cams    - struct array of camera parameters (K, R world-to-camera)
-    %   imgSize - Nx3 array of per-image sizes
-    %   Rview   - 3x3 world->view rotation
+    % Inputs
+    %   cams    - Struct array of camera parameters (K, R world-to-camera).
+    %   imgSize - N-by-3 array of per-image sizes.
+    %   Rview   - 3-by-3 world->view rotation.
     %
-    % Outputs:
-    %   hMin, hMax - height bounds (normalized plane units)
+    % Outputs
+    %   hMin, hMax - Height bounds (normalized plane units).
 
     arguments
         cams struct

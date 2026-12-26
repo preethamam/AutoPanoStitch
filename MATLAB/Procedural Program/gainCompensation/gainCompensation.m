@@ -15,7 +15,7 @@ function gains = gainCompensation(images, canvas, coverage, opts, useGPU)
     %   coverage - Struct from canvasCoverage.
     %   opts     - Struct with the fields:
     %                sigmaN - standard deviation of the intensity error (grey levels)
-    %                sigmag - standard deviation of the gains
+    %                sigmag - standard deviation of the gains.
     %   useGPU   - true: compute on the current GPU.
     %
     % Outputs

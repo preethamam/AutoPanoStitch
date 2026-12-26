@@ -20,7 +20,7 @@ function panoramas = displayPanorama(input, images, panoramas, setNumber, setNam
     %   setNumber - Number of the image set, used in the file names.
     %   setName   - Name of the image set, used in the file names.
     %
-    % Output
+    % Outputs
     %   panoramas - The input with the field pictures: a struct with one field per
     %               projection, each with the fields panorama, annotated and cropped
     %               (RGB images, [] if not made).
@@ -127,16 +127,18 @@ function panoramas = displayPanorama(input, images, panoramas, setNumber, setNam
 end
 
 function opts = renderOptions(input, resolution, annotate)
-    % RENDEROPTIONS Options of renderPanorama from the settings.
+    %RENDEROPTIONS Options of renderPanorama from the settings.
+    %
+    % Syntax
     %   opts = renderOptions(input, resolution, annotate)
     %
-    % Inputs:
-    %   input      - settings struct (see inputs.m)
-    %   resolution - pixels per radian or plane unit
-    %   annotate   - false: no annotated copy, because nobody uses it
+    % Inputs
+    %   input      - Settings struct (see inputs.m).
+    %   resolution - Pixels per radian or plane unit.
+    %   annotate   - false: no annotated copy, because nobody uses it.
     %
-    % Outputs:
-    %   opts - options struct for renderPanorama
+    % Outputs
+    %   opts - Options struct for renderPanorama.
 
     arguments
         input (1, 1) struct
@@ -172,13 +174,15 @@ function opts = renderOptions(input, resolution, annotate)
 end
 
 function copyPictures(files, source, projection)
-    % COPYPICTURES Save the files of a picture under a second projection name.
+    %COPYPICTURES Save the files of a picture under a second projection name.
+    %
+    % Syntax
     %   copyPictures(files, source, projection)
     %
-    % Inputs:
-    %   files      - files of the picture (string array, may be empty)
-    %   source     - projection name at the start of their names
-    %   projection - projection name of the copies
+    % Inputs
+    %   files      - Files of the picture (string array, may be empty).
+    %   source     - Projection name at the start of their names.
+    %   projection - Projection name of the copies.
 
     arguments
         files (1, :) string
@@ -194,17 +198,19 @@ function copyPictures(files, source, projection)
 end
 
 function projections = requestedProjections(value, isFlat)
-    % REQUESTEDPROJECTIONS Projections to render for input.panorama.projection.
+    %REQUESTEDPROJECTIONS Projections to render for input.panorama.projection.
+    %
+    % Syntax
     %   projections = requestedProjections(value, isFlat)
     %
-    % Inputs:
-    %   value  - names from projectionNames, "auto" or "all"; string array,
-    %            character vector or cell array
-    %   isFlat - true: flat scan, which looks the same in every projection
+    % Inputs
+    %   value  - Names from projectionNames, "auto" or "all"; string array,
+    %            character vector or cell array.
+    %   isFlat - true: flat scan, which looks the same in every projection.
     %
-    % Outputs:
+    % Outputs
     %   projections - 1-by-P string array; "all" gives every projection, or only
-    %                 "planar" for a flat scan
+    %                 "planar" for a flat scan.
 
     arguments
         value {mustBeText}

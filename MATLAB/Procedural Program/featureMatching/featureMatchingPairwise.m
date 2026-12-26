@@ -19,7 +19,7 @@ function pairs = featureMatchingPairwise(input, images)
     % Outputs
     %   pairs - 1-by-N*(N-1)/2 struct array with the fields
     %             i, j    - image indices, i < j
-    %             matches - K-by-2 matched feature indices [index_i index_j]
+    %             matches - K-by-2 matched feature indices [index_i index_j].
     %
     % See also: featureMatchingGlobal, matchFeaturesGPU, matchFeatures, matchFeaturesScratch
 
@@ -60,15 +60,17 @@ end
 % Auxiliary functions
 %--------------------------------------------------------------------------------------------------------
 function tf = useGPU(options, images)
-    % USEGPU Can the image pairs be matched on the GPU?
+    %USEGPU Can the image pairs be matched on the GPU?
+    %
+    % Syntax
     %   tf = useGPU(options, images)
     %
     % Inputs
-    %   options - struct input.matching
-    %   images  - 1-by-N struct array with the field descriptors
+    %   options - Struct input.matching.
+    %   images  - 1-by-N struct array with the field descriptors.
     %
     % Outputs
-    %   tf - false without a GPU, with matchFeaturesScratch or binary features
+    %   tf - false without a GPU, with matchFeaturesScratch or binary features.
 
     arguments
         options (1, 1) struct
@@ -80,17 +82,19 @@ function tf = useGPU(options, images)
 end
 
 function [source, removeFile] = shareDescriptors(descriptors)
-    % SHAREDESCRIPTORS Put the descriptors where all workers can read them.
+    %SHAREDESCRIPTORS Put the descriptors where all workers can read them.
+    %
+    % Syntax
     %   [source, removeFile] = shareDescriptors(descriptors)
     %
     % Inputs
-    %   descriptors - 1-by-N cell array, one descriptor set per image
+    %   descriptors - 1-by-N cell array, one descriptor set per image.
     %
     % Outputs
-    %   source     - struct for readDescriptors. The field file names the shared
+    %   source     - Struct for readDescriptors. The field file names the shared
     %                file; it is empty if the descriptors are passed on in the field
-    %                sets (no process pool, binary features, or little data)
-    %   removeFile - onCleanup object that deletes the file, [] without a file
+    %                sets (no process pool, binary features, or little data).
+    %   removeFile - OnCleanup object that deletes the file, [] without a file.
 
     arguments
         descriptors (1, :) cell
@@ -118,15 +122,17 @@ function [source, removeFile] = shareDescriptors(descriptors)
 end
 
 function descriptors = readDescriptors(source, i)
-    % READDESCRIPTORS Descriptors of one image.
+    %READDESCRIPTORS Descriptors of one image.
+    %
+    % Syntax
     %   descriptors = readDescriptors(source, i)
     %
     % Inputs
-    %   source - struct from shareDescriptors
-    %   i      - image index
+    %   source - Struct from shareDescriptors.
+    %   i      - Image index.
     %
     % Outputs
-    %   descriptors - descriptor matrix or binaryFeatures object
+    %   descriptors - Descriptor matrix or binaryFeatures object.
 
     arguments
         source (1, 1) struct
@@ -146,16 +152,18 @@ function descriptors = readDescriptors(source, i)
 end
 
 function matches = matchPair(options, features1, features2)
-    % MATCHPAIR Match the descriptors of two images, one to one.
+    %MATCHPAIR Match the descriptors of two images, one to one.
+    %
+    % Syntax
     %   matches = matchPair(options, features1, features2)
     %
     % Inputs
-    %   options   - struct input.matching
-    %   features1 - descriptors of image i
-    %   features2 - descriptors of image j
+    %   options   - Struct input.matching.
+    %   features1 - Descriptors of image i.
+    %   features2 - Descriptors of image j.
     %
     % Outputs
-    %   matches - K-by-2 matched descriptor indices [index_i index_j]
+    %   matches - K-by-2 matched descriptor indices [index_i index_j].
     %
     % Notes
     %   MaxRatio applies Lowe's ratio test in both matchers.

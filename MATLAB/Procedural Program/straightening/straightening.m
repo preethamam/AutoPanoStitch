@@ -1,44 +1,33 @@
 function panoramas = straightening(input, panoramas)
-    % STRAIGHTENING Align camera rotations so the panorama appears upright.
-    %   panoramas = straightening(input, panoramas) computes a single global
-    %   rotation per panorama so that it is visually upright. It derives an "up"
-    %   direction from the distribution of camera X-axes and rotates all cameras
-    %   of that panorama by the same world-frame transform.
+    %STRAIGHTENING Turn the cameras so that the panorama is upright.
     %
-    %   Inputs
-    %   - input: settings struct (see inputs.m). Uses input.straightening:
-    %         enabled     - false returns the cameras unchanged.
-    %         upAngles    - [t1 t2 t3] limits in degrees of the angle between
-    %                       "up" and the world Y-axis.
-    %         maxRotation - limit in degrees of the global rotation.
-    %   - panoramas: struct array from recognizePanoramas. Uses number and cameras,
-    %       with the camera fields:
-    %         R        - 3x3 rotation matrix (world -> camera).
-    %         isPlanar - true for flat scenes, which are returned unchanged.
+    % Syntax
+    %   panoramas = straightening(input, panoramas)
     %
-    %   Output
-    %   - panoramas: same struct array with the updated R of the cameras.
+    % Description
+    %   Turns all cameras of a panorama by the same rotation. The direction in which
+    %   the camera X-axes vary least is taken as "up", and the mean Z-axis gives the
+    %   middle of the panorama. In vertical sweeps the X-axes are nearly constant and
+    %   have no such direction. There, "up" is the mean Y-axis made orthogonal to the
+    %   mean X-axis, which levels the average roll and centers the pitch.
     %
-    %   Method (high-level)
-    %   - Collect each camera's X-axis in world coords (row 1 of R). Find the
-    %     least-variation direction via SVD; treat this as "up". Average Z-axes to
-    %     get a dominant horizontal direction, then build an orthonormal world
-    %     basis S = [x up z] and replace the rotation R of every camera by R*S.
-    %   - "up" is the Y-axis of the straightened world. It points the same way as
-    %     the camera Y-axes, which is down in the images.
-    %   - Vertical sweeps (X-axes nearly constant, Y-axes fanned out) have no
-    %     well-defined least-variation direction. For these, "up" comes from
-    %     the mean Y-axis made orthogonal to the mean X-axis, which levels the
-    %     average roll and centers the pitch.
+    % Inputs
+    %   input     - Settings struct (see inputs.m). Uses straightening: enabled, upAngles
+    %               ([t1 t2 t3], limits in degrees of the angle between "up" and the
+    %               world Y-axis) and maxRotation (degrees).
+    %   panoramas - Struct array from recognizePanoramas. Uses number and cameras.
     %
-    %   Notes
-    %   - If the averaged Z-axis is parallel to the up direction, another axis is
-    %     used to avoid zero-norm cross products; if this also fails, the
-    %     panorama is not rotated.
-    %   - The cameras are left unchanged when the up-angle lies between t1 and
-    %     t3, or when it exceeds t2 and the rotation exceeds maxRotation.
+    % Outputs
+    %   panoramas - Same struct array with the new R of the cameras.
     %
-    %   See also recognizePanoramas, svd, cross
+    % Notes
+    %   - "Up" points the same way as the camera Y-axes, which is down in the images.
+    %   - Flat scenes are returned unchanged. So are panoramas whose up-angle lies
+    %     between t1 and t3, or exceeds t2 while the rotation exceeds maxRotation.
+    %   - If the mean Z-axis is parallel to "up", another axis is used. If this fails as
+    %     well, the panorama is not rotated.
+    %
+    % See also: recognizePanoramas, svd, cross
 
     arguments
         input (1, 1) struct
@@ -79,16 +68,18 @@ function panoramas = straightening(input, panoramas)
 end
 
 function [S, up, sweep] = uprightRotation(R)
-    % UPRIGHTROTATION World rotation that makes a panorama upright.
+    %UPRIGHTROTATION World rotation that makes a panorama upright.
+    %
+    % Syntax
     %   [S, up, sweep] = uprightRotation(R)
     %
     % Inputs
-    %   R - 3x3xN rotations (world -> camera)
+    %   R - 3x3xN rotations (world -> camera).
     %
     % Outputs
-    %   S     - 3x3 world basis [x up z]; R * S are the upright rotations
-    %   up    - 3x1 up direction in the world
-    %   sweep - 'horizontal' (also grids and full loops) | 'vertical'
+    %   S     - 3-by-3 world basis [x up z]; R * S are the upright rotations.
+    %   up    - 3-by-1 up direction in the world.
+    %   sweep - 'horizontal' (also grids and full loops) | 'vertical'.
 
     arguments
         R (3, 3, :) double

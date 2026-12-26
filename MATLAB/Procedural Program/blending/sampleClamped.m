@@ -5,13 +5,13 @@ function S = sampleClamped(A, xA, yA, x, y, like)
     %   S = sampleClamped(A, xA, yA, x, y, like)
     %
     % Inputs
-    %   A      - matrix of samples
-    %   xA, yA - positions of the columns and rows of A (evenly spaced, increasing)
-    %   x, y   - positions of the output columns and rows
-    %   like   - single scalar or gpuArray scalar; S is stored on the same device
+    %   A      - Matrix of samples.
+    %   xA, yA - Positions of the columns and rows of A (evenly spaced, increasing).
+    %   x, y   - Positions of the output columns and rows.
+    %   like   - Single scalar or gpuArray scalar; S is stored on the same device.
     %
     % Outputs
-    %   S - numel(y)-by-numel(x) single matrix
+    %   S - numel(y)-by-numel(x) single matrix.
     %
     % See also: findSeams, blendTile
 
@@ -33,16 +33,18 @@ function S = sampleClamped(A, xA, yA, x, y, like)
 end
 
 function [k, f] = gridPosition(grid, q)
-    % GRIDPOSITION Locate positions between the points of an even grid.
+    %GRIDPOSITION Locate positions between the points of an even grid.
+    %
+    % Syntax
     %   [k, f] = gridPosition(grid, q)
     %
-    % Inputs:
-    %   grid - evenly spaced, increasing positions; a single point is allowed
-    %   q    - query positions; values outside the grid move to its ends
+    % Inputs
+    %   grid - Evenly spaced, increasing positions; a single point is allowed.
+    %   q    - Query positions; values outside the grid move to its ends.
     %
-    % Outputs:
-    %   k - index of the grid point before each query position
-    %   f - distance to that point in grid steps, in [0,1]
+    % Outputs
+    %   k - Index of the grid point before each query position.
+    %   f - Distance to that point in grid steps, in [0,1].
 
     arguments
         grid (1, :) double

@@ -16,7 +16,7 @@ function writeJPEG(image, file, quality)
     %   quality - JPEG quality, 0 to 100.
     %
     % Outputs
-    %   none (writes a file)
+    %   none (writes a file).
     %
     % See also: savePanorama, imwrite, backgroundPool
 
@@ -36,15 +36,17 @@ function writeJPEG(image, file, quality)
 end
 
 function done = joinStrips(image, file, quality, pool)
-    % JOINSTRIPS Encode strips on several threads and write them as one file.
+    %JOINSTRIPS Encode strips on several threads and write them as one file.
+    %
+    % Syntax
     %   done = joinStrips(image, file, quality, pool)
     %
-    % Inputs:
-    %   image, file, quality - see writeJPEG
-    %   pool                 - thread pool
+    % Inputs
+    %   image, file, quality - See writeJPEG.
+    %   pool                 - Thread pool.
     %
-    % Outputs:
-    %   done - false if the strips cannot be joined; no file is written then
+    % Outputs
+    %   done - false if the strips cannot be joined; no file is written then.
 
     arguments
         image (:, :, 3) uint8
@@ -101,16 +103,18 @@ function done = joinStrips(image, file, quality, pool)
 end
 
 function [header, scan] = encodeStrip(strip, quality)
-    % ENCODESTRIP Encode a strip and split the file into header and data.
+    %ENCODESTRIP Encode a strip and split the file into header and data.
+    %
+    % Syntax
     %   [header, scan] = encodeStrip(strip, quality)
     %
-    % Inputs:
-    %   strip   - h-by-W-by-3 uint8 image
-    %   quality - JPEG quality
+    % Inputs
+    %   strip   - h-by-W-by-3 uint8 image.
+    %   quality - JPEG quality.
     %
-    % Outputs:
-    %   header - bytes up to the end of the scan header (uint8 row vector)
-    %   scan   - compressed data without the end marker
+    % Outputs
+    %   header - Bytes up to the end of the scan header (uint8 row vector).
+    %   scan   - Compressed data without the end marker.
 
     arguments
         strip (:, :, 3) uint8
@@ -130,15 +134,17 @@ function [header, scan] = encodeStrip(strip, quality)
 end
 
 function position = findSegment(bytes, marker)
-    % FINDSEGMENT Position of a segment in a JPEG header.
+    %FINDSEGMENT Position of a segment in a JPEG header.
+    %
+    % Syntax
     %   position = findSegment(bytes, marker)
     %
-    % Inputs:
-    %   bytes  - JPEG file or header (uint8 row vector)
-    %   marker - second byte of the segment marker
+    % Inputs
+    %   bytes  - JPEG file or header (uint8 row vector).
+    %   marker - Second byte of the segment marker.
     %
-    % Outputs:
-    %   position - index of the first marker byte, [] if there is none
+    % Outputs
+    %   position - Index of the first marker byte, [] if there is none.
 
     arguments
         bytes (1, :) uint8

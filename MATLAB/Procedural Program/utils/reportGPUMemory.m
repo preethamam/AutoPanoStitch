@@ -1,21 +1,16 @@
 function reportGPUMemory(label)
-    % REPORTGPUMEMORY  Print a concise GPU memory usage summary.
+    %REPORTGPUMEMORY Print how much memory of the current GPU is in use.
     %
+    % Syntax
     %   reportGPUMemory(label)
     %
-    % Inputs:
-    %   label - Text scalar used as a prefix in the printed line (e.g. 'Step1').
+    % Inputs
+    %   label - Text at the start of the printed line.
     %
-    % Outputs:
-    %   None (the function prints a single-line summary to standard output).
+    % Notes
+    %   - Does nothing without a GPU.
     %
-    % Example:
-    %   reportGPUMemory('renderPanorama')
-    %
-    % Notes:
-    %   - Uses `gpuDeviceCount` and `gpuDevice` to query memory. If no GPU is
-    %     available the function does nothing.
-    %   - Values are reported in megabytes (MB) and the percent used is shown.
+    % See also: gpuDevice
 
     arguments
         label {mustBeTextScalar}

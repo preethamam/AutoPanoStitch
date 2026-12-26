@@ -1,75 +1,60 @@
 function [G, info] = bundleAdjustmentHFast(pairs, imageSizes, seed, G0, opts)
-    % BUNDLEADJUSTMENTHFAST  Planar (homography) bundle adjustment following the
-    % method of Brown & Lowe, "Automatic Panoramic Image Stitching using
-    % Invariant Features", IJCV 74(1), 2007, Section 4, applied to a planar
-    % homography camera model in place of the paper's rotation + focal model.
+    %BUNDLEADJUSTMENTHFAST Bundle adjustment of a flat scene with homographies.
     %
-    %   G = bundleAdjustmentHFast(pairs, imageSizes, seed, G0, Name = Value, ...)
-    %   [G, info] = bundleAdjustmentHFast(...)
+    % Syntax
+    %   G = bundleAdjustmentHFast(pairs, imageSizes, seed, G0)
+    %   [G, info] = bundleAdjustmentHFast(..., Name = Value)
     %
-    % bundleAdjustmentRKfFast uses it for flat scenes.
+    % Description
+    %   Applies the method of Brown and Lowe (IJCV 2007, Sec. 4) to homographies
+    %   instead of rotating cameras.
+    %   As in the paper:
+    %   - The error of a match is u_i - Pi(G_i^-1 * G_j * u_j) in pixels (Eq. 14-15).
+    %   - The cost is the Huber function (Eq. 16), solved with reweighted least
+    %     squares. A step is accepted by its true Huber cost.
+    %   - Steps are damped with a prior: (J'J + lambda * Cp^-1) * Phi = -J'r (Eq. 18).
+    %   - With Incremental = true, images are added one at a time, the best match
+    %     first, and all images added so far are adjusted after each one.
+    %   Not as in the paper, which has only a rotation model:
+    %   - Each image has 8 (projective), 6 (affine), 4 (similarity) or 2 (translation)
+    %     parameters.
+    %   - Their prior standard deviations are PriorSigma for scale, rotation and shear,
+    %     PriorSigma * s pixels for the shift and PriorSigma / s for the perspective,
+    %     where s is the median image size.
+    %   - The simpler models keep flat scans from drifting in scale and perspective.
+    %     They start from fits to the matches of each pair instead of G0, because a
+    %     chain of homographies can drift so far that no simpler model fits it.
     %
-    % WHAT FOLLOWS SECTION 4 OF THE PAPER
-    %   - Residuals in image coordinates (Eq. 14-15):
-    %         r = u_i - Pi(G_i^-1 * G_j * u_j)
-    %     summed over every match of every image pair. The paper uses both
-    %     directions (Eq. 13): set OneDirection to false for that. The
-    %     default (true) measures residuals in image i only.
-    %   - Huber robust error (Eq. 16): h(x) = |x|^2 if |x| < sigma, else
-    %     2*sigma*|x| - sigma^2, with sigma = Huber (paper: 2 px). It is
-    %     solved by IRLS with sqrt weights, and step acceptance uses the true
-    %     Huber cost.
-    %   - Levenberg-Marquardt with prior-covariance damping (Eq. 18):
-    %         (J'J + lambda * Cp^-1) * Phi = -J'r
-    %   - With Incremental true (the default is false: one joint adjustment
-    %     of all images), images are added incrementally: seed first, then the
-    %     image with the most matches to the images already adjusted. All
-    %     adjusted images are re-optimized after each addition.
-    %   - Analytic Jacobians via the chain rule, using a local (multiplicative)
-    %     update of each image's homography.
+    % Inputs
+    %   pairs      - 1-by-E struct array with the fields i, j (image indices), Ui, Uj
+    %                (K-by-2 matched points [x y]) and optionally w (K-by-1 weights).
+    %   imageSizes - N-by-3 array [height width channels].
+    %   seed       - Reference image. Its homography is the identity.
+    %   G0         - 1-by-N cell array of initial homographies, image to canvas.
     %
-    % WHAT DOES NOT FOLLOW THE PAPER (the paper has only a rotation model)
-    %   - Parameters: per image, 8 (projective), 6 (affine), 4 (similarity) or
-    %     2 (translation) homography parameters, instead of 3 rotation angles
-    %     and a focal length.
-    %   - Prior standard deviations for those parameters (they have no
-    %     counterpart in the paper; chosen by analogy with sigma_theta = pi/16):
-    %         linear terms (scale/rotation/shear): PriorSigma
-    %         translation: PriorSigma * s pixels
-    %         perspective (H31, H32): PriorSigma / s
-    %     where s is the median image size (max(height, width)).
-    %   - Optional affine / similarity / translation models to limit scale and
-    %     perspective drift on flat translational scans. They start from fits to
-    %     the matches of each pair, not from G0: a chain of homographies can
-    %     drift so far that no simpler model fits it.
+    % Name-Value Arguments
+    %   Model             - 'projective' (default) | 'affine' | 'similarity' |
+    %                       'translation'.
+    %   OneDirection      - true (default): measure errors in image i only | false: in
+    %                       both images, as in the paper.
+    %   Huber             - Huber sigma in pixels (default 2). 0 or Inf: least squares.
+    %   MaxIters          - Iterations of the final adjustment (default 50).
+    %   MaxItersPerStep   - Iterations after each added image (default 10).
+    %   Incremental       - false (default): adjust all images together.
+    %   Lambda            - Initial damping (default 1e-3).
+    %   PriorSigma        - Prior of scale, rotation and shear (default pi/16).
+    %   FunctionTolerance - Stop when the relative cost drop is smaller (default 1e-6).
+    %   MaxMatches        - Largest number of matches per pair (default Inf). The random
+    %                       subset is the same in every run.
+    %   Verbose           - true: print the progress (default false).
     %
-    % INPUTS
-    %   pairs : 1xE struct with fields .i, .j (image indices), .Ui, .Uj (Kx2
-    %           matched pixel coordinates [x y]), optional .w (Kx1 weights)
-    %   imageSizes : Nx3 [height width channels] of the N images
-    %   seed  : gauge image (its homography is fixed to the identity)
-    %   G0    : 1xN cell of initial image-to-canvas homographies
+    % Outputs
+    %   G    - 1-by-N cell array of homographies with H(3,3) = 1. Images without links
+    %          to the seed keep G0, expressed relative to the seed.
+    %   info - Struct with the fields cost0, cost, rmse0, rmse, iters, time, order,
+    %          model and numResiduals (measured points; each has an x and a y error).
     %
-    % NAME/VALUE OPTIONS
-    %   Model             : 'projective' (default) | 'affine' | 'similarity' |
-    %                         'translation'
-    %   OneDirection      : true (default, residuals in image i only) | false (both images, paper)
-    %   Huber             : Huber sigma in pixels (default 2; 0 or Inf = plain least squares)
-    %   MaxIters          : LM iterations for the final full adjustment (default 50)
-    %   MaxItersPerStep   : LM iterations after each image is added (default 10)
-    %   Incremental       : false (default, one joint adjustment) | true (add images one at a time, paper)
-    %   Lambda            : initial LM damping (default 1e-3)
-    %   PriorSigma        : prior standard deviation of the linear terms (default pi/16)
-    %   FunctionTolerance : stop when the relative cost decrease is below this (default 1e-6)
-    %   MaxMatches        : cap on matches per pair (default Inf); a random subset,
-    %                       the same one in every run
-    %
-    % OUTPUTS
-    %   G    : 1xN cell of refined homographies, normalized so H(3,3) = 1.
-    %          G{seed} = eye(3). Images not connected to the seed keep G0,
-    %          expressed relative to the seed.
-    %   info : struct with fields cost0, cost, rmse0, rmse, iters, time, order,
-    %          model, numResiduals (measured points; each has an x and a y error)
+    % See also: fitFlatScene, bundleAdjustmentRKfFast
 
     arguments
         pairs (1, :) struct
@@ -215,30 +200,34 @@ end
 % Levenberg-Marquardt (Eq. 17-18)
 % ======================================================================
 function [Gst, it, lambda] = runLM(Gst, obs, sel, inSet, seed, B, sig, delta, lambda, maxIters, tol)
-    % RUNLM Levenberg-Marquardt minimisation of the robust transfer error.
+    %RUNLM Levenberg-Marquardt minimisation of the robust transfer error.
+    %
+    % Syntax
     %   [Gst, it, lambda] = runLM(Gst, obs, sel, inSet, seed, B, sig, delta, ...
     %       lambda, maxIters, tol)
+    %
+    % Description
     %   Optimizes the homographies of images in inSet (except the seed) using the
     %   observations selected by sel. Parameters are scaled by their prior sigmas
     %   (theta = sig .* phi), so lambda * I on phi equals lambda * Cp^-1 on theta.
     %
     % Inputs
-    %   Gst      - 3x3xN image-to-canvas homographies
-    %   obs      - observation struct from buildObservations
-    %   sel      - 1xT logical mask of the observations to use
-    %   inSet    - 1xN logical mask of the images to optimise
-    %   seed     - index of the fixed (gauge) image
-    %   B        - 3x3xP basis of the local update
-    %   sig      - 1xP prior standard deviations
-    %   delta    - Huber sigma in pixels (Inf = plain least squares)
-    %   lambda   - initial LM damping
-    %   maxIters - maximum number of LM iterations
-    %   tol      - stop when the relative cost decrease is below this
+    %   Gst      - 3x3xN image-to-canvas homographies.
+    %   obs      - Observation struct from buildObservations.
+    %   sel      - 1-by-T logical mask of the observations to use.
+    %   inSet    - 1-by-N logical mask of the images to optimise.
+    %   seed     - Index of the fixed (gauge) image.
+    %   B        - 3x3xP basis of the local update.
+    %   sig      - 1-by-P prior standard deviations.
+    %   delta    - Huber sigma in pixels (Inf = plain least squares).
+    %   lambda   - Initial LM damping.
+    %   maxIters - Maximum number of LM iterations.
+    %   tol      - Stop when the relative cost decrease is below this.
     %
     % Outputs
-    %   Gst    - refined homographies
-    %   it     - number of LM iterations run
-    %   lambda - final LM damping
+    %   Gst    - Refined homographies.
+    %   it     - Number of LM iterations run.
+    %   lambda - Final LM damping.
 
     arguments
         Gst (3, 3, :) double
@@ -310,21 +299,25 @@ function [Gst, it, lambda] = runLM(Gst, obs, sel, inSet, seed, B, sig, delta, la
 end
 
 function Gst = applyUpdate(Gst, free, phi, B, sig)
-    % APPLYUPDATE Apply one LM step to the free homographies.
+    %APPLYUPDATE Apply one LM step to the free homographies.
+    %
+    % Syntax
     %   Gst = applyUpdate(Gst, free, phi, B, sig)
+    %
+    % Description
     %   G_i <- G_i * (I + sum_k theta_k * B_k), theta = sig .* phi
     %   phi is deliberately not required to be finite: runLM rejects a bad
     %   trial step through its cost instead of stopping with an error.
     %
     % Inputs
-    %   Gst  - 3x3xN image-to-canvas homographies
-    %   free - indices of the F images to update
-    %   phi  - (P*F)x1 step in scaled parameters
-    %   B    - 3x3xP basis of the local update
-    %   sig  - 1xP prior standard deviations
+    %   Gst  - 3x3xN image-to-canvas homographies.
+    %   free - Indices of the F images to update.
+    %   phi  - (P*F)x1 step in scaled parameters.
+    %   B    - 3x3xP basis of the local update.
+    %   sig  - 1-by-P prior standard deviations.
     %
     % Outputs
-    %   Gst - updated homographies, normalized so H(3,3) = 1
+    %   Gst - Updated homographies, normalized so H(3,3) = 1.
 
     arguments
         Gst (3, 3, :) double
@@ -346,20 +339,22 @@ function Gst = applyUpdate(Gst, free, phi, B, sig)
 end
 
 function sub = selectObs(obs, sel)
-    % SELECTOBS Selected observations, sorted and grouped by directed image pair.
+    %SELECTOBS Selected observations, sorted and grouped by directed image pair.
+    %
+    % Syntax
     %   sub = selectObs(obs, sel)
     %
     % Inputs
-    %   obs - observation struct from buildObservations
-    %   sel - 1xT logical mask of the observations to keep
+    %   obs - Observation struct from buildObservations.
+    %   sel - 1-by-T logical mask of the observations to keep.
     %
     % Outputs
-    %   sub - struct with fields
+    %   sub - Struct with fields
     %           ua, ub, w    points and weights of the R kept observations
     %           ga, gb       residual / source image of each group
-    %           gid          1xR group index of each observation
+    %           gid          1-by-R group index of each observation
     %           R, nG        number of observations and groups
-    %           first, last  observation range of each group
+    %           first, last  observation range of each group.
 
     arguments
         obs (1, 1) struct
@@ -378,19 +373,23 @@ function sub = selectObs(obs, sel)
 end
 
 function [x, proj, res, M9] = transfer(Gst, sub)
-    % TRANSFER Map source points into the residual images.
+    %TRANSFER Map source points into the residual images.
+    %
+    % Syntax
     %   [x, proj, res, M9] = transfer(Gst, sub)
+    %
+    % Description
     %   x = G_a^-1 * G_b * u_b for every observation.
     %
     % Inputs
-    %   Gst - 3x3xN image-to-canvas homographies
-    %   sub - grouped observations from selectObs
+    %   Gst - 3x3xN image-to-canvas homographies.
+    %   sub - Grouped observations from selectObs.
     %
     % Outputs
-    %   x    - 3xR homogeneous transferred points
-    %   proj - 2xR transferred points in pixels
-    %   res  - 2xR residuals u_a - proj
-    %   M9   - 9xR per-observation Mab = G_a^-1 * G_b (column-major)
+    %   x    - 3-by-R homogeneous transferred points.
+    %   proj - 2-by-R transferred points in pixels.
+    %   res  - 2-by-R residuals u_a - proj.
+    %   M9   - 9-by-R per-observation Mab = G_a^-1 * G_b (column-major).
 
     arguments
         Gst (3, 3, :) double
@@ -412,17 +411,19 @@ function [x, proj, res, M9] = transfer(Gst, sub)
 end
 
 function [cost, rn] = evaluate(Gst, sub, delta)
-    % EVALUATE Huber cost (Eq. 16) of residuals r = u_a - Pi(G_a^-1 G_b u_b).
+    %EVALUATE Huber cost (Eq. 16) of residuals r = u_a - Pi(G_a^-1 G_b u_b).
+    %
+    % Syntax
     %   [cost, rn] = evaluate(Gst, sub, delta)
     %
     % Inputs
-    %   Gst   - 3x3xN image-to-canvas homographies
-    %   sub   - grouped observations from selectObs
-    %   delta - Huber sigma in pixels (Inf = plain least squares)
+    %   Gst   - 3x3xN image-to-canvas homographies.
+    %   sub   - Grouped observations from selectObs.
+    %   delta - Huber sigma in pixels (Inf = plain least squares).
     %
     % Outputs
-    %   cost - weighted total Huber cost
-    %   rn   - 1xR residual norms in pixels
+    %   cost - Weighted total Huber cost.
+    %   rn   - 1-by-R residual norms in pixels.
 
     arguments
         Gst (3, 3, :) double
@@ -439,8 +440,12 @@ function [cost, rn] = evaluate(Gst, sub, delta)
 end
 
 function [A, g] = normalEquations(Gst, sub, col, B, sig, delta, nPar)
-    % NORMALEQUATIONS Gauss-Newton matrix and gradient of the robust cost.
+    %NORMALEQUATIONS Gauss-Newton matrix and gradient of the robust cost.
+    %
+    % Syntax
     %   [A, g] = normalEquations(Gst, sub, col, B, sig, delta, nPar)
+    %
+    % Description
     %   J'WJ and J'Wr in scaled parameters, accumulated per directed image pair.
     %   Local update G <- G (I + D), D = sum_k theta_k B_k:
     %     image b (source):    dx = Mab * B_k * u_b
@@ -449,17 +454,17 @@ function [A, g] = normalEquations(Gst, sub, col, B, sig, delta, nPar)
     %   Huber is solved by IRLS: weight om = 1 inside sigma, sigma/|r| outside.
     %
     % Inputs
-    %   Gst   - 3x3xN image-to-canvas homographies
-    %   sub   - grouped observations from selectObs
-    %   col   - 1xN parameter block of each image (0 = fixed)
-    %   B     - 3x3xP basis of the local update
-    %   sig   - 1xP prior standard deviations
-    %   delta - Huber sigma in pixels (Inf = plain least squares)
-    %   nPar  - total number of free parameters
+    %   Gst   - 3x3xN image-to-canvas homographies.
+    %   sub   - Grouped observations from selectObs.
+    %   col   - 1-by-N parameter block of each image (0 = fixed).
+    %   B     - 3x3xP basis of the local update.
+    %   sig   - 1-by-P prior standard deviations.
+    %   delta - Huber sigma in pixels (Inf = plain least squares).
+    %   nPar  - Total number of free parameters.
     %
     % Outputs
-    %   A - nPar x nPar matrix J'WJ
-    %   g - nPar x 1 vector J'Wr
+    %   A - NPar x nPar matrix J'WJ.
+    %   g - NPar x 1 vector J'Wr.
 
     arguments
         Gst (3, 3, :) double
@@ -530,18 +535,20 @@ function [A, g] = normalEquations(Gst, sub, col, B, sig, delta, nPar)
 end
 
 function [cost, rmse] = costOf(Gst, obs, sel, delta)
-    % COSTOF Huber cost and RMSE of a subset of the observations.
+    %COSTOF Huber cost and RMSE of a subset of the observations.
+    %
+    % Syntax
     %   [cost, rmse] = costOf(Gst, obs, sel, delta)
     %
     % Inputs
-    %   Gst   - 3x3xN image-to-canvas homographies
-    %   obs   - observation struct from buildObservations
-    %   sel   - 1xT logical mask of the observations to use
-    %   delta - Huber sigma in pixels (Inf = plain least squares)
+    %   Gst   - 3x3xN image-to-canvas homographies.
+    %   obs   - Observation struct from buildObservations.
+    %   sel   - 1-by-T logical mask of the observations to use.
+    %   delta - Huber sigma in pixels (Inf = plain least squares).
     %
     % Outputs
-    %   cost - total Huber cost
-    %   rmse - root mean square residual norm in pixels
+    %   cost - Total Huber cost.
+    %   rmse - Root mean square residual norm in pixels.
 
     arguments
         Gst (3, 3, :) double
@@ -559,20 +566,22 @@ end
 % Setup helpers
 % ======================================================================
 function obs = buildObservations(pairs, oneDirection)
-    % BUILDOBSERVATIONS Flatten all matches into one observation list.
+    %BUILDOBSERVATIONS Flatten all matches into one observation list.
+    %
+    % Syntax
     %   obs = buildObservations(pairs, oneDirection)
     %
     % Inputs
-    %   pairs        - struct array with fields i, j, Ui, Uj (Kx2 points) and
-    %                  optional w (Kx1 weights)
-    %   oneDirection - true: residuals in image i only; false: both images
+    %   pairs        - Struct array with fields i, j, Ui, Uj (K-by-2 points) and
+    %                  optional w (K-by-1 weights).
+    %   oneDirection - true: residuals in image i only; false: both images.
     %
     % Outputs
-    %   obs - struct with fields
-    %           a, b  1xT residual / source image of each observation
-    %           ua    2xT observed points in image a
-    %           ub    3xT homogeneous source points in image b
-    %           w     1xT weights
+    %   obs - Struct with fields
+    %           a, b  1-by-T residual / source image of each observation
+    %           ua    2-by-T observed points in image a
+    %           ub    3-by-T homogeneous source points in image b
+    %           w     1-by-T weights.
 
     arguments
         pairs (1, :) struct
@@ -613,17 +622,21 @@ function obs = buildObservations(pairs, oneDirection)
 end
 
 function order = addOrder(pairs, N, seed)
-    % ADDORDER Order in which images join the adjustment.
+    %ADDORDER Order in which images join the adjustment.
+    %
+    % Syntax
     %   order = addOrder(pairs, N, seed)
+    %
+    % Description
     %   Seed first; then repeatedly the image with the most matches to the set.
     %
     % Inputs
-    %   pairs - struct array with fields i, j, Ui
-    %   N     - number of images
-    %   seed  - index of the reference image
+    %   pairs - Struct array with fields i, j, Ui.
+    %   N     - Number of images.
+    %   seed  - Index of the reference image.
     %
     % Outputs
-    %   order - image indices; images not connected to the seed are left out
+    %   order - Image indices; images not connected to the seed are left out.
 
     arguments
         pairs (1, :) struct
@@ -651,17 +664,19 @@ function order = addOrder(pairs, N, seed)
 end
 
 function [B, sig] = modelBasis(model, sp, s)
-    % MODELBASIS Basis of the local homography update and its prior sigmas.
+    %MODELBASIS Basis of the local homography update and its prior sigmas.
+    %
+    % Syntax
     %   [B, sig] = modelBasis(model, sp, s)
     %
     % Inputs
-    %   model - 'projective' | 'affine' | 'similarity' | 'translation'
-    %   sp    - prior standard deviation of the linear terms
-    %   s     - typical image size in pixels
+    %   model - 'projective' | 'affine' | 'similarity' | 'translation'.
+    %   sp    - Prior standard deviation of the linear terms.
+    %   s     - Typical image size in pixels.
     %
     % Outputs
-    %   B   - 3x3xP basis matrices (P = 8, 6, 4 or 2)
-    %   sig - 1xP prior standard deviations
+    %   B   - 3x3xP basis matrices (P = 8, 6, 4 or 2).
+    %   sig - 1-by-P prior standard deviations.
 
     arguments
         model (1, :) char
@@ -691,20 +706,24 @@ function [B, sig] = modelBasis(model, sp, s)
 end
 
 function Gst = chainPairFits(Gst, pairs, order, model)
-    % CHAINPAIRFITS Initial transforms chained from fits to the image pairs.
+    %CHAINPAIRFITS Initial transforms chained from fits to the image pairs.
+    %
+    % Syntax
     %   Gst = chainPairFits(Gst, pairs, order, model)
+    %
+    % Description
     %   Each image is attached to the image before it in the order with which it
     %   shares the most matches.
     %
     % Inputs
     %   Gst   - 3x3xN image-to-canvas homographies; the first image of the order
-    %           keeps its homography, the others in the order are replaced
-    %   pairs - struct array with fields i, j, Ui, Uj
-    %   order - image indices from addOrder, seed first
-    %   model - 'affine' | 'similarity' | 'translation'
+    %           keeps its homography, the others in the order are replaced.
+    %   pairs - Struct array with fields i, j, Ui, Uj.
+    %   order - Image indices from addOrder, seed first.
+    %   model - 'affine' | 'similarity' | 'translation'.
     %
     % Outputs
-    %   Gst - 3x3xN transforms of the requested model
+    %   Gst - 3x3xN transforms of the requested model.
 
     arguments
         Gst (3, 3, :) double
@@ -734,16 +753,18 @@ function Gst = chainPairFits(Gst, pairs, order, model)
 end
 
 function H = fitModel(u, X, model)
-    % FITMODEL Least-squares affine, similarity or translation between points.
+    %FITMODEL Least-squares affine, similarity or translation between points.
+    %
+    % Syntax
     %   H = fitModel(u, X, model)
     %
     % Inputs
-    %   u     - Mx2 points [x y]
-    %   X     - Mx2 points [x y] that u is mapped to
-    %   model - 'affine' | 'similarity' | 'translation'
+    %   u     - M-by-2 points [x y].
+    %   X     - M-by-2 points [x y] that u is mapped to.
+    %   model - 'affine' | 'similarity' | 'translation'.
     %
     % Outputs
-    %   H - 3x3 matrix of the requested model
+    %   H - 3-by-3 matrix of the requested model.
 
     arguments
         u (:, 2) double {mustBeFinite}
@@ -770,14 +791,19 @@ function H = fitModel(u, X, model)
 end
 
 function H = normalizeH(H)
-    % NORMALIZEH Scale a homography so that H(3,3) = 1.
-    %   H = normalizeH(H) leaves H unchanged when H(3,3) is close to zero.
+    %NORMALIZEH Scale a homography so that H(3,3) = 1.
+    %
+    % Syntax
+    %   H = normalizeH(H)
+    %
+    % Description
+    %   Leaves H unchanged when H(3,3) is close to zero.
     %
     % Inputs
-    %   H - 3x3 homography
+    %   H - 3-by-3 homography.
     %
     % Outputs
-    %   H - scaled 3x3 homography
+    %   H - Scaled 3-by-3 homography.
 
     arguments
         H (3, 3) double
@@ -789,16 +815,18 @@ function H = normalizeH(H)
 end
 
 function idx = randomSubset(M, count, imgI, imgJ)
-    % RANDOMSUBSET Random subset of matches, the same in every run.
+    %RANDOMSUBSET Random subset of matches, the same in every run.
+    %
+    % Syntax
     %   idx = randomSubset(M, count, imgI, imgJ)
     %
     % Inputs
-    %   M          - number of matches
-    %   count      - number of matches to select (<= M)
-    %   imgI, imgJ - image indices, used as the random seed
+    %   M          - Number of matches.
+    %   count      - Number of matches to select (<= M).
+    %   imgI, imgJ - Image indices, used as the random seed.
     %
     % Outputs
-    %   idx - 1-by-count indices into 1:M, without repeats
+    %   idx - 1-by-count indices into 1:M, without repeats.
 
     arguments
         M (1, 1) double {mustBeInteger, mustBeNonnegative}

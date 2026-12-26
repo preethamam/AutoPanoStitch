@@ -16,9 +16,9 @@ function [model, inliers, isFound] = estimateTransformationRANSAC(matchedPoints1
     %   matchedPoints2 - M-by-2 double array of [x y] points (destination).
     %   transformType  - Char/string: 'translation'|'rigid'|'similarity'|'affine'|'projective'.
     %   options        - Optional struct (input.verification) with the fields:
-    %                    • maxDistance (scalar pixels) - Inlier threshold.
-    %                    • confidence (0-100)          - Desired confidence (%).
-    %                    • maxTrials (integer)         - Max RANSAC trials.
+    %                    - maxDistance (scalar pixels) - Inlier threshold.
+    %                    - confidence (0-100)          - Desired confidence (%).
+    %                    - maxTrials (integer)         - Max RANSAC trials.
     %                    Without it, they are 2 pixels, 99.9 % and 500.
     %
     % Outputs
@@ -288,7 +288,7 @@ function H = estimateHomography(pts1, pts2)
     %   pts1 - N-by-2-by-B source points.
     %   pts2 - N-by-2-by-B destination points.
     %
-    % Output
+    % Outputs
     %   H    - 3-by-3-by-B homography matrices; NaN for coincident points.
 
     arguments
@@ -332,7 +332,7 @@ function H = estimateAffine(pts1, pts2)
     %   pts1 - N-by-2 source points.
     %   pts2 - N-by-2 destination points.
     %
-    % Output
+    % Outputs
     %   H    - 3-by-3 affine transform matrix.
 
     arguments
@@ -394,7 +394,7 @@ function H = estimateSimilarity(pts1, pts2)
     %   pts1 - N-by-2 source points.
     %   pts2 - N-by-2 destination points.
     %
-    % Output
+    % Outputs
     %   H    - 3-by-3 similarity transform matrix.
 
     arguments
@@ -456,7 +456,7 @@ function H = estimateRigid(pts1, pts2)
     %   pts1 - N-by-2 source points.
     %   pts2 - N-by-2 destination points.
     %
-    % Output
+    % Outputs
     %   H    - 3-by-3 rigid transform matrix.
 
     arguments
@@ -514,7 +514,7 @@ function H = estimateTranslation(pts1, pts2)
     %   pts1 - N-by-2 source points.
     %   pts2 - N-by-2 destination points.
     %
-    % Output
+    % Outputs
     %   H    - 3-by-3 translation transform matrix.
 
     arguments
@@ -549,7 +549,7 @@ function isDegen = isDegenerate(points, type)
     %   type   - Transform type in lower case. Only 'projective' and 'affine' need
     %            points that are not on a line.
     %
-    % Output
+    % Outputs
     %   isDegen - Logical true if the points are degenerate for the model.
 
     arguments
@@ -572,7 +572,7 @@ function [points, T] = normalizePoints(points)
     % Syntax
     %   [points, T] = normalizePoints(points)
     %
-    % Input
+    % Inputs
     %   points - N-by-2-by-B points.
     %
     % Outputs
@@ -600,10 +600,10 @@ function minPoints = minimalSampleSize(type)
     % Syntax
     %   minPoints = minimalSampleSize(type)
     %
-    % Input
+    % Inputs
     %   type - Transform type in lower case.
     %
-    % Output
+    % Outputs
     %   minPoints - Number of matches.
 
     arguments

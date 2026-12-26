@@ -57,17 +57,19 @@ function [tile, limits] = blendTile(plan, rowLimits, colLimits)
 end
 
 function [rgb, covered] = blendPixels(plan, rowLimits, colLimits, like)
-    % BLENDPIXELS Blend each pixel on its own: 'linear' or one image per pixel.
+    %BLENDPIXELS Blend each pixel on its own: 'linear' or one image per pixel.
+    %
+    % Syntax
     %   [rgb, covered] = blendPixels(plan, rowLimits, colLimits, like)
     %
-    % Inputs:
-    %   plan                 - see blendTile
-    %   rowLimits, colLimits - see blendTile
-    %   like                 - single scalar or gpuArray scalar, sets the device
+    % Inputs
+    %   plan                 - See blendTile.
+    %   rowLimits, colLimits - See blendTile.
+    %   like                 - Single scalar or gpuArray scalar, sets the device.
     %
-    % Outputs:
-    %   rgb     - h-by-w-by-3 single colors, 0 outside the images
-    %   covered - h-by-w logical, true where at least one image is visible
+    % Outputs
+    %   rgb     - h-by-w-by-3 single colors, 0 outside the images.
+    %   covered - h-by-w logical, true where at least one image is visible.
 
     arguments
         plan (1, 1) struct
@@ -115,19 +117,23 @@ function [rgb, covered] = blendPixels(plan, rowLimits, colLimits, like)
 end
 
 function [rgb, covered] = blendBands(plan, rowLimits, colLimits, like)
-    % BLENDBANDS Multi-band blending with a Laplacian pyramid.
+    %BLENDBANDS Multi-band blending with a Laplacian pyramid.
+    %
+    % Syntax
     %   [rgb, covered] = blendBands(plan, rowLimits, colLimits, like)
+    %
+    % Description
     %   'seams' takes each pixel from the image that findSeams chose, 'smooth'
     %   from the weighted average of all images.
     %
-    % Inputs:
-    %   plan                 - see blendTile
-    %   rowLimits, colLimits - see blendTile
-    %   like                 - single scalar or gpuArray scalar, sets the device
+    % Inputs
+    %   plan                 - See blendTile.
+    %   rowLimits, colLimits - See blendTile.
+    %   like                 - Single scalar or gpuArray scalar, sets the device.
     %
-    % Outputs:
-    %   rgb     - h-by-w-by-3 single colors, 0 outside the images
-    %   covered - h-by-w logical, true where at least one image is visible
+    % Outputs
+    %   rgb     - h-by-w-by-3 single colors, 0 outside the images.
+    %   covered - h-by-w logical, true where at least one image is visible.
 
     arguments
         plan (1, 1) struct
@@ -149,24 +155,7 @@ function [rgb, covered] = blendBands(plan, rowLimits, colLimits, like)
     boxes = coveredBoxes(plan.coverage, top + [1 h], left + [1 w]) - [top top left left];
     near = find(boxes(:, 1) > 0)';
 
-    % ---- Image shown at each pixel, or sum of the weights ----
-    total = zeros(h, w, 'like', like);
-    labels = zeros([h, w] * bySeams, 'like', cast(like, 'uint16'));
-    if bySeams, wanted = cast(plan.seams.labels, 'like', labels); end
-
-    for i = near
-        rows = boxes(i, 1):boxes(i, 2); cols = boxes(i, 3):boxes(i, 4);
-        [~, weight] = warpToCanvas([], plan.canvas, i, left + cols, top + rows, 'UseGPU', plan.useGPU);
-
-        if bySeams
-            [total(rows, cols), labels(rows, cols)] = betterLabel(total(rows, cols), labels(rows, cols), ...
-                weight, i, wanted, plan.seams.x, plan.seams.y, left + cols, top + rows);
-        else
-            total(rows, cols) = total(rows, cols) + weight;
-        end
-
-    end
-
+    [total, labels] = pixelWeights(plan, boxes, top, left, [h w], like);
     covered = total > 0;
 
     % ---- Multi-band blending, one image at a time ----
@@ -183,11 +172,8 @@ function [rgb, covered] = blendBands(plan, rowLimits, colLimits, like)
         box = boxes(i, :);
 
         if bySeams && ~plan.featherBase % only the part of the image that is used
-            own = labels(box(1):box(2), box(3):box(4)) == i;
-            r = gather(any(own, 2)); c = gather(any(own, 1));
-            if ~any(r), continue; end
-            box = [box(1) + find(r, 1) - 1, box(1) + find(r, 1, 'last') - 1, ...
-                box(3) + find(c, 1) - 1, box(3) + find(c, 1, 'last') - 1];
+            box = usedBox(labels, i, box);
+            if isempty(box), continue; end
         end
 
         r0 = max(0, floor((box(1) - 1 - gap) / unit) * unit); r1 = min(h, ceil((box(2) + gap) / unit) * unit);
@@ -251,22 +237,104 @@ function [rgb, covered] = blendBands(plan, rowLimits, colLimits, like)
     rgb = rgb(rows, cols, :) .* covered;
 end
 
+function [total, labels] = pixelWeights(plan, boxes, top, left, siz, like)
+    %PIXELWEIGHTS Image shown at each pixel, or the sum of the weights.
+    %
+    % Syntax
+    %   [total, labels] = pixelWeights(plan, boxes, top, left, siz, like)
+    %
+    % Inputs
+    %   plan      - See blendTile.
+    %   boxes     - N-by-4 part of the tile that each image covers, 0: none.
+    %   top, left - Canvas rows and columns before the tile.
+    %   siz       - [height width] of the tile.
+    %   like      - Single scalar or gpuArray scalar, sets the device.
+    %
+    % Outputs
+    %   total  - h-by-w sum of the weights ('smooth') or best score ('seams');
+    %            0 where no image is visible.
+    %   labels - h-by-w index of the image shown ('seams'), otherwise empty.
+
+    arguments
+        plan (1, 1) struct
+        boxes (:, 4) double
+        top (1, 1) double
+        left (1, 1) double
+        siz (1, 2) double
+        like (1, 1) {mustBeNumeric}
+    end
+
+    bySeams = strcmp(plan.method, 'seams');
+    total = zeros(siz, 'like', like);
+    labels = zeros(siz * bySeams, 'like', cast(like, 'uint16'));
+    if bySeams, wanted = cast(plan.seams.labels, 'like', labels); end
+
+    for i = find(boxes(:, 1) > 0)'
+        rows = boxes(i, 1):boxes(i, 2); cols = boxes(i, 3):boxes(i, 4);
+        [~, weight] = warpToCanvas([], plan.canvas, i, left + cols, top + rows, 'UseGPU', plan.useGPU);
+
+        if bySeams
+            [total(rows, cols), labels(rows, cols)] = betterLabel(total(rows, cols), labels(rows, cols), ...
+                weight, i, wanted, plan.seams.x, plan.seams.y, left + cols, top + rows);
+        else
+            total(rows, cols) = total(rows, cols) + weight;
+        end
+
+    end
+
+end
+
+function box = usedBox(labels, i, box)
+    %USEDBOX Part of a box in which an image is shown.
+    %
+    % Syntax
+    %   box = usedBox(labels, i, box)
+    %
+    % Inputs
+    %   labels - h-by-w index of the image shown at each pixel.
+    %   i      - Image index.
+    %   box    - [firstRow lastRow firstCol lastCol] to search.
+    %
+    % Outputs
+    %   box - Smaller box, [] if the image is not shown.
+
+    arguments
+        labels (:, :) {mustBeNumeric}
+        i (1, 1) double
+        box (1, 4) double
+    end
+
+    own = labels(box(1):box(2), box(3):box(4)) == i;
+    r = gather(any(own, 2)); c = gather(any(own, 1));
+
+    if any(r)
+        box = [box(1) + [find(r, 1), find(r, 1, 'last')], box(3) + [find(c, 1), find(c, 1, 'last')]] - 1;
+    else
+        box = [];
+    end
+
+end
+
 function [best, labels] = betterLabel(best, labels, weight, i, wanted, xL, yL, x, y)
-    % BETTERLABEL Give pixels to image i where its label score is the highest.
+    %BETTERLABEL Give pixels to image i where its label score is the highest.
+    %
+    % Syntax
     %   [best, labels] = betterLabel(best, labels, weight, i, wanted, xL, yL, x, y)
+    %
+    % Description
     %   enlarges the seams with a straight border instead of steps.
     %
-    % Inputs:
-    %   best   - best score so far, h-by-w single
-    %   labels - image index of the best score, h-by-w uint16
-    %   weight - blending weight of image i; decides pixels that no label covers
-    %   i      - image index
-    %   wanted - reduced label image from findSeams
-    %   xL, yL - canvas columns and rows of the reduced labels
-    %   x, y   - canvas columns and rows of the h-by-w pixels
+    % Inputs
+    %   best   - Best score so far, h-by-w single.
+    %   labels - Image index of the best score, h-by-w uint16.
+    %   weight - Blending weight of image i; decides pixels that no label covers.
+    %   i      - Image index.
+    %   wanted - Reduced label image from findSeams.
+    %   xL, yL - Canvas columns and rows of the reduced labels.
+    %   x, y   - Canvas columns and rows of the h-by-w pixels.
     %
-    % Outputs:
-    %   best, labels - updated inputs
+    % Outputs
+    %   best, labels - Updated inputs.
 
     arguments
         best (:, :) {mustBeNumeric}
@@ -297,16 +365,18 @@ function [best, labels] = betterLabel(best, labels, weight, i, wanted, xL, yL, x
         gpuArray(single(c0 + 1)), gpuArray(single(c - c0)));
 
     function [best, label] = compare(best, label, weight, row, fr, col, fc)
-        % COMPARE Score of one pixel (GPU kernel).
+        %COMPARE Score of one pixel (GPU kernel).
+        %
+        % Syntax
         %   [best, label] = compare(best, label, weight, row, fr, col, fc)
         %
-        % Inputs:
-        %   best, label, weight - values of the pixel
-        %   row, col            - reduced label before the pixel
-        %   fr, fc              - distance to it in [0,1]
+        % Inputs
+        %   best, label, weight - Values of the pixel.
+        %   row, col            - Reduced label before the pixel.
+        %   fr, fc              - Distance to it in [0,1].
         %
-        % Outputs:
-        %   best, label - updated values
+        % Outputs
+        %   best, label - Updated values.
         if weight > 0
             score = (1 - fc) * ((1 - fr) * single(wanted(row, col) == index) + ...
                 fr * single(wanted(row + downStep, col) == index)) + ...
@@ -324,19 +394,24 @@ function [best, labels] = betterLabel(best, labels, weight, i, wanted, xL, yL, x
 end
 
 function total = addDetail(total, G, next, weight, sigma)
-    % ADDDETAIL Add the weighted detail that one image has in one band.
-    %   total = addDetail(total, G, next, weight, sigma) is the same as
+    %ADDDETAIL Add the weighted detail that one image has in one band.
+    %
+    % Syntax
+    %   total = addDetail(total, G, next, weight, sigma)
+    %
+    % Description
+    %   Is the same as
     %   total + (G - pyramidUp(next, sigma)) .* weight, in one GPU pass.
     %
-    % Inputs:
-    %   total  - sum over the previous images, h-by-w-by-3
-    %   G      - image at this band, h-by-w-by-3
-    %   next   - image at the next band, half the size
-    %   weight - h-by-w weights
-    %   sigma  - filter choice, see pyramidDown
+    % Inputs
+    %   total  - Sum over the previous images, h-by-w-by-3.
+    %   G      - Image at this band, h-by-w-by-3.
+    %   next   - Image at the next band, half the size.
+    %   weight - h-by-w weights.
+    %   sigma  - Filter choice, see pyramidDown.
     %
-    % Outputs:
-    %   total - updated sum
+    % Outputs
+    %   total - Updated sum.
 
     arguments
         total (:, :, 3) {mustBeNumeric}
@@ -357,16 +432,20 @@ function total = addDetail(total, G, next, weight, sigma)
     total = cat(3, r, g, b);
 
     function [r, g, b] = detail(row, col, w)
-        % DETAIL Updated sum of one pixel (GPU kernel).
+        %DETAIL Updated sum of one pixel (GPU kernel).
+        %
+        % Syntax
         %   [r, g, b] = detail(row, col, w). Literal channel numbers make the
+        %
+        % Description
         %   array reads much faster than a variable.
         %
-        % Inputs:
-        %   row, col - pixel position
-        %   w        - weight of the pixel
+        % Inputs
+        %   row, col - Pixel position.
+        %   w        - Weight of the pixel.
         %
-        % Outputs:
-        %   r, g, b - updated sums
+        % Outputs
+        %   r, g, b - Updated sums.
         r = total(row, col, 1); g = total(row, col, 2); b = total(row, col, 3);
 
         if w ~= 0
@@ -392,16 +471,18 @@ function total = addDetail(total, G, next, weight, sigma)
 end
 
 function B = pyramidDown(A, pad, sigma)
-    % PYRAMIDDOWN Blur and halve the size.
+    %PYRAMIDDOWN Blur and halve the size.
+    %
+    % Syntax
     %   B = pyramidDown(A, pad, sigma)
     %
-    % Inputs:
-    %   A     - image or weight map with an even number of rows and columns
-    %   pad   - border handling: 'replicate' or a constant (constant only for sigma = 0)
-    %   sigma - 0: 5-tap binomial filter | otherwise: Gaussian filter
+    % Inputs
+    %   A     - Image or weight map with an even number of rows and columns.
+    %   pad   - Border handling: 'replicate' or a constant (constant only for sigma = 0).
+    %   sigma - 0: 5-tap binomial filter | otherwise: Gaussian filter.
     %
-    % Outputs:
-    %   B - filtered array of half the size
+    % Outputs
+    %   B - Filtered array of half the size.
 
     arguments
         A (:, :, :) {mustBeNumeric}
@@ -426,14 +507,19 @@ function B = pyramidDown(A, pad, sigma)
 end
 
 function B = pyramidDownColor(A)
-    % PYRAMIDDOWNCOLOR Binomial filter of pyramidDown for color images on the GPU.
-    %   B = pyramidDownColor(A) computes only the pixels that are kept.
+    %PYRAMIDDOWNCOLOR Binomial filter of pyramidDown for color images on the GPU.
     %
-    % Inputs:
-    %   A - h-by-w-by-3 gpuArray with an even number of rows and columns
+    % Syntax
+    %   B = pyramidDownColor(A)
     %
-    % Outputs:
-    %   B - filtered array of half the size
+    % Description
+    %   Computes only the pixels that are kept.
+    %
+    % Inputs
+    %   A - h-by-w-by-3 gpuArray with an even number of rows and columns.
+    %
+    % Outputs
+    %   B - Filtered array of half the size.
 
     arguments
         A (:, :, 3) {mustBeNumeric}
@@ -445,14 +531,16 @@ function B = pyramidDownColor(A)
     B = cat(3, r, g, b);
 
     function [r, g, b] = blur(i, j)
-        % BLUR Filtered value at one pixel (GPU kernel).
+        %BLUR Filtered value at one pixel (GPU kernel).
+        %
+        % Syntax
         %   [r, g, b] = blur(i, j)
         %
-        % Inputs:
-        %   i, j - row and column in A
+        % Inputs
+        %   i, j - Row and column in A.
         %
-        % Outputs:
-        %   r, g, b - weighted mean of the 5-by-5 neighborhood
+        % Outputs
+        %   r, g, b - Weighted mean of the 5-by-5 neighborhood.
         i1 = max(i - 2, 1); i2 = max(i - 1, 1); i4 = min(i + 1, h); i5 = min(i + 2, h);
         r = single(0); g = r; b = r;
 
@@ -471,15 +559,17 @@ function B = pyramidDownColor(A)
 end
 
 function B = pyramidUp(A, sigma)
-    % PYRAMIDUP Double the size with the filter that matches pyramidDown.
+    %PYRAMIDUP Double the size with the filter that matches pyramidDown.
+    %
+    % Syntax
     %   B = pyramidUp(A, sigma)
     %
-    % Inputs:
-    %   A     - image
-    %   sigma - 0: 5-tap binomial filter | otherwise: bilinear interpolation
+    % Inputs
+    %   A     - Image.
+    %   sigma - 0: 5-tap binomial filter | otherwise: bilinear interpolation.
     %
-    % Outputs:
-    %   B - array of twice the size
+    % Outputs
+    %   B - Array of twice the size.
 
     arguments
         A (:, :, :) {mustBeNumeric}

@@ -16,7 +16,7 @@ function coverage = canvasCoverage(canvas, useGPU)
     %   coverage - Struct with the fields
     %                x, y - canvas columns and rows of the grid points
     %                mask - numel(y)-by-numel(x)-by-N logical, true inside image i
-    %                step - largest distance between grid points, [columns rows]
+    %                step - largest distance between grid points, [columns rows].
     %
     % See also: coveredBoxes, panoramaCanvas
 

@@ -27,7 +27,7 @@ function cameras = initializeCameraMatrices(input, pairs, imageSizes, seed)
     %               K        - 3-by-3 intrinsic matrix
     %               R        - 3-by-3 rotation (world to camera); identity for the seed
     %               H2seed   - 3-by-3 homography from the image to the seed image
-    %               isPlanar - false
+    %               isPlanar - false.
     %
     % See also: bundleAdjustmentRKfFast
 
@@ -72,18 +72,20 @@ end
 
 % ---------- Helper Functions ----------
 function cameras = chainFromSeed(cameras, pairs, imageSizes, seed)
-    % CHAINFROMSEED Chain rotations and homographies along the spanning tree.
+    %CHAINFROMSEED Chain rotations and homographies along the spanning tree.
+    %
+    % Syntax
     %   cameras = chainFromSeed(cameras, pairs, imageSizes, seed)
     %
     % Inputs
-    %   cameras    - 1xN struct array with the field f
-    %   pairs      - struct array of image pairs, see initializeCameraMatrices
-    %   imageSizes - Nx3 array [height width channels]
-    %   seed       - index of the reference image
+    %   cameras    - 1-by-N struct array with the field f.
+    %   pairs      - Struct array of image pairs, see initializeCameraMatrices.
+    %   imageSizes - N-by-3 array [height width channels].
+    %   seed       - Index of the reference image.
     %
     % Outputs
-    %   cameras - cameras with the fields R and H2seed. Images that are not linked
-    %             to the seed keep the identity
+    %   cameras - Cameras with the fields R and H2seed. Images that are not linked
+    %             to the seed keep the identity.
 
     arguments
         cameras (1, :) struct
@@ -116,15 +118,17 @@ function cameras = chainFromSeed(cameras, pairs, imageSizes, seed)
 end
 
 function f = focalFromConstraints(pairs, imageSizes)
-    % FOCALFROMCONSTRAINTS Focal length from the constraints on w = 1/f^2.
+    %FOCALFROMCONSTRAINTS Focal length from the constraints on w = 1/f^2.
+    %
+    % Syntax
     %   f = focalFromConstraints(pairs, imageSizes)
     %
     % Inputs
-    %   pairs      - struct array of image pairs, see initializeCameraMatrices
-    %   imageSizes - Nx3 array [height width channels]
+    %   pairs      - Struct array of image pairs, see initializeCameraMatrices.
+    %   imageSizes - N-by-3 array [height width channels].
     %
     % Outputs
-    %   f - median focal length in pixels, NaN if no pair gives one
+    %   f - Median focal length in pixels, NaN if no pair gives one.
 
     arguments
         pairs (1, :) struct
@@ -153,15 +157,17 @@ function f = focalFromConstraints(pairs, imageSizes)
 end
 
 function f = focalFromHomographies(pairs, imageSizes)
-    % FOCALFROMHOMOGRAPHIES Focal length with the method of Shum and Szeliski.
+    %FOCALFROMHOMOGRAPHIES Focal length with the method of Shum and Szeliski.
+    %
+    % Syntax
     %   f = focalFromHomographies(pairs, imageSizes)
     %
     % Inputs
-    %   pairs      - struct array of image pairs, see initializeCameraMatrices
-    %   imageSizes - Nx3 array [height width channels]
+    %   pairs      - Struct array of image pairs, see initializeCameraMatrices.
+    %   imageSizes - N-by-3 array [height width channels].
     %
     % Outputs
-    %   f - median over all pairs in both directions, NaN if no pair gives one
+    %   f - Median over all pairs in both directions, NaN if no pair gives one.
 
     arguments
         pairs (1, :) struct
@@ -179,17 +185,22 @@ function f = focalFromHomographies(pairs, imageSizes)
 end
 
 function tree = maximumSpanningTree(G)
-    % MAXIMUMSPANNINGTREE Kruskal maximum spanning tree from match counts.
-    %   tree = maximumSpanningTree(G) returns an undirected graph adjacency
-    %   matrix `tree` (NxN) representing the maximum spanning tree computed
+    %MAXIMUMSPANNINGTREE Kruskal maximum spanning tree from match counts.
+    %
+    % Syntax
+    %   tree = maximumSpanningTree(G)
+    %
+    % Description
+    %   Returns an undirected graph adjacency
+    %   matrix `tree` (N-by-N) representing the maximum spanning tree computed
     %   from the input weight matrix G. Higher weights are preferred.
     %
     % Inputs
-    %   G    - NxN numeric weight matrix (e.g., match counts), symmetric or
+    %   G    - N-by-N numeric weight matrix (e.g., match counts), symmetric or
     %          upper triangular.
     %
     % Outputs
-    %   tree - NxN numeric adjacency matrix containing selected MST edges.
+    %   tree - N-by-N numeric adjacency matrix containing selected MST edges.
 
     arguments
         G (:, :) {mustBeNumeric, mustBeFinite}
@@ -232,13 +243,15 @@ function tree = maximumSpanningTree(G)
 end
 
 function printRotations(cameras, pairs, imageSizes)
-    % PRINTROTATIONS Print the starting rotations and how well the pairs agree.
+    %PRINTROTATIONS Print the starting rotations and how well the pairs agree.
+    %
+    % Syntax
     %   printRotations(cameras, pairs, imageSizes)
     %
     % Inputs
-    %   cameras    - 1xN struct array with the fields R and f
-    %   pairs      - struct array of image pairs, see initializeCameraMatrices
-    %   imageSizes - Nx3 array [height width channels]
+    %   cameras    - 1-by-N struct array with the fields R and f.
+    %   pairs      - Struct array of image pairs, see initializeCameraMatrices.
+    %   imageSizes - N-by-3 array [height width channels].
 
     arguments
         cameras (1, :) struct
@@ -260,16 +273,18 @@ function printRotations(cameras, pairs, imageSizes)
 end
 
 function R = relativeRotation(H, sizeI, sizeJ, f)
-    % RELATIVEROTATION Rotation between two cameras from their homography.
+    %RELATIVEROTATION Rotation between two cameras from their homography.
+    %
+    % Syntax
     %   R = relativeRotation(H, sizeI, sizeJ, f)
     %
     % Inputs
-    %   H            - 3x3 homography from image j to image i
-    %   sizeI, sizeJ - image sizes [height width channels]
-    %   f            - focal length in pixels
+    %   H            - 3-by-3 homography from image j to image i.
+    %   sizeI, sizeJ - Image sizes [height width channels].
+    %   f            - Focal length in pixels.
     %
     % Outputs
-    %   R - 3x3 rotation, approximates R_i * R_j'
+    %   R - 3-by-3 rotation, approximates R_i * R_j'.
 
     arguments
         H (3, 3) double
@@ -285,14 +300,16 @@ function R = relativeRotation(H, sizeI, sizeJ, f)
 end
 
 function H = normalizeDeterminant(H)
-    % NORMALIZEDETERMINANT Scale a homography to determinant 1.
+    %NORMALIZEDETERMINANT Scale a homography to determinant 1.
+    %
+    % Syntax
     %   H = normalizeDeterminant(H)
     %
     % Inputs
-    %   H - 3x3 homography
+    %   H - 3-by-3 homography.
     %
     % Outputs
-    %   H - scaled homography, [] if it is degenerate
+    %   H - Scaled homography, [] if it is degenerate.
 
     arguments
         H (3, 3) double
@@ -309,18 +326,22 @@ function H = normalizeDeterminant(H)
 end
 
 function f = focalsHomographyShumsz(H)
-    % FOCALSHOMOGRAPHYSHUMSZ  Estimate focal length from a single homography
+    %FOCALSHOMOGRAPHYSHUMSZ Estimate focal length from a single homography
+    %
+    % Syntax
     %   f = focalsHomographyShumsz(H)
+    %
+    % Description
     %   Computes an estimate of the focal length (in pixels) from a single
-    %   3x3 homography matrix. The method follows Shum & Szeliski-style
+    %   3-by-3 homography matrix. The method follows Shum & Szeliski-style
     %   algebraic constraints and returns NaN when a valid estimate cannot be
     %   derived from the provided matrix.
     %
     % Inputs
-    %   H  - 3x3 numeric homography matrix (may be unnormalized)
+    %   H  - 3-by-3 numeric homography matrix (may be unnormalized).
     %
     % Outputs
-    %   f  - scalar focal length estimate in pixels (double). Returns NaN
+    %   f  - Scalar focal length estimate in pixels (double). Returns NaN
     %        if the estimate is invalid or cannot be computed.
 
     % Reference: Shum, HY., Szeliski, R. (2001). Construction of
