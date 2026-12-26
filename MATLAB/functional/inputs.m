@@ -21,7 +21,7 @@ else
 end
 
 input.files.subfolder = '';                             % Folder inside imageFolder that holds the image sets | '' - imageFolder itself
-input.files.saveFolder = '..\..\..\..\..\..\..\Team Work\Team CrackSTITCH\Results\AutoPanoStitch\Spherical 2 - MyTforms Maxmatches 500 MaxIter 100 Fglobal';
+input.files.saveFolder = '..\..\..\..\..\..\..\Team Work\Team CrackSTITCH\Results\AutoPanoStitch\MATLAB Procedural Program\Spherical 1 - MyTforms Maxmatches 500 MaxIter 100 Fglobal';
 input.files.writeLog = true;                            % Write command window output to log.txt: true | false
 
 %% Parallel computing
@@ -58,7 +58,7 @@ input.features.edgeThreshold = 6;                       % Edge threshold, specif
 
 %% Feature matching
 %--------------------------------------------------------------------------
-input.matching.pairwise = true;                         % true - match features by pairwise images | false - globally (needs opencv_world4120.dll)
+input.matching.pairwise = false;                         % true - match features by pairwise images | false - globally (needs opencv_world4120.dll)
 input.matching.maxRatio = 0.6;                          % Ratio test, in the range (0,1]
 % Pairwise matching only
 input.matching.useMATLAB = true;                        % true - MATLAB's matchFeatures (very fast) | false - matchFeaturesScratch

@@ -1,0 +1,9 @@
+{
+  "name": "autopanostitch",
+  "version": "0.1.0",
+  "dependencies": [
+    "eigen3",
+    "opencv4",
+    "yaml-cpp"
+  ]
+}

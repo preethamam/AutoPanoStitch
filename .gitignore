@@ -19,7 +19,24 @@ node_modules
 *.PDF
 *.asv
 *.dll
-!MATLAB/Procedural Program/mex/opencv_world4120.dll
+!MATLAB/functional/mex/opencv_world4120.dll
+
+# CMake files
+!CMakeLists.txt
+
+# Build output
+C++/build*/
+C++/vcpkg_installed/
+MATLAB/oop/toolbox/derived/
+MATLAB/oop/release/
+!MATLAB/oop/license.txt
+
+# Python
+__pycache__/
+.venv/
+*.egg-info/
+Python/dist/
+Python/build/
 
 # Ignore files
 scrachPaper.m
@@ -35,7 +52,7 @@ scrachPaper.m
 !assets/dataset_samples_yellowstone.png
 !assets/grand_canyon_01.jpeg
 !assets/grand_canyon_02.jpeg
-!MATLAB/Procedural Program/requirements.txt
+!MATLAB/functional/requirements.txt
 
 # Ignore files related to API keys
 .env
@@ -44,8 +61,8 @@ scrachPaper.m
 .sass-cache
 
 # Folders
-Archive/
+archive/
 
-# Claude Code files and Markdown files (README.md stays tracked)
-.claude/
+# Markdown files (only the README.md in the root folder is tracked)
 *.md
+!/README.md

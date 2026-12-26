@@ -241,7 +241,18 @@ All four programs handle ordinary sets with good overlap, such as Grand Canyon a
 
 In these examples, AutoPanoStitch is the most reliable of the four. They were chosen to show differences, so they do not measure how often each program fails, and other settings or versions may give different results.
 
+# Versions
+
+| Version          | Folder              | State             |
+| ---------------- | ------------------- | ----------------- |
+| MATLAB, functional | `MATLAB/functional` | finished          |
+| MATLAB, object-oriented | `MATLAB/oop`   | planned           |
+| Python           | `Python`            | planned           |
+| C++              | `C++`               | planned; the build files are ready |
+
 # Requirements
+
+For the MATLAB version:
 
 * MATLAB (developed and tested with R2025b)
 * Computer Vision Toolbox
@@ -249,9 +260,9 @@ In these examples, AutoPanoStitch is the most reliable of the four. They were ch
 * Parallel Computing Toolbox
 * Statistics and Machine Learning Toolbox
 
-# Run command
+# Run the MATLAB version
 
-Run `main.m` in the `MATLAB/Procedural Program` folder. Before the first run, set these in `inputs.m`:
+Run `main.m` in the `MATLAB/functional` folder. Before the first run, set these in `inputs.m`:
 
 * `input.files.imageFolder`: the folder that contains your image sets, with one subfolder per set.
 * `input.files.subfolder`: leave it empty (`''`) if the sets are directly in that folder.
@@ -269,9 +280,9 @@ You can download the whole Generic folder datasets in [AutoPanoStitch Stitching 
 
 Features can be matched in two ways:
 
-* Global (`input.matching.pairwise = false`): matches the features of all images together, as in AutoStitch. `input.matching.k` applies only to this mode. It uses compiled MEX files for 64-bit Windows and needs `opencv_world4120.dll`. The DLL (about 61 MB, from [OpenCV 4.12.0](https://github.com/opencv/opencv/releases/tag/4.12.0)) is in `MATLAB/Procedural Program/mex` and is stored with [Git LFS](https://git-lfs.com):
+* Global (`input.matching.pairwise = false`): matches the features of all images together, as in AutoStitch. `input.matching.k` applies only to this mode. It uses compiled MEX files for 64-bit Windows and needs `opencv_world4120.dll`. The DLL (about 61 MB, from [OpenCV 4.12.0](https://github.com/opencv/opencv/releases/tag/4.12.0)) is in `MATLAB/functional/mex` and is stored with [Git LFS](https://git-lfs.com):
   * Cloning: install Git LFS before you clone. In an existing clone, run `git lfs install` and then `git lfs pull`.
-  * Downloading a ZIP file: check the size of `opencv_world4120.dll` in `MATLAB/Procedural Program/mex`. It should be about 61 MB. If it is only about 130 bytes, it is a placeholder: download the DLL from the assets of [release 3.2.3](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch-MATLAB/releases/tag/3.2.3) and replace the placeholder with it.
+  * Downloading a ZIP file: check the size of `opencv_world4120.dll` in `MATLAB/functional/mex`. It should be about 61 MB. If it is only about 130 bytes, it is a placeholder: download the DLL from the assets of [release 3.2.3](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch-MATLAB/releases/tag/3.2.3) and replace the placeholder with it.
 * Pairwise (`input.matching.pairwise = true`, default): matches the images pair by pair and needs no extra files. Use it on macOS and Linux, or if you do not want to download the DLL.
 
 Below is the full `inputs.m` with its default values. Apart from the folders, you can keep the defaults and change them only if needed.
@@ -300,7 +311,7 @@ else
 end
 
 input.files.subfolder = '';                             % Folder inside imageFolder that holds the image sets | '' - imageFolder itself
-input.files.saveFolder = '..\..\..\..\..\..\..\Team Work\Team CrackSTITCH\Results\AutoPanoStitch\Spherical 2 - MyTforms Maxmatches 500 MaxIter 100 Fglobal';
+input.files.saveFolder = '..\..\..\..\..\..\..\Team Work\Team CrackSTITCH\Results\AutoPanoStitch\MATLAB Procedural Program\Spherical 1 - MyTforms Maxmatches 500 MaxIter 100 Fglobal';
 input.files.writeLog = true;                            % Write command window output to log.txt: true | false
 
 %% Parallel computing
@@ -474,7 +485,48 @@ input.output.whiteRange = 250;                          % Smallest bright pixel 
 
 ## Tests
 
-To check the program after a change, run `runAllTests` in the folder `MATLAB/Procedural Program/tests`. The tests take one to two minutes, need no image sets and write only to a temporary folder.
+To check the program after a change, run `runAllTests` in the folder `MATLAB/functional/tests`. The tests take one to two minutes, need no image sets and write only to a temporary folder.
+
+# Compile and run the C++ version
+
+The C++ version is not finished: `C++` contains only the build files so far. CMake stops with "No source files" until the sources are added. The steps below will then compile and run it.
+
+You need CMake 3.21 or later, a C++20 compiler (Visual Studio 2022 or later, GCC 11 or later), and the libraries OpenCV 4, Eigen and yaml-cpp.
+
+**Windows, with [vcpkg](https://github.com/microsoft/vcpkg).** The libraries in `vcpkg.json` are downloaded and compiled the first time, which takes a while. Run this in PowerShell:
+
+```powershell
+git clone https://github.com/microsoft/vcpkg C:\vcpkg
+C:\vcpkg\bootstrap-vcpkg.bat
+
+cd C++
+cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake
+cmake --build build --config Release
+.\build\bin\Release\autopanostitch.exe ..\inputs.yaml
+```
+
+If `cmake` is not found, use the "Developer PowerShell for VS" from the Start menu.
+
+**Linux (Ubuntu, Debian).**
+
+```bash
+sudo apt install build-essential cmake libopencv-dev libeigen3-dev libyaml-cpp-dev
+
+cd C++
+cmake -S . -B build
+cmake --build build --parallel
+./build/bin/autopanostitch ../inputs.yaml
+```
+
+**Libraries that are already installed.** Give CMake their folders instead of the toolchain file:
+
+```powershell
+cmake -S . -B build -DOpenCV_DIR=C:/opencv/build -DCMAKE_PREFIX_PATH="C:/libs/eigen;C:/libs/yaml-cpp"
+```
+
+The OpenCV 4.12 download for Windows does not recognize Visual Studio 2026. Add `-DOpenCV_ARCH=x64 -DOpenCV_RUNTIME=vc16` in that case. To run the program, `C:\opencv\build\x64\vc16\bin` must be in the `PATH`.
+
+The settings are in a YAML file, whose name is the first argument of the program.
 
 # Speed and GPU memory
 
@@ -645,6 +697,8 @@ Below are some samples from the datasets. There are 150+ `panorama` or `image st
 ## Version history
 
 * Unreleased changes:
+  * The folder `MATLAB/Procedural Program` is now `MATLAB/functional`, and `MATLAB/Object-Oriented Program` is `MATLAB/oop`.
+  * Build files for the planned C++ version, see [Compile and run the C++ version](#compile-and-run-the-c-version).
   * The settings in `inputs.m` are grouped by stage and have clearer names, see the table below. An `inputs.m` from an older release does not work any more. The defaults are the same. On/off settings are `true` or `false` instead of 1 or 0.
   * Faster: RANSAC computes its trials in batches (image matching takes 3-6 times less time on larger sets), images are loaded and searched for features in one step, and the block gains of the seams and the filter of global matching are vectorized. With the same feature matches and random numbers, the panoramas are the same as before.
   * Pairwise matching runs on the GPUs (`input.matching.useGPU = true`). It compares all features, so the matches are the same as those of `matchFeatures` with `'Exhaustive'` and do not change between runs; the approximate search missed about 0.5% of them. The matching of 56 images takes 7 s with four GPUs and 16 s with one, instead of 25 s with 32 CPU workers. Without a GPU and for binary features, nothing changes.
