@@ -726,9 +726,8 @@ function cams = applyDelta(cams, delta, camList, pidx, paper)
 end
 
 function prep = prepareResiduals(E, oneDirection)
-    % PREPARERESIDUALS Flatten all matches into arrays for vectorised evaluation.
+    % PREPARERESIDUALS Matched points of every pair and direction.
     %   prep = prepareResiduals(E, oneDirection)
-    %   Concatenate every match of every pair (and direction) into flat arrays.
     %
     % Inputs
     %   E            - struct array of edges with fields i, j, Ui, Uj (2xM)
@@ -736,41 +735,46 @@ function prep = prepareResiduals(E, oneDirection)
     %
     % Outputs
     %   prep - struct with fields
-    %            o, s       observing / source camera of each direction
-    %            UO, US     2xT observed / source points
-    %            dir        1xT direction index of each match
-    %            G          sparse matrix that sums matches per direction
-    %            aIdx, bIdx, tIdx  index maps of the 4x4 Hessian blocks
+    %            o, s    observing / source camera of each direction
+    %            count   number of matches over all directions
+    %            blocks  struct array of matches in groups of about blockSize: dirs
+    %                    (directions), at (index into dirs), UO and US (observed and
+    %                    source points, rows [x y]), G (matrix that sums per direction)
+    %            p, q, full  index maps of the products of the derivatives
 
     arguments
         E (1, :) struct
         oneDirection (1, 1) logical
     end
 
-    nd = 2 - logical(oneDirection);
-    nDir = numel(E) * nd;
-    o = zeros(1, nDir); s = zeros(1, nDir);
-    UO = cell(1, nDir); US = cell(1, nDir); DI = cell(1, nDir);
-    k = 0;
-    for t = 1:numel(E)
-        for d = 1:nd
-            k = k + 1;
-            if d == 1      % error measured in image i (j -> i)
-                o(k) = E(t).i; s(k) = E(t).j; UO{k} = E(t).Ui; US{k} = E(t).Uj;
-            else           % error measured in image j (i -> j)
-                o(k) = E(t).j; s(k) = E(t).i; UO{k} = E(t).Uj; US{k} = E(t).Ui;
-            end
-            DI{k} = k * ones(1, size(UO{k}, 2));
-        end
+    blockSize = 1500;                       % matches
+    prep.o = [E.i]; prep.s = [E.j];         % error measured in image i
+    UO = {E.Ui}; US = {E.Uj};
+
+    if ~oneDirection                        % and in image j
+        [prep.o, prep.s] = deal([prep.o, prep.s], [prep.s, prep.o]);
+        [UO, US] = deal([UO, US], [US, UO]);
     end
-    prep.o = o; prep.s = s;
-    prep.UO = [UO{:}]; prep.US = [US{:}];
-    prep.dir = [DI{:}];
-    T = numel(prep.dir);
-    prep.G = sparse(prep.dir, 1:T, 1, nDir, T);   % sums rows per direction
-    [a, b] = ndgrid(1:4, 1:4);
-    prep.aIdx = a(:).'; prep.bIdx = b(:).';
-    prep.tIdx = reshape(reshape(1:16, 4, 4).', 1, []);
+
+    m = cellfun(@(u) size(u, 2), UO);
+    prep.count = sum(m);
+    group = floor((cumsum(m) - m) / blockSize);
+    first = find([true, diff(group) > 0]); last = [first(2:end) - 1, numel(m)];
+    prep.blocks = struct('dirs', cell(1, numel(first)), 'at', [], 'UO', [], 'US', [], 'G', []);
+
+    for k = 1:numel(first)
+        dirs = first(k):last(k);
+        at = repelem(1:numel(dirs), m(dirs)).';
+        prep.blocks(k) = struct('dirs', dirs, 'at', at, 'UO', [UO{dirs}].', 'US', [US{dirs}].', ...
+            'G', sparse(at, 1:numel(at), 1, numel(dirs), numel(at)));
+    end
+
+    % Products p, q of the upper triangle; full gives their place in a 6 x 6 matrix
+    [prep.p, prep.q] = find(triu(true(6)));
+    prep.p = prep.p(1:20); prep.q = prep.q(1:20);   % without residual * residual
+    index = zeros(6); index(sub2ind([6, 6], prep.p, prep.q)) = 1:20;
+    index = max(index, index.'); index(6, 6) = 1;   % not used
+    prep.full = index(:);
 end
 
 function [cost, H, g, rmse, nBehind] = evaluateAll(cams, prep, pidx, P, sig, needJ, paper)
@@ -809,161 +813,85 @@ function [cost, H, g, rmse, nBehind] = evaluateAll(cams, prep, pidx, P, sig, nee
     H = []; g = [];
     R = cat(3, cams.R);
     f = [cams.f]; cx = [cams.cx]; cy = [cams.cy];
+    o = prep.o; s = prep.s;
+    nDir = numel(o);
 
-    A = pagemtimes(R(:, :, prep.o), 'none', R(:, :, prep.s), 'transpose');
-    Ac = reshape(A, 9, []);
-    Ac = Ac(:, prep.dir);                       % 9 x T, column-major 3x3 per match
-    oc = prep.o(prep.dir); sc = prep.s(prep.dir);
-    fo = f(oc); fs = f(sc);
+    % Matrix R_o R_s' K_s^-1 from source points to rays, one row per direction
+    A = pagemtimes(R(:, :, o), 'none', R(:, :, s), 'transpose');
+    a = reshape(A, 9, []).';
+    fs = f(s).';
+    B = [a(:, 1:6) ./ fs, a(:, 7:9) - a(:, 1:3) .* (cx(s).' ./ fs) - a(:, 4:6) .* (cy(s).' ./ fs)];
+    fo = f(o).'; cxo = cx(o).'; cyo = cy(o).';
 
-    x1 = (prep.US(1, :) - cx(sc)) ./ fs;       % K_s^-1 u_s, third component = 1
-    x2 = (prep.US(2, :) - cy(sc)) ./ fs;
-    [q1, q2, q3] = mulA(Ac, x1, x2, 1);         % ray in the observing camera
-    iz = 1 ./ q3;
-    nBehind = sum(q3 <= 0);                     % points behind the observing camera
-    px = (fo .* q1) .* iz + cx(oc);
-    py = (fo .* q2) .* iz + cy(oc);
-    rx = prep.UO(1, :) - px;
-    ry = prep.UO(2, :) - py;
+    S = zeros(nDir * needJ, 20);
+    cost = 0; total = 0; nBehind = 0;
 
-    en = sqrt(rx.^2 + ry.^2);
-    inl = en < sig;
-    rho = en.^2; rho(~inl) = 2 * sig * en(~inl) - sig^2;
-    cost = sum(rho);
-    rmse = sqrt(sum(en.^2) / (2 * numel(en)));
+    % Blocks of a few thousand matches stay in the CPU cache
+    for block = prep.blocks
+        dirs = block.dirs; at = block.at;
+        ux = block.US(:, 1); uy = block.US(:, 2);
+        b = B(dirs, :); b = b(at, :);
+
+        % Ray in the observing camera, divided by its depth: [X Y 1]
+        q3 = b(:, 3) .* ux + b(:, 6) .* uy + b(:, 9);
+        X = (b(:, 1) .* ux + b(:, 4) .* uy + b(:, 7)) ./ q3;
+        Y = (b(:, 2) .* ux + b(:, 5) .* uy + b(:, 8)) ./ q3;
+        c = [fo(dirs), cxo(dirs), cyo(dirs)]; c = c(at, :);
+        rx = block.UO(:, 1) - (c(:, 1) .* X + c(:, 2));
+        ry = block.UO(:, 2) - (c(:, 1) .* Y + c(:, 3));
+
+        e2 = rx.^2 + ry.^2;
+        en = sqrt(e2);
+        out = en >= sig;
+        cost = cost + sum(e2(~out)) + sum(2 * sig * en(out) - sig^2);
+        total = total + sum(e2);
+        nBehind = nBehind + nnz(q3 <= 0);       % points behind the observing camera
+        if ~needJ, continue, end
+
+        w = ones(size(en)); w(out) = sig ./ en(out);
+
+        % Five derivatives per match give all eight parameters of a direction:
+        %   columns 1-3: rotation of the observing camera, divided by -f_o
+        %   column 4:    f of the observing camera, divided by -1
+        %   column 5:    f of the source camera, divided by -f_o / f_s
+        % Column 6 is the residual. A turn e_m of the source camera moves the ray
+        % q by -(A e_m) x q, so its derivatives are columns 1-3 times f_o * A.
+        a3 = a(dirs, 7:9); a3 = a3(at, :);
+        XY = X .* Y;
+        Jx = [-XY, 1 + X.^2, -Y, X, (a3(:, 1) - X .* a3(:, 3)) ./ q3, rx];
+        Jy = [-1 - Y.^2, XY, X, Y, (a3(:, 2) - Y .* a3(:, 3)) ./ q3, ry];
+        S(dirs, :) = block.G * (w .* (Jx(:, prep.p) .* Jx(:, prep.q) + Jy(:, prep.p) .* Jy(:, prep.q)));
+    end
+
+    rmse = sqrt(total / (2 * prep.count));
     if ~needJ, return; end
+    S = reshape(S(:, prep.full).', 6, 6, nDir);
 
-    w = ones(size(en)); w(~inl) = sig ./ en(~inl);
-    ax = cx(oc) - px; ay = cy(oc) - py;
-    T = numel(en);
-    Jox = zeros(T, 4); Joy = zeros(T, 4); Jsx = zeros(T, 4); Jsy = zeros(T, 4);
-    z0 = zeros(1, T);
+    % Expand to the 8 x 8 blocks of [observing, source] parameters: C' * S * C
+    C = zeros(5, 8, nDir);
+    fd = reshape(f(o), 1, 1, []);
 
     if paper
-        % Paper (Eq. 20-22): dR/dtheta_m = R [e_m]x for both cameras.
-        % With y = R_s' x:  observing dpH = K_o R_o (e_m x y),
-        %                   source    dpH = -K_o R_o (e_m x y).
-        Ro = reshape(R(:, :, prep.o), 9, []); Ro = Ro(:, prep.dir);
-        RsT = reshape(permute(R(:, :, prep.s), [2 1 3]), 9, []); RsT = RsT(:, prep.dir);
-        [y1, y2, y3] = mulA(RsT, x1, x2, 1);
-        [v1, v2, v3] = mulA(Ro, z0, -y3, y2);
-        [Jox(:,1), Joy(:,1)] = drFromKv(fo, ax, ay, iz, v1, v2, v3);
-        [Jsx(:,1), Jsy(:,1)] = drFromKv(fo, ax, ay, iz, -v1, -v2, -v3);
-        [v1, v2, v3] = mulA(Ro, y3, z0, -y1);
-        [Jox(:,2), Joy(:,2)] = drFromKv(fo, ax, ay, iz, v1, v2, v3);
-        [Jsx(:,2), Jsy(:,2)] = drFromKv(fo, ax, ay, iz, -v1, -v2, -v3);
-        [v1, v2, v3] = mulA(Ro, -y2, y1, z0);
-        [Jox(:,3), Joy(:,3)] = drFromKv(fo, ax, ay, iz, v1, v2, v3);
-        [Jsx(:,3), Jsy(:,3)] = drFromKv(fo, ax, ay, iz, -v1, -v2, -v3);
+        % Paper (Eq. 20-22): dR/dtheta_m = R [e_m]x turns q about R_o e_m
+        C(1:3, 1:3, :) = -fd .* R(:, :, o);
+        C(1:3, 5:7, :) = fd .* R(:, :, o);
     else
-        % observing camera rotation, left update: dpH = K_o (e_m x q)
-        [Jox(:,1), Joy(:,1)] = drFromKv(fo, ax, ay, iz, z0, -q3, q2);
-        [Jox(:,2), Joy(:,2)] = drFromKv(fo, ax, ay, iz, q3, z0, -q1);
-        [Jox(:,3), Joy(:,3)] = drFromKv(fo, ax, ay, iz, -q2, q1, z0);
-        % source camera rotation, left update: dpH = -K_o A (e_m x x)
-        [w1, w2, w3] = mulA(Ac, z0, -1, x2);
-        [Jsx(:,1), Jsy(:,1)] = drFromKv(fo, ax, ay, iz, -w1, -w2, -w3);
-        [w1, w2, w3] = mulA(Ac, 1, z0, -x1);
-        [Jsx(:,2), Jsy(:,2)] = drFromKv(fo, ax, ay, iz, -w1, -w2, -w3);
-        [w1, w2, w3] = mulA(Ac, -x2, x1, z0);
-        [Jsx(:,3), Jsy(:,3)] = drFromKv(fo, ax, ay, iz, -w1, -w2, -w3);
+        C(1:3, 1:3, :) = -fd .* eye(3);
+        C(1:3, 5:7, :) = fd .* A;
     end
 
-    % focal: observing dpH = [q1 q2 0]; source dx/df = -[x1 x2 0]/f
-    Jox(:,4) = (-q1 .* iz).'; Joy(:,4) = (-q2 .* iz).';
-    [w1, w2, w3] = mulA(Ac, -x1 ./ fs, -x2 ./ fs, z0);
-    [Jsx(:,4), Jsy(:,4)] = drFromKv(fo, ax, ay, iz, w1, w2, w3);
+    C(4, 4, :) = -1;
+    C(5, 8, :) = -fd ./ reshape(f(s), 1, 1, []);
+    blocks = pagemtimes(C, 'transpose', pagemtimes(S(1:5, 1:5, :), C), 'none');
+    gradients = pagemtimes(C, 'transpose', S(1:5, 6, :), 'none');
 
-    % Per-direction 4x4 blocks: sum over matches of w * (Jx_a Jx_b + Jy_a Jy_b)
-    wc = w(:);
-    Hoo = prep.G * (wc .* (outer4(Jox, Jox) + outer4(Joy, Joy)));
-    Hss = prep.G * (wc .* (outer4(Jsx, Jsx) + outer4(Jsy, Jsy)));
-    Hos = prep.G * (wc .* (outer4(Jox, Jsx) + outer4(Joy, Jsy)));
-    gO = prep.G * (wc .* (Jox .* rx(:) + Joy .* ry(:)));
-    gS = prep.G * (wc .* (Jsx .* rx(:) + Jsy .* ry(:)));
-
-    IO = pidx(prep.o, :); IS = pidx(prep.s, :);
-    a = prep.aIdx; b = prep.bIdx;
-    rows = [IO(:, a); IS(:, a); IO(:, a); IS(:, a)];
-    cols = [IO(:, b); IS(:, b); IS(:, b); IO(:, b)];
-    vals = [Hoo; Hss; Hos; Hos(:, prep.tIdx)];
+    index = reshape([pidx(o, :), pidx(s, :)].', 8, 1, []);
+    rows = repmat(index, 1, 8, 1); cols = repmat(pagetranspose(index), 8, 1, 1);
     m = rows > 0 & cols > 0;
-    H = full(sparse(rows(m), cols(m), vals(m), P, P));
-
-    gr = [IO; IS]; gv = [gO; gS];
-    m = gr > 0;
-    g = accumarray(gr(m), gv(m), [P, 1]);
-end
-
-function [y1, y2, y3] = mulA(Ac, v1, v2, v3)
-    % MULA Per-match 3x3 matrix times vector product.
-    %   [y1, y2, y3] = mulA(Ac, v1, v2, v3)
-    %   y = A * v for per-match 3x3 matrices stored column-major in Ac (9 x T).
-    %
-    % Inputs
-    %   Ac         - 9xT array, one column-major 3x3 matrix per column
-    %   v1, v2, v3 - vector components, each 1xT or scalar
-    %
-    % Outputs
-    %   y1, y2, y3 - 1xT components of the products
-
-    arguments
-        Ac (9, :) double
-        v1 (1, :) double
-        v2 (1, :) double
-        v3 (1, :) double
-    end
-
-    y1 = Ac(1,:) .* v1 + Ac(4,:) .* v2 + Ac(7,:) .* v3;
-    y2 = Ac(2,:) .* v1 + Ac(5,:) .* v2 + Ac(8,:) .* v3;
-    y3 = Ac(3,:) .* v1 + Ac(6,:) .* v2 + Ac(9,:) .* v3;
-end
-
-function [jx, jy] = drFromKv(fo, ax, ay, iz, v1, v2, v3)
-    % DRFROMKV Residual derivative for a change of the projected point.
-    %   [jx, jy] = drFromKv(fo, ax, ay, iz, v1, v2, v3)
-    %   d r for dpH = K_o * v, with r = u - pH(1:2)/pH(3); returned as columns.
-    %
-    % Inputs
-    %   fo         - 1xT focal length of the observing camera
-    %   ax, ay     - 1xT principal point minus projected point
-    %   iz         - 1xT inverse depth 1 / q3
-    %   v1, v2, v3 - 1xT components of the ray derivative
-    %
-    % Outputs
-    %   jx, jy - Tx1 derivatives of the x and y residuals
-
-    arguments
-        fo (1, :) double
-        ax (1, :) double
-        ay (1, :) double
-        iz (1, :) double
-        v1 (1, :) double
-        v2 (1, :) double
-        v3 (1, :) double
-    end
-
-    jx = (-(fo .* v1 + ax .* v3) .* iz).';
-    jy = (-(fo .* v2 + ay .* v3) .* iz).';
-end
-
-function M = outer4(A, B)
-    % OUTER4 Row-wise outer products of two T x 4 matrices.
-    %   M = outer4(A, B)
-    %
-    % Inputs
-    %   A, B - Tx4 matrices
-    %
-    % Outputs
-    %   M - Tx16 matrix; column a + 4(b-1) holds A(:, a) .* B(:, b)
-
-    arguments
-        A (:, 4) double
-        B (:, 4) double
-    end
-
-    M = reshape(A, [], 4, 1) .* reshape(B, [], 1, 4);
-    M = reshape(M, [], 16);
+    H = full(sparse(rows(m), cols(m), blocks(m), P, P));
+    H = (H + H.') / 2;
+    m = index > 0;
+    g = accumarray(index(m), gradients(m), [P, 1]);
 end
 
 function cams = anchorToSeed(cams, camList, seed)

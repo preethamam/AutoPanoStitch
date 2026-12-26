@@ -31,8 +31,8 @@ input.parallel.poolType = 'processes';                  % 'processes' | 'threads
 input.parallel.imageSets = 'auto';                           % Image sets stitched at the same time: 1 - one after another
                                                         % 'auto' - two per GPU | N - up to N sets. For many small sets
 input.parallel.largeSet = 10;                           % Sets with more images are always stitched alone, with all workers
-input.parallel.maxGPUs = Inf;                           % Largest number of GPUs that render together | Inf - all | 1 - one GPU
-                                                        % Only large panoramas use several GPUs; the result is the same
+input.parallel.maxGPUs = Inf;                           % Largest number of GPUs that work together | Inf - all | 1 - one GPU
+                                                        % Only large jobs (matching, panoramas) use several GPUs; the result is the same
 
 %% Images
 %--------------------------------------------------------------------------
@@ -62,6 +62,8 @@ input.matching.pairwise = true;                         % true - match features 
 input.matching.maxRatio = 0.6;                          % Ratio test, in the range (0,1]
 % Pairwise matching only
 input.matching.useMATLAB = true;                        % true - MATLAB's matchFeatures (very fast) | false - matchFeaturesScratch
+input.matching.useGPU = true;                           % true - compare all features on the GPUs (exact, repeatable)
+                                                        % false, no GPU or binary features - method below on the CPU
 input.matching.method = 'Approximate';                  % 'Exhaustive' | 'Approximate'
 input.matching.nearestNeighbor = 'subsetpdist2';        % Nearest neighbor search of matchFeaturesScratch: 'pca2nn' | 'subsetpdist2' | 'kdtree'
                                                         % Speed: fast | slow | super slow

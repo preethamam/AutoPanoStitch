@@ -5,14 +5,15 @@ function pairs = featureMatchingPairwise(input, images)
     %   pairs = featureMatchingPairwise(input, images)
     %
     % Description
-    %   Matches each pair with MATLAB's matchFeatures or with matchFeaturesScratch.
-    %   On a process pool the workers read the descriptors of their two images from
-    %   a shared temporary file instead of receiving a copy of all descriptors.
+    %   Matches all pairs on the GPUs (matchFeaturesGPU), or each pair with MATLAB's
+    %   matchFeatures or matchFeaturesScratch on the CPU. There, on
+    %   a process pool, the workers read the descriptors of their two images from a
+    %   shared temporary file instead of receiving a copy of all descriptors.
     %
     % Inputs
-    %   input  - Settings struct (see inputs.m). Uses input.matching: useMATLAB,
-    %            method, threshold, maxRatio, and nearestNeighbor for
-    %            matchFeaturesScratch.
+    %   input  - Settings struct (see inputs.m). Uses parallel.maxGPUs and
+    %            input.matching: useMATLAB, useGPU, method, threshold,
+    %            maxRatio, and nearestNeighbor for matchFeaturesScratch.
     %   images - 1-by-N struct array from loadImages. Uses descriptors.
     %
     % Outputs
@@ -20,7 +21,7 @@ function pairs = featureMatchingPairwise(input, images)
     %             i, j    - image indices, i < j
     %             matches - K-by-2 matched feature indices [index_i index_j]
     %
-    % See also: featureMatchingGlobal, matchFeatures, matchFeaturesScratch
+    % See also: featureMatchingGlobal, matchFeaturesGPU, matchFeatures, matchFeaturesScratch
 
     arguments
         input (1, 1) struct
@@ -30,6 +31,21 @@ function pairs = featureMatchingPairwise(input, images)
     N = numel(images);
     [i, j] = find(triu(true(N), 1));
     options = input.matching;
+
+    if useGPU(options, images)
+
+        try
+            matches = matchFeaturesGPU({images.descriptors}, i(:)', j(:)', 'MatchThreshold', options.threshold, ...
+                'MaxRatio', options.maxRatio, 'MaxGPUs', input.parallel.maxGPUs);
+            pairs = struct('i', num2cell(i(:)'), 'j', num2cell(j(:)'), 'matches', matches);
+            return
+        catch ME
+            if ~isMemoryError(ME), rethrow(ME); end
+            warning('featureMatchingPairwise:GPUMemory', 'Not enough free GPU memory; matching on the CPU instead.');
+        end
+
+    end
+
     matches = cell(1, numel(i));
     [source, removeFile] = shareDescriptors({images.descriptors}); %#ok<ASGLU>
 
@@ -43,6 +59,26 @@ end
 %--------------------------------------------------------------------------------------------------------
 % Auxiliary functions
 %--------------------------------------------------------------------------------------------------------
+function tf = useGPU(options, images)
+    % USEGPU Can the image pairs be matched on the GPU?
+    %   tf = useGPU(options, images)
+    %
+    % Inputs
+    %   options - struct input.matching
+    %   images  - 1-by-N struct array with the field descriptors
+    %
+    % Outputs
+    %   tf - false without a GPU, with matchFeaturesScratch or binary features
+
+    arguments
+        options (1, 1) struct
+        images (1, :) struct
+    end
+
+    tf = options.useGPU && options.useMATLAB && gpuDeviceCount > 0 && ...
+        all(cellfun(@isnumeric, {images.descriptors}));
+end
+
 function [source, removeFile] = shareDescriptors(descriptors)
     % SHAREDESCRIPTORS Put the descriptors where all workers can read them.
     %   [source, removeFile] = shareDescriptors(descriptors)
