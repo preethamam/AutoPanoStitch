@@ -44,6 +44,35 @@ function testScratchFindsTruePairs(testCase)
 
 end
 
+function testFewFeatures(testCase)
+    % Images with 0, 1 or 2 features stop neither the matching nor the linking
+    stream = RandStream('twister', 'Seed', 1);
+    descriptors = rand(stream, 300, 128, 'single'); points = 700 * rand(stream, 300, 2);
+    counts = [300 300 2 1 0 1 300 300 300]; % more images than candidates per image
+    images = struct('image', zeros(800, 'uint8'), 'size', [800 800 3], ...
+        'keypoints', arrayfun(@(n) points(1:n, :), counts, 'UniformOutput', false), ...
+        'descriptors', arrayfun(@(n) descriptors(1:n, :), counts, 'UniformOutput', false));
+    input = defaultInput();
+    input.matching.pairwise = true;
+    settings = {true, true, 'Exhaustive', ''; true, false, 'Exhaustive', ''; true, false, 'Approximate', ''; ...
+        false, false, 'Exhaustive', ''; false, false, 'Approximate', 'pca2nn'; ...
+        false, false, 'Approximate', 'kdtree'; false, false, 'Approximate', 'subsetpdist2'};
+
+    for k = 1:size(settings, 1)
+        [input.matching.useMATLAB, input.matching.useGPU, input.matching.method, input.matching.nearestNeighbor] = settings{k, :};
+        pairs = featureMatchingPairwise(input, images);
+        [~, links, components] = evalc('imageMatching(input, images, pairs)');
+        verifyTrue(testCase, all(ismember([links.i, links.j], find(counts == 300))));
+        verifyNumElements(testCase, components, numel(counts));
+    end
+
+    if isfile(which('opencv_world4120.dll')) % global matching needs the DLL
+        pairs = featureMatchingGlobal(input, images);
+        [~, ~, components] = evalc('imageMatching(input, images, pairs)');
+        verifyNumElements(testCase, components, numel(counts));
+    end
+end
+
 function testScratchIsUnique(testCase)
     % With Unique = true, no feature is used twice
     d = testCase.TestData.descriptors;

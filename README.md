@@ -300,7 +300,7 @@ else
 end
 
 input.files.subfolder = '';                             % Folder inside imageFolder that holds the image sets | '' - imageFolder itself
-input.files.saveFolder = '..\..\..\..\..\..\..\Team Work\Team CrackSTITCH\Results\AutoPanoStitch\Spherical 2 - MyTforms Maxmatches 300 MaxIter 100 Fglobal';
+input.files.saveFolder = '..\..\..\..\..\..\..\Team Work\Team CrackSTITCH\Results\AutoPanoStitch\Spherical 2 - MyTforms Maxmatches 500 MaxIter 100 Fglobal';
 input.files.writeLog = true;                            % Write command window output to log.txt: true | false
 
 %% Parallel computing
@@ -655,6 +655,7 @@ Below are some samples from the datasets. There are 150+ `panorama` or `image st
   * Image sets that are stitched at the same time use much less GPU memory, and on Windows `input.parallel.imageSets = 'auto'` takes the free RAM into account.
   * New folder `tests`: `runAllTests` checks the matching, transforms, bundle adjustment, rendering and whole image sets with synthetic data.
   * The code is simpler: `main.m` calls the new functions `stitchImageSets` and `stitchImageSet`, and the image data, image pairs and panoramas are passed on as struct arrays. `cropNsavePanorama` is now `savePanorama`.
+  * `matchFeaturesScratch` no longer stops with an error when an image has no features, or only one with the `'kdtree'` search.
   * `input.verification.showMatches` shows the matches of the linked image pairs. Before, it had no effect.
   * New names of the settings (all are fields of `input`):
 

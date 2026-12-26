@@ -21,7 +21,7 @@ else
 end
 
 input.files.subfolder = '';                             % Folder inside imageFolder that holds the image sets | '' - imageFolder itself
-input.files.saveFolder = '..\..\..\..\..\..\..\Team Work\Team CrackSTITCH\Results\AutoPanoStitch\Spherical 2 - MyTforms Maxmatches 300 MaxIter 100 Fglobal';
+input.files.saveFolder = '..\..\..\..\..\..\..\Team Work\Team CrackSTITCH\Results\AutoPanoStitch\Spherical 2 - MyTforms Maxmatches 500 MaxIter 100 Fglobal';
 input.files.writeLog = true;                            % Write command window output to log.txt: true | false
 
 %% Parallel computing

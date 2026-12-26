@@ -61,6 +61,9 @@ function [links, components] = imageMatching(input, images, pairs)
     fprintf('Image matching | Top-m filtering: %d pairs instead of %d pairwise image matches (%.1f%% reduction)\n', ...
         numel(putative), numel(pairs), 100 * (1 - numel(putative) / max(numel(pairs), 1)));
 
+    % An image with very few features has candidates without any match
+    putative = putative(arrayfun(@(p) size(p.matches, 1), putative) >= 4); % a homography needs 4
+
     % Only the matched points go to the workers
     P1 = arrayfun(@(p) images(p.i).keypoints(p.matches(:, 1), :), putative, 'UniformOutput', false);
     P2 = arrayfun(@(p) images(p.j).keypoints(p.matches(:, 2), :), putative, 'UniformOutput', false);
@@ -146,7 +149,6 @@ function [link, isWeak] = verifyPair(options, pair, P1, P2, longSide)
     isWeak = false;
     matches = pair.matches;
     nf = size(matches, 1);
-    if nf < 4, return, end
 
     [inliers, H] = fitHomography(options, P1, P2);
     ni = nnz(inliers);

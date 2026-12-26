@@ -125,7 +125,7 @@ function text = stitchOnWorker(input, folder, number, threads)
     restore = onCleanup(@() maxNumCompThreads(previous));
 
     try
-        text = evalc('stitchImageSet(input, folder, number)');
+        text = evalc('stitchImageSet(input, folder, number);');
     catch ME
         text = sprintf('Warning: image set %d (%s) failed: %s\n\n', number, folder, ...
             getReport(ME, 'extended', 'hyperlinks', 'off'));

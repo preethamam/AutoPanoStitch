@@ -43,12 +43,13 @@ function [matches, distance] = matchFeaturesScratch(features1, features2, option
         options.ApproxKDBucketSize (1, 1) double {mustBeGreaterThanOrEqual(options.ApproxKDBucketSize, 1)} = 40
     end
 
-    [isBinary, A, B, nBits] = normalizeInputs(features1, features2);
+    % Images with little detail can have no features
+    matches = zeros(0, 2, 'uint32'); distance = zeros(0, 1, 'single');
+    isNone = @(features) ~isa(features, 'binaryFeatures') && isempty(features);
+    if isNone(features1) || isNone(features2), return, end
 
-    if isBinary && (isempty(A) || isempty(B)) % common in images with little detail
-        matches = zeros(0, 2, 'uint32'); distance = zeros(0, 1, 'single');
-        return
-    end
+    [isBinary, A, B, nBits] = normalizeInputs(features1, features2);
+    if isempty(A) || isempty(B), return, end
 
     isExact = strcmpi(validatestring(options.Method, {'Exhaustive', 'Approximate'}), 'Exhaustive');
 
@@ -376,6 +377,10 @@ function [idx2, d1, d2] = nearest2KDTree(A, B, bucketSize)
 
     Mdl = createns(B, 'NSMethod', 'kdtree', 'Distance', 'euclidean', 'BucketSize', bucketSize);
     [nbrIdx, nbrDist] = knnsearch(Mdl, A, 'K', 2); % Euclidean distances
+
+    if size(nbrDist, 2) == 1 % only one feature: duplicate it as the second neighbor
+        nbrDist(:, 2) = nbrDist + eps(nbrDist);
+    end
 
     idx2 = uint32(nbrIdx(:, 1));
     d1 = nbrDist(:, 1);

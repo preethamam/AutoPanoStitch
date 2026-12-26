@@ -5,7 +5,7 @@
 %//%*                    Name: Dr. Preetham Manjunatha                      *%
 %//%*               GitHub: https://github.com/preethamam	                *%
 %//%*                   Repo Name: AutoPanoStitch                           *%
-%//%*                    Rewritten Date: 11/24/2025                         *%
+%//%*                    Rewritten Date: 12/26/2026                         *%
 %%***************************************************************************%
 %* Citation 1: Automatic Panoramic Image Stitching using Invariant Features.*%
 %* M. Brown and D. Lowe. International Journal of Computer Vision. 74(1),   *%
