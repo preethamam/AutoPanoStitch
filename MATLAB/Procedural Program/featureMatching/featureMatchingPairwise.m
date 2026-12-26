@@ -1,114 +1,143 @@
-function matches = featureMatchingPairwise(input, allDescriptors, numImg)
-    %FEATUREMATCHINGPAIRWISE Pairwise feature matching across images using upper-triangular schedule.
+function pairs = featureMatchingPairwise(input, images)
+    %FEATUREMATCHINGPAIRWISE Match the features of every image pair in parallel.
     %
     % Syntax
-    %   matches = featureMatchingPairwise(input, allDescriptors, numImg)
+    %   pairs = featureMatchingPairwise(input, images)
     %
     % Description
-    %   Builds a numImg-by-numImg cell array of pairwise feature matches. The
-    %   function computes matches only for the upper-triangular (i<j) pairs using
-    %   a parallel loop and leaves the diagonal and lower triangle empty. Matching
-    %   is delegated to getMatches, which can use MATLAB's matchFeatures or a
-    %   custom matcher depending on flags in input.
+    %   Matches each pair with MATLAB's matchFeatures or with matchFeaturesScratch.
+    %   On a process pool the workers read the descriptors of their two images from
+    %   a shared temporary file instead of receiving a copy of all descriptors.
     %
     % Inputs
-    %   input          - Struct of matching parameters. Expected fields include:
-    %                    • useMATLABFeatureMatch (logical/0-1)
-    %                    • Matchingmethod ('Approximate'|'Exhaustive')
-    %                    • Matchingthreshold (scalar)
-    %                    • Ratiothreshold (scalar)
-    %                    • ApproxFloatNNMethod, used by matchFeaturesScratch
-    %   allDescriptors - 1-by-numImg cell array; each cell contains descriptors for one image
-    %                    compatible with the chosen matching method.
-    %   numImg         - Number of images (defines the size of the output cell matrix).
+    %   input  - Settings struct (see inputs.m). Uses input.matching: useMATLAB,
+    %            method, threshold, maxRatio, and nearestNeighbor for
+    %            matchFeaturesScratch.
+    %   images - 1-by-N struct array from loadImages. Uses descriptors.
     %
-    % Output
-    %   matches        - numImg-by-numImg cell array. For i<j, matches{i,j} is a K-by-2
-    %                    array of matched indices [idxInImageI idxInImageJ]. Other cells
-    %                    remain empty.
+    % Outputs
+    %   pairs - 1-by-N*(N-1)/2 struct array with the fields
+    %             i, j    - image indices, i < j
+    %             matches - K-by-2 matched feature indices [index_i index_j]
     %
-    % Notes
-    %   - Uses parfor to parallelize pair matching over the upper-triangular index set.
-    %   - The function does not mirror matches to the lower triangle; consumers should
-    %     access only the upper triangle or symmetrize as needed.
-    %
-    % See also: matchFeatures, matchFeaturesScratch, ind2sub, triu, parfor
+    % See also: featureMatchingGlobal, matchFeatures, matchFeaturesScratch
 
     arguments
-        input struct
-        allDescriptors cell
-        numImg (1, 1) {mustBeNumeric, mustBeFinite, mustBePositive}
+        input (1, 1) struct
+        images (1, :) struct
     end
 
-    % Initialize
-    matches = cell(numImg);
-    matSize = size(matches);
+    N = numel(images);
+    [i, j] = find(triu(true(N), 1));
+    options = input.matching;
+    matches = cell(1, numel(i));
+    [source, removeFile] = shareDescriptors({images.descriptors}); %#ok<ASGLU>
 
-    % Use symmetry and run for upper triangular matrix
-    IuppeIdx = nonzeros(triu(reshape(1:numel(matches), size(matches)), 1));
-
-    % Initialize
-    matches_ij = cell(1, length(IuppeIdx));
-
-    % Match features
-    parfor i = 1:length(IuppeIdx)
-        % IND2SUB converts from a "linear" index into individual
-        % subscripts
-        [ii, jj] = ind2sub(matSize, IuppeIdx(i));
-        matches_ij{i} = getMatches(input, allDescriptors{ii}, allDescriptors{jj});
+    parfor p = 1:numel(i)
+        matches{p} = matchPair(options, readDescriptors(source, i(p)), readDescriptors(source, j(p)));
     end
 
-    % Populate the upper triangle
-    matches(IuppeIdx) = matches_ij;
+    pairs = struct('i', num2cell(i(:)'), 'j', num2cell(j(:)'), 'matches', matches);
 end
 
 %--------------------------------------------------------------------------------------------------------
 % Auxiliary functions
 %--------------------------------------------------------------------------------------------------------
-function matches = getMatches(input, features1, features2)
-    %GETMATCHES Match descriptors between two images.
-    %
-    % Syntax
-    %   matches = getMatches(input, features1, features2)
-    %
-    % Description
-    %   Matches descriptors from features1 to features2 using either MATLAB's
-    %   matchFeatures or a custom implementation (matchFeaturesScratch) based on
-    %   input.useMATLABFeatureMatch. Returns index pairs as a K-by-2 array.
+function [source, removeFile] = shareDescriptors(descriptors)
+    % SHAREDESCRIPTORS Put the descriptors where all workers can read them.
+    %   [source, removeFile] = shareDescriptors(descriptors)
     %
     % Inputs
-    %   input     - Struct of matching options. Common fields:
-    %               • useMATLABFeatureMatch (logical)
-    %               • Matchingmethod, Matchingthreshold, Ratiothreshold
-    %               • ApproxFloatNNMethod, used by matchFeaturesScratch
-    %   features1 - Descriptors from image 1 (format compatible with selected matcher).
-    %   features2 - Descriptors from image 2.
+    %   descriptors - 1-by-N cell array, one descriptor set per image
     %
-    % Output
-    %   matches   - K-by-2 double array of matched descriptor indices [idx1 idx2].
-    %
-    % Notes
-    %   - Enforces unique matches (one-to-one) via Unique=true.
-    %   - MaxRatio applies Lowe's ratio test in both matchers.
+    % Outputs
+    %   source     - struct for readDescriptors. The field file names the shared
+    %                file; it is empty if the descriptors are passed on in the field
+    %                sets (no process pool, binary features, or little data)
+    %   removeFile - onCleanup object that deletes the file, [] without a file
 
     arguments
-        input struct
+        descriptors (1, :) cell
+    end
+
+    minBytes = 2e7; % sending less than this is as fast
+    source = struct('file', '', 'sets', {descriptors}, 'sizes', [], 'offsets', [], 'type', '');
+    removeFile = [];
+    type = class(descriptors{1});
+    if ~ismember(type, {'single', 'double'}) || ~isa(gcp('nocreate'), 'parallel.ProcessPool'), return, end
+
+    sizes = cell2mat(cellfun(@(d) size(d), descriptors', 'UniformOutput', false));
+    bytes = prod(sizes, 2) * (4 + 4 * strcmp(type, 'double'));
+    if sum(bytes) < minBytes || ~all(cellfun(@(d) isa(d, type), descriptors)), return, end
+
+    file = [tempname, '.bin'];
+    id = fopen(file, 'w');
+    if id < 0, return, end
+    removeFile = onCleanup(@() delete(file));
+    written = cellfun(@(d) fwrite(id, d, type), descriptors);
+    fclose(id);
+    if sum(written) ~= sum(prod(sizes, 2)), return, end % disk full
+
+    source = struct('file', file, 'sets', {{}}, 'sizes', sizes, 'offsets', [0; cumsum(bytes(1:end - 1))], 'type', type);
+end
+
+function descriptors = readDescriptors(source, i)
+    % READDESCRIPTORS Descriptors of one image.
+    %   descriptors = readDescriptors(source, i)
+    %
+    % Inputs
+    %   source - struct from shareDescriptors
+    %   i      - image index
+    %
+    % Outputs
+    %   descriptors - descriptor matrix or binaryFeatures object
+
+    arguments
+        source (1, 1) struct
+        i (1, 1) double {mustBeInteger, mustBePositive}
+    end
+
+    if isempty(source.file)
+        descriptors = source.sets{i};
+        return
+    end
+
+    id = fopen(source.file, 'r');
+    if id < 0, error('featureMatchingPairwise:File', 'Cannot read %s.', source.file); end
+    closeFile = onCleanup(@() fclose(id));
+    fseek(id, source.offsets(i), 'bof');
+    descriptors = fread(id, source.sizes(i, :), ['*', source.type]);
+end
+
+function matches = matchPair(options, features1, features2)
+    % MATCHPAIR Match the descriptors of two images, one to one.
+    %   matches = matchPair(options, features1, features2)
+    %
+    % Inputs
+    %   options   - struct input.matching
+    %   features1 - descriptors of image i
+    %   features2 - descriptors of image j
+    %
+    % Outputs
+    %   matches - K-by-2 matched descriptor indices [index_i index_j]
+    %
+    % Notes
+    %   MaxRatio applies Lowe's ratio test in both matchers.
+
+    arguments
+        options (1, 1) struct
         features1 {mustBeA(features1, {'numeric', 'logical', 'binaryFeatures'})}
         features2 {mustBeA(features2, {'numeric', 'logical', 'binaryFeatures'})}
     end
 
-    if input.useMATLABFeatureMatch == 1
-        matches = matchFeatures(features1, features2, 'Method', input.Matchingmethod, ...
-            'MatchThreshold', input.Matchingthreshold, ...
-            'MaxRatio', input.Ratiothreshold, Unique = true);
+    common = {'Method', options.method, 'MatchThreshold', options.threshold, ...
+        'MaxRatio', options.maxRatio, 'Unique', true};
+
+    if options.useMATLAB
+        matches = matchFeatures(features1, features2, common{:});
     else
-        [matches, ~] = matchFeaturesScratch(features1, features2, ...
-            'Method', input.Matchingmethod, ...
-            'ApproxFloatNNMethod', input.ApproxFloatNNMethod, ...
-            'MatchThreshold', input.Matchingthreshold, ... % SSD threshold
-            'MaxRatio', input.Ratiothreshold, ...
-            'Unique', true, ...
-            'ApproxKDBucketSize', 40);
+        matches = matchFeaturesScratch(features1, features2, common{:}, ...
+            'ApproxFloatNNMethod', options.nearestNeighbor, 'ApproxKDBucketSize', 40);
     end
 
     matches = double(matches);

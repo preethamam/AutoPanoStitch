@@ -48,7 +48,7 @@ function [panorama, rgbAnnotation, mode] = renderPanorama(images, imgSize, camer
     panorama = []; rgbAnnotation = [];
 
     % ---- Canvas; smaller images if the panorama has to be reduced ----
-    tic;
+    timer = tic;
     base = baseProjection(mode);
     [canvas, used] = panoramaCanvas(cameras, imgSize, base, refIdx, opts);
     if ~strcmp(used, base), mode = used; end % 'auto', or too wide for a plane
@@ -62,18 +62,18 @@ function [panorama, rgbAnnotation, mode] = renderPanorama(images, imgSize, camer
         coverage = tryGPU(@(useGPU) canvasCoverage(canvas, useGPU), opts.useGPU);
     end
 
-    fprintf('Panorama canvas of %d x %d pixels : %f seconds\n', canvas.size(2), canvas.size(1), toc);
+    fprintf('Panorama canvas of %d x %d pixels : %f seconds\n', canvas.size(2), canvas.size(1), toc(timer));
 
     % ---- Gains and blending ----
     gains = ones(numel(images), 3, 'single');
 
     if opts.gainCompensation
-        tic;
+        timer = tic;
         gains = tryGPU(@(useGPU) gainCompensation(images, canvas, coverage, opts, useGPU), opts.useGPU);
-        fprintf('Gain compensation time : %f seconds\n', toc);
+        fprintf('Gain compensation time : %f seconds\n', toc(timer));
     end
 
-    tic;
+    timer = tic;
 
     try
         [panorama, covered] = blendPanorama(images, canvas, coverage, gains, opts);
@@ -83,7 +83,7 @@ function [panorama, rgbAnnotation, mode] = renderPanorama(images, imgSize, camer
         return
     end
 
-    fprintf('Rendering with %s blending time : %f seconds\n', opts.blending, toc);
+    fprintf('Rendering with %s blending time : %f seconds\n', opts.blending, toc(timer));
 
     % ---- Remove the empty border: the outermost image pixels touch the edges ----
     crop = [1, canvas.size(1), 1, canvas.size(2)];
@@ -249,13 +249,13 @@ function [images, cameras, imgSize] = shrinkInputs(images, cameras, refIdx, scal
         scale (1, 1) double {mustBePositive}
     end
 
-    oldSizes = zeros(numel(images), 3);
+    sizesOf = @(list) cell2mat(cellfun(@(I) size(I, 1:3), list(:), 'UniformOutput', false));
+    oldSizes = sizesOf(images);
 
     for i = 1:numel(images)
-        oldSizes(i, :) = size(images{i}, 1:3);
         images{i} = imresize(images{i}, max(2, round(oldSizes(i, 1:2) * scale)));
     end
 
-    [cameraSets, imgSize] = scaleCamerasToImages({cameras}, refIdx, {1:numel(images)}, oldSizes, images);
-    cameras = cameraSets{1};
+    imgSize = sizesOf(images);
+    cameras = scaleCamerasToImages(cameras, refIdx, oldSizes, imgSize);
 end

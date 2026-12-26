@@ -119,28 +119,36 @@ function maps = blockGainMaps(layers, visible, canvasSize, blockSize, sigmaN, si
     N = numel(layers);
     nby = ceil(canvasSize(1) / blockSize); nbx = ceil(canvasSize(2) / blockSize);
     nb = nby * nbx;
-    [x, y] = meshgrid(1:canvasSize(2), 1:canvasSize(1));
-    block = ceil(y / blockSize) + (ceil(x / blockSize) - 1) * nby;
-    rowsA = []; colsA = []; valsA = []; b = zeros(nb * N, 1);
+    brightness = cell(1, N);
+
+    for i = visible
+        brightness{i} = double(255 * mean(layers(i).rgb, 3));
+        brightness{i}(~layers(i).mask) = 0;
+    end
+
+    terms = cell(1, 0); % [row, column, value] of the linear system, per image pair
+    b = zeros(nb * N, 1);
 
     for i = visible
 
         for j = visible(visible > i)
             [both, ri, ci, rj, cj, rows, cols] = commonArea(layers(i), layers(j));
             if ~any(both, 'all'), continue; end
-            id = block(rows, cols); id = id(both);
-            Yi = 255 * mean(layers(i).rgb(ri, ci, :), 3);
-            Yj = 255 * mean(layers(j).rgb(rj, cj, :), 3);
-            n = accumarray(id, 1, [nb 1]);
-            mi = accumarray(id, double(Yi(both)), [nb 1]) ./ max(n, 1);
-            mj = accumarray(id, double(Yj(both)), [nb 1]) ./ max(n, 1);
-            k = find(n); n = n(k); mi = mi(k); mj = mj(k);
-            p = k + (i - 1) * nb; q = k + (j - 1) * nb;
+
+            % Sums over the blocks as matrix products
+            [inRow, rowBlocks] = blockMembers(rows, blockSize);
+            [inCol, colBlocks] = blockMembers(cols, blockSize);
+            blockSum = @(values) reshape(inRow' * (values .* both) * inCol, [], 1);
+            n = blockSum(1); k = find(n); n = n(k);
+            mi = blockSum(brightness{i}(ri, ci)); mi = mi(k) ./ n;
+            mj = blockSum(brightness{j}(rj, cj)); mj = mj(k) ./ n;
+
+            id = reshape(rowBlocks' + (colBlocks - 1) * nby, [], 1); id = id(k);
+            p = id + (i - 1) * nb; q = id + (j - 1) * nb;
             data = n / sigmaN ^ 2; prior = n / sigmag ^ 2;
-            rowsA = [rowsA; p; q; p; q]; %#ok<AGROW>
-            colsA = [colsA; p; q; q; p]; %#ok<AGROW>
-            valsA = [valsA; data .* mi .^ 2 + prior; data .* mj .^ 2 + prior; ...
-                         -data .* mi .* mj; -data .* mi .* mj]; %#ok<AGROW>
+            mixed = -data .* mi .* mj;
+            terms{end + 1} = [p, p, data .* mi .^ 2 + prior; q, q, data .* mj .^ 2 + prior; ...
+                                  p, q, mixed; q, p, mixed]; %#ok<AGROW>
             b(p) = b(p) + prior; b(q) = b(q) + prior;
         end
 
@@ -150,7 +158,8 @@ function maps = blockGainMaps(layers, visible, canvasSize, blockSize, sigmaN, si
     used = b > 0;
 
     if any(used)
-        A = sparse(rowsA, colsA, valsA, nb * N, nb * N);
+        terms = vertcat(terms{:});
+        A = sparse(terms(:, 1), terms(:, 2), terms(:, 3), nb * N, nb * N);
         g(used) = A(used, used) \ b(used);
     end
 
@@ -159,8 +168,10 @@ function maps = blockGainMaps(layers, visible, canvasSize, blockSize, sigmaN, si
     kernel = [1 2 1]' * [1 2 1] / 16;
 
     for i = visible
-        id = block(layers(i).rows, layers(i).cols);
-        has = reshape(double(accumarray(id(layers(i).mask), 1, [nb 1]) > 0), nby, nbx);
+        [inRow, rowBlocks] = blockMembers(layers(i).rows, blockSize);
+        [inCol, colBlocks] = blockMembers(layers(i).cols, blockSize);
+        has = zeros(nby, nbx);
+        has(rowBlocks, colBlocks) = inRow' * layers(i).mask * inCol > 0;
         G = reshape(g((1:nb) + (i - 1) * nb), nby, nbx) .* has;
 
         for t = 1:2
@@ -173,6 +184,28 @@ function maps = blockGainMaps(layers, visible, canvasSize, blockSize, sigmaN, si
         maps(:, :, i) = map;
     end
 
+end
+
+function [members, blocks] = blockMembers(positions, blockSize)
+    % BLOCKMEMBERS Assign rows or columns to blocks.
+    %   [members, blocks] = blockMembers(positions, blockSize)
+    %
+    % Inputs:
+    %   positions - 1-by-P consecutive rows or columns of the reduced canvas
+    %   blockSize - block side in pixels
+    %
+    % Outputs:
+    %   members - P-by-B matrix, 1 where a position lies in a block, otherwise 0
+    %   blocks  - 1-by-B block numbers
+
+    arguments
+        positions (1, :) double
+        blockSize (1, 1) double {mustBePositive}
+    end
+
+    block = ceil(positions / blockSize);
+    blocks = block(1):block(end);
+    members = double(block' == blocks);
 end
 
 function labels = cutSeams(layers, visible, canvasSize)

@@ -1,9 +1,9 @@
-function [tform, inlierIdx, isFound] = estimateTransformationMLESAC(points1, points2, transformationType, input)
+function [tform, inlierIdx, isFound] = estimateTransformationMLESAC(points1, points2, transformationType, options)
     %ESTIMATETRANSFORMATIONMLESAC Robust 2-D transform estimation using MLESAC.
     %
     % Syntax
     %   [tform, inlierIdx, isFound] = estimateTransformationMLESAC(points1, points2, transformationType)
-    %   [tform, inlierIdx, isFound] = estimateTransformationMLESAC(points1, points2, transformationType, input)
+    %   [tform, inlierIdx, isFound] = estimateTransformationMLESAC(points1, points2, transformationType, options)
     %
     % Description
     %   Estimates a geometric transformation between matched 2-D point sets using
@@ -16,10 +16,10 @@ function [tform, inlierIdx, isFound] = estimateTransformationMLESAC(points1, poi
     %   points1            - M-by-2 array of [x y] coordinates in image 1.
     %   points2            - M-by-2 array of [x y] coordinates in image 2 (matched to points1).
     %   transformationType - Char/string: 'translation' | 'rigid' | 'similarity' | 'affine' | 'projective'.
-    %   input              - Optional struct overriding defaults, with the fields:
+    %   options            - Optional struct (input.verification) overriding defaults, with the fields:
     %                        • maxDistance (scalar)        - Inlier threshold (pixels, default 2).
-    %                        • inliersConfidence (0-100)   - Desired confidence (%, default 99.9).
-    %                        • maxIter (integer)           - Max MLESAC iterations (default 1000).
+    %                        • confidence (0-100)          - Desired confidence (%, default 99.9).
+    %                        • maxTrials (integer)         - Max MLESAC iterations (default 1000).
     %
     % Outputs
     %   tform     - 3-by-3 homogeneous transform matrix, maps points1 to points2;
@@ -39,7 +39,7 @@ function [tform, inlierIdx, isFound] = estimateTransformationMLESAC(points1, poi
         points1 (:, 2) double
         points2 (:, 2) double
         transformationType {mustBeTextScalar}
-        input struct = struct()
+        options (1, 1) struct = struct()
     end
 
     % Validate consistency
@@ -51,25 +51,25 @@ function [tform, inlierIdx, isFound] = estimateTransformationMLESAC(points1, poi
     params = setDefaultParams(struct());
     mlesacParams = struct();
 
-    if isfield(input, 'maxDistance')
-        mlesacParams.maxDistance = input.maxDistance;
+    if isfield(options, 'maxDistance')
+        mlesacParams.maxDistance = options.maxDistance;
     else
         mlesacParams.maxDistance = params.maxDistance;
     end
 
-    if isfield(input, 'inliersConfidence')
-        mlesacParams.confidence = input.inliersConfidence;
+    if isfield(options, 'confidence')
+        mlesacParams.confidence = options.confidence;
     else
         mlesacParams.confidence = params.confidence;
     end
 
-    if isfield(input, 'maxIter')
-        mlesacParams.maxNumTrials = input.maxIter;
+    if isfield(options, 'maxTrials')
+        mlesacParams.maxNumTrials = options.maxTrials;
     else
         mlesacParams.maxNumTrials = params.maxIterations;
     end
 
-    % Fixed settings, not read from input
+    % Fixed settings, not read from options
     mlesacParams.maxSkipTrials = params.maxSkipTrials;
     mlesacParams.recomputeModelFromInliers = params.recomputeFromInliers;
 

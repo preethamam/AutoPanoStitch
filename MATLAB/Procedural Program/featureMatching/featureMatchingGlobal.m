@@ -1,216 +1,185 @@
-function matches = featureMatchingGlobal(input, allDescriptors, numImg)
-    %FEATUREMATCHINGGLOBAL  AutoStitch-style global feature matching.
+function pairs = featureMatchingGlobal(input, images)
+    %FEATUREMATCHINGGLOBAL Match the features of all images together (AutoStitch).
     %
-    %   matches = featureMatchingGlobal(input, allDescriptors, numImg)
+    % Syntax
+    %   pairs = featureMatchingGlobal(input, images)
     %
-    %   Implements a *global kNN ratio test* similar to Brown & Lowe (IJCV 2007):
-    %     - All descriptors from all images are pooled together
-    %     - Each descriptor queries its k nearest neighbors globally
-    %     - Self-matches and same-image matches are removed
-    %     - Lowe's ratio test is applied across *different images*
+    % Description
+    %   Global nearest neighbor search with a ratio test, similar to Brown and Lowe
+    %   (IJCV 2007):
+    %     1. The descriptors of all images are pooled.
+    %     2. Every descriptor finds its k nearest neighbors in the pool.
+    %     3. Neighbors in its own image are removed.
+    %     4. A neighbor passes Lowe's ratio test against the next neighbor. The
+    %        first one that passes is kept for each image.
+    %   There is no pairwise search, whose cost grows with the square of the number
+    %   of images. Needs the MEX files in the folder mex.
     %
-    %   This avoids pairwise matching (O(N^2)) and provides:
-    %     • Better global consistency
-    %     • Fewer spurious pairwise matches
-    %     • AutoStitch-style match discovery
+    % Inputs
+    %   input  - Settings struct (see inputs.m). Uses input.matching:
+    %              k          - neighbors per descriptor; one of them is the
+    %                           descriptor itself and the ratio test needs two
+    %                           others, so use 3 or more
+    %              maxRatio   - ratio threshold
+    %              bruteForce - true: brute-force search for binary descriptors
+    %   images - 1-by-N struct array from loadImages. Uses descriptors: K-by-D matrix
+    %            (SIFT, SURF, KAZE) or binaryFeatures object (ORB, BRISK).
     %
-    %   INPUTS
-    %   ------
-    %   input.k              : number of nearest neighbors (kNN)
-    %   input.Ratiothreshold : Lowe ratio threshold (e.g., 0.7–0.8)
-    %   input.BFMatch        : (optional) force brute-force matcher
+    % Outputs
+    %   pairs - 1-by-N*(N-1)/2 struct array with the fields
+    %             i, j    - image indices, i < j
+    %             matches - K-by-2 uint32 feature indices [index_i index_j]. A match
+    %                       that is found from both images is listed twice.
     %
-    %   allDescriptors{i}    : descriptors of image i
-    %                          [Ni x D] matrix       -> float descriptors (SIFT, SURF)
-    %                          binaryFeatures object -> binary descriptors (ORB, BRISK)
-    %
-    %   numImg               : total number of images
-    %
-    %   OUTPUT
-    %   ------
-    %   matches{i,j} : for i<j, [M x 2] uint32 index pairs [index_i index_j] of
-    %                  the matches between image i and j; [] in all other cells.
-    %                  A match that is found from both images is listed twice.
+    % See also: featureMatchingPairwise
 
     arguments
-        input struct
-        allDescriptors cell
-        numImg (1, 1) {mustBeNumeric, mustBeFinite, mustBePositive}
+        input (1, 1) struct
+        images (1, :) struct
     end
 
-    % ---- Parameters ---------------------------------------------------------
-    k = input.k; % number of neighbors per query
-    ratioThr = input.Ratiothreshold; % Lowe ratio threshold
-    trees = 4; % FLANN KD-tree count (float desc)
-    checks = 32; % FLANN search checks
-    useBF = isfield(input, 'BFMatch') && input.BFMatch; % force BF matcher?
+    N = numel(images);
+    [i, j] = find(triu(true(N), 1));
+    matches = cell(1, numel(i));
 
-    % ---- Count features per image ------------------------------------------
-    if isempty(allDescriptors) || all(cellfun(@isempty, allDescriptors))
-        matches = cell(numImg);
-        return;
+    [pool, isBinary, counts] = poolDescriptors({images.descriptors});
+
+    if N > 1 && ~isempty(pool)
+        neighbors = searchNeighbors(pool, isBinary, input.matching);
+        clear pool
+        matches = filterNeighbors(neighbors, counts, input.matching.maxRatio, [i, j]);
     end
 
-    % ---- Detect descriptor type (binary vs float) ---------------------------
-    firstNonEmpty = find(~cellfun(@isempty, allDescriptors), 1, 'first');
-    isBinary = isa(allDescriptors{firstNonEmpty}, 'binaryFeatures');
+    pairs = struct('i', num2cell(i(:)'), 'j', num2cell(j(:)'), 'matches', matches);
+end
 
-    % ---- Count features per image (different for binary vs float) -----------
+%--------------------------------------------------------------------------------------------------------
+% Auxiliary functions
+%--------------------------------------------------------------------------------------------------------
+function [pool, isBinary, counts] = poolDescriptors(descriptors)
+    % POOLDESCRIPTORS Put the descriptors of all images into one matrix.
+    %   [pool, isBinary, counts] = poolDescriptors(descriptors)
+    %
+    % Inputs
+    %   descriptors - 1-by-N cell array of matrices or binaryFeatures objects
+    %
+    % Outputs
+    %   pool     - F-by-D matrix: uint8 for binary descriptors, otherwise single
+    %              with rows of unit length
+    %   isBinary - true for binary descriptors
+    %   counts   - N-by-1 number of descriptors of each image
+
+    arguments
+        descriptors (1, :) cell
+    end
+
+    isBinary = any(cellfun(@(d) isa(d, 'binaryFeatures'), descriptors));
+
     if isBinary
-        nFeatures = cellfun(@(x) ifelse(isempty(x), 0, x.NumFeatures), allDescriptors);
-    else
-        nFeatures = cellfun(@(x) size(x, 1), allDescriptors);
-    end
-
-    totalF = sum(nFeatures);
-    matches = cell(numImg);
-    if totalF == 0, return; end
-
-    % ---- Concatenate all descriptors globally -------------------------------
-    if isBinary
-        % Extract .Features from each binaryFeatures object
-        featuresCell = cellfun(@(x) ifelse(isempty(x), uint8([]), x.Features), ...
-            allDescriptors, 'UniformOutput', false);
-        allDesc = vertcat(featuresCell{:}); % [totalF x D] uint8
-    else
-        allDesc = vertcat(allDescriptors{:}); % [totalF x D] single/double
-    end
-
-    % ---- L2 normalize or keep uint8 -----------------------------------------
-    if ~isBinary
-        allDesc = single(allDesc); % ensure float
-        allDesc = allDesc ./ sqrt(sum(allDesc .^ 2, 2) ...
-            + eps('single')); % L2 normalize
-    else
-        allDesc = uint8(allDesc); % ensure uint8
-    end
-
-    % ---- Global → local index bookkeeping ----------------------------------
-    imgIdx = repelem((1:numImg)', nFeatures); % image ID per row
-    localIdx = zeros(totalF, 1, 'uint32'); % local feature ID
-
-    ptr = 0;
-
-    for i = 1:numImg
-        localIdx(ptr + 1:ptr + nFeatures(i)) = uint32(1:nFeatures(i));
-        ptr = ptr + nFeatures(i);
-    end
-
-    % ---- Query size ---------------------------------------------------------
-    % The ratio test needs at least two *cross-image* neighbors after pruning,
-    % and one of the k neighbors is the feature itself, so k should be >= 3
-    Kq = k;
-    % Kq = max(k, 2 * numImg);
-    % Kq = max(k, numImg + 3);
-
-    % ---- Global kNN search (descriptor → descriptor) ------------------------
-    % nnIdxAll, nnDistAll are [totalF x Kq]
-    if ~isBinary
-        % Float descriptors → FLANN (KD-tree)
-        [nnIdxAll, nnDistAll] = flann_knn_win( ...
-            allDesc, allDesc, Kq, 'flann', trees, checks);
-    else
-        % Binary descriptors → BF or FLANN-LSH
-        if useBF
-            [nnIdxAll, nnDistAll] = flann_knn_win( ...
-                allDesc, allDesc, Kq, 'bf');
-        else
-            [nnIdxAll, nnDistAll] = flann_knn_win( ...
-                allDesc, allDesc, Kq, 'flann');
-        end
-
-    end
-
-    % ---- Per-feature filtering + ratio test --------------------------------  
-    for q = 1:totalF
-        qi = imgIdx(q);
-    
-        neighIdx  = nnIdxAll(q,:);
-        neighDist = nnDistAll(q,:);
-    
-        % --- Remove self matches ---
-        valid = neighIdx ~= uint32(q);
-        neighIdx  = neighIdx(valid);
-        neighDist = neighDist(valid);
-    
-        % --- Remove same-image neighbors ---
-        neighImgs = imgIdx(double(neighIdx));
-        valid = neighImgs ~= qi;
-        neighIdx   = neighIdx(valid);
-        neighDist  = neighDist(valid);
-        neighImgs  = neighImgs(valid);
-    
-        if numel(neighDist) < 2
-            continue;
-        end
-    
-        % --- Ratio test (vectorized) ---
-        ratios = neighDist(1:end-1) ./ max(neighDist(2:end), eps('single'));
-        pass   = ratios <= ratioThr;
-    
-        if ~any(pass)
-            continue;
-        end
-    
-        neighIdx  = neighIdx(1:end-1);
-        neighImgs = neighImgs(1:end-1);
-        neighIdx  = neighIdx(pass);
-        neighImgs = neighImgs(pass);
-    
-        % --- Keep only first match per target image (stable) ---
-        [~, ia] = unique(neighImgs, 'stable');
-        neighIdx  = neighIdx(ia);
-        neighImgs = neighImgs(ia);
-    
-        li = localIdx(q);
-        lj = localIdx(double(neighIdx));
-    
-        % --- Store matches ---
-        for k = 1:numel(neighImgs)
-            j = neighImgs(k);
-            if qi < j
-                matches{qi,j}(end+1,:) = [li lj(k)];
+        for k = 1:numel(descriptors)
+            if isa(descriptors{k}, 'binaryFeatures')
+                descriptors{k} = descriptors{k}.Features;
             else
-                matches{j,qi}(end+1,:) = [lj(k) li];
+                descriptors{k} = uint8([]);
             end
         end
     end
-end
 
-function out = ifelse(cond, valTrue, valFalse)
-    %IFELSE Inline conditional: returns valTrue if cond is true, else valFalse.
-    %
-    %   OUT = IFELSE(COND, VALTRUE, VALFALSE) evaluates COND and returns
-    %   VALTRUE if COND is true, otherwise returns VALFALSE.
-    %
-    %   This is a helper function that emulates the ternary operator
-    %   (cond ? valTrue : valFalse) found in C/C++/Java/Python.
-    %
-    %   Inputs:
-    %       cond     - Logical scalar condition
-    %       valTrue  - Value to return if cond is true
-    %       valFalse - Value to return if cond is false
-    %
-    %   Output:
-    %       out      - Either valTrue or valFalse based on cond
-    %
-    %   Example:
-    %       x = ifelse(n > 0, n, 0);          % clamp negative to zero
-    %       s = ifelse(isempty(A), 0, sum(A)); % safe sum
-    %
-    %   See also IF, ELSE.
-    arguments
-        cond (1,1) {mustBeNumericOrLogical}
-        valTrue
-        valFalse
+    counts = cellfun(@(d) size(d, 1), descriptors)';
+    pool = vertcat(descriptors{counts > 0});
+
+    if ~isBinary
+        pool = single(pool);
+        pool = pool ./ sqrt(sum(pool .^ 2, 2) + eps('single'));
     end
 
-    % Ensure the condition is logical (accepts numeric 0/1 as well)
-    cond = logical(cond);
-    if cond
-        out = valTrue;
+end
+
+function neighbors = searchNeighbors(pool, isBinary, options)
+    % SEARCHNEIGHBORS Nearest neighbors of every descriptor in the pool.
+    %   neighbors = searchNeighbors(pool, isBinary, options)
+    %
+    % Inputs
+    %   pool     - F-by-D descriptors
+    %   isBinary - true for binary descriptors
+    %   options  - struct input.matching; uses k and bruteForce
+    %
+    % Outputs
+    %   neighbors - struct with the F-by-k fields index and distance, nearest first
+
+    arguments
+        pool (:, :) {mustBeNumeric}
+        isBinary (1, 1) logical
+        options (1, 1) struct
+    end
+
+    if ~isBinary
+        search = {'flann', 4, 32}; % KD-trees and checks
+    elseif options.bruteForce
+        search = {'bf'};
     else
-        out = valFalse;
+        search = {'flann'};
+    end
+
+    [index, distance] = flann_knn_win(pool, pool, options.k, search{:});
+    neighbors = struct('index', index, 'distance', distance);
+end
+
+function matches = filterNeighbors(neighbors, counts, maxRatio, pairs)
+    % FILTERNEIGHBORS Ratio test for all descriptors at once.
+    %   matches = filterNeighbors(neighbors, counts, maxRatio, pairs)
+    %
+    % Inputs
+    %   neighbors - struct from searchNeighbors
+    %   counts    - N-by-1 number of descriptors of each image
+    %   maxRatio  - ratio threshold
+    %   pairs     - P-by-2 image pairs [i j] with i < j
+    %
+    % Outputs
+    %   matches - 1-by-P cell array of K-by-2 uint32 indices, [] without a match
+
+    arguments
+        neighbors (1, 1) struct
+        counts (:, 1) double
+        maxRatio (1, 1) double
+        pairs (:, 2) double
+    end
+
+    N = numel(counts); F = sum(counts);
+    image = repelem((1:N)', counts);                                  % image of each descriptor
+    local = uint32((1:F)' - repelem(cumsum(counts) - counts, counts)); % its index in that image
+
+    % One row per neighbor, sorted by descriptor and distance
+    k = size(neighbors.index, 2);
+    query = repelem((1:F)', k);
+    found = double(reshape(neighbors.index', [], 1));
+    distance = reshape(neighbors.distance', [], 1);
+
+    keep = found ~= query & image(found) ~= image(query);
+    query = query(keep); found = found(keep); distance = distance(keep);
+
+    % Compare each neighbor with the next one of the same descriptor
+    pass = query(1:end - 1) == query(2:end) & ...
+        distance(1:end - 1) ./ max(distance(2:end), eps('single')) <= maxRatio;
+    query = query(pass); found = found(pass);
+
+    % First match of a descriptor in each image
+    [~, first] = unique([query, image(found)], 'rows', 'stable');
+    query = query(first); found = found(first);
+
+    % Sort the matches by image pair, in the order of the descriptors
+    swap = image(query) > image(found);
+    [query(swap), found(swap)] = deal(found(swap), query(swap));
+    [~, pair] = ismember([image(query), image(found)], pairs, 'rows');
+    [pair, order] = sort(pair);
+    list = [local(query(order)), local(found(order))];
+
+    matches = cell(1, size(pairs, 1));
+    ends = cumsum(accumarray(pair, 1, [size(pairs, 1), 1]));
+    starts = [0; ends(1:end - 1)] + 1;
+
+    for p = find(ends >= starts)'
+        matches{p} = list(starts(p):ends(p), :);
     end
 
 end

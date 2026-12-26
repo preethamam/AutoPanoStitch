@@ -253,127 +253,149 @@ In these examples, AutoPanoStitch is the most reliable of the four. They were ch
 
 Run `main.m` in the `MATLAB/Procedural Program` folder. Before the first run, set these in `inputs.m`:
 
-* `folderPath`: the folder that contains your image sets, with one subfolder per set.
-* `folderName`: leave it empty (`''`) to stitch every set in `folderPath`.
-* `input.imageSaveFolder`: the folder for the finished panoramas. It is created if it does not exist.
+* `input.files.imageFolder`: the folder that contains your image sets, with one subfolder per set.
+* `input.files.subfolder`: leave it empty (`''`) if the sets are directly in that folder.
+* `input.files.saveFolder`: the folder for the finished panoramas. It is created if it does not exist.
 
-By default, panoramas are saved to that folder and not shown on the screen. Set `input.displayPanoramas = true` to show them, and `input.imageWrite = false` to stop saving them. A second copy with the image numbers and outlines is saved as well; set `input.showPanoramaImgsNums` and `input.showCropBoundingBox` to `false` to skip it.
+In `main.m`, `selected` lists the numbers of the image sets to stitch: `1:numel(folders)` for all sets, or for example `28` or `[3 7 12]`. The numbers are the positions in the alphabetical list of folders. To stitch a set from your own code, run `inputs` and `addpath(genpath(pwd))` first, then call `stitchImageSet(input, folder, number)`; with an output argument, it returns the cameras and pictures as well.
+
+The settings are fields of the struct `input`, grouped by stage, for example `input.matching.maxRatio` or `input.panorama.projection`. If you have an `inputs.m` from an older release, see the table of new names in the [Version history](#version-history).
+
+For many small image sets, set `input.parallel.imageSets = 'auto'` to stitch several sets at the same time. Sets with more than `input.parallel.largeSet` images are still stitched one by one, because they already use all workers.
+
+By default, panoramas are saved to `input.files.saveFolder` and not shown on the screen. Set `input.output.show = true` to show them, and `input.output.save = false` to stop saving them. A second copy with the image numbers and outlines is saved as well; set `input.output.imageNumbers` and `input.output.imageOutlines` to `false` to skip it.
 
 You can download the whole Generic folder datasets in [AutoPanoStitch Stitching Datasets Compilation](https://1drv.ms/f/s!AlFYM4jwmzqrtaBpxVMpJegvN9QVZw?e=UIaYug).
 
 Features can be matched in two ways:
 
-* Global (`input.matchFeaturesPairwise = 0`): matches the features of all images together, as in AutoStitch. `input.k` applies only to this mode. It uses compiled MEX files for 64-bit Windows and needs `opencv_world4120.dll`. The DLL (about 61 MB, from [OpenCV 4.12.0](https://github.com/opencv/opencv/releases/tag/4.12.0)) is in `MATLAB/Procedural Program/mex` and is stored with [Git LFS](https://git-lfs.com):
+* Global (`input.matching.pairwise = false`): matches the features of all images together, as in AutoStitch. `input.matching.k` applies only to this mode. It uses compiled MEX files for 64-bit Windows and needs `opencv_world4120.dll`. The DLL (about 61 MB, from [OpenCV 4.12.0](https://github.com/opencv/opencv/releases/tag/4.12.0)) is in `MATLAB/Procedural Program/mex` and is stored with [Git LFS](https://git-lfs.com):
   * Cloning: install Git LFS before you clone. In an existing clone, run `git lfs install` and then `git lfs pull`.
   * Downloading a ZIP file: check the size of `opencv_world4120.dll` in `MATLAB/Procedural Program/mex`. It should be about 61 MB. If it is only about 130 bytes, it is a placeholder: download the DLL from the assets of [release 3.2.3](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch-MATLAB/releases/tag/3.2.3) and replace the placeholder with it.
-* Pairwise (`input.matchFeaturesPairwise = 1`, default): matches the images pair by pair and needs no extra files. Use it on macOS and Linux, or if you do not want to download the DLL.
+* Pairwise (`input.matching.pairwise = true`, default): matches the images pair by pair and needs no extra files. Use it on macOS and Linux, or if you do not want to download the DLL.
 
 Below is the full `inputs.m` with its default values. Apart from the folders, you can keep the defaults and change them only if needed.
 
 ```matlab
 %% Inputs
 %--------------------------------------------------------------------------
-% I/O
+% All settings are fields of the struct input, grouped by stage:
+%   files, parallel, images, features, matching, verification, adjustment,
+%   straightening, panorama, gains, blending, output
 
-% Folder path
+%% Files
+%--------------------------------------------------------------------------
+% Folder that holds one subfolder of images per panorama set
 if ismac
     % Code to run on Mac platform
-    folderPath = '../../../../../../../../Team Work/Team CrackSTITCH/Datasets/Generic';
+    input.files.imageFolder = '../../../../../../../../Team Work/Team CrackSTITCH/Datasets/Generic';
 elseif isunix
     % Code to run on Linux platform
-    folderPath = '../../../../../../../../Team Work/Team CrackSTITCH/Datasets/Generic';
+    input.files.imageFolder = '../../../../../../../../Team Work/Team CrackSTITCH/Datasets/Generic';
 elseif ispc
     % Code to run on Windows platform
-    folderPath = '..\..\..\..\..\..\..\Team Work\Team CrackSTITCH\Datasets\Generic';
+    input.files.imageFolder = '..\..\..\..\..\..\..\Team Work\Team CrackSTITCH\Datasets\Generic';
 else
     disp('Platform not supported')
 end
 
-% Folder name that consists of the images set
-folderName = '';
-input.imageSaveFolder = '..\..\..\..\..\..\..\Team Work\Team CrackSTITCH\Results\AutoPanoStitch\Spherical 2 - MyTforms Maxmatches 300 MaxIter 100 Fglobal';
+input.files.subfolder = '';                             % Folder inside imageFolder that holds the image sets | '' - imageFolder itself
+input.files.saveFolder = '..\..\..\..\..\..\..\Team Work\Team CrackSTITCH\Results\AutoPanoStitch\Spherical 2 - MyTforms Maxmatches 300 MaxIter 100 Fglobal';
+input.files.writeLog = true;                            % Write command window output to log.txt: true | false
 
-%% Inputs 2
+%% Parallel computing
 %--------------------------------------------------------------------------
-% Parallel workers
-input.numCores = str2double(getenv('NUMBER_OF_PROCESSORS')); % Number of cores for parallel processing
-input.poolType = 'numcores';                                 % 'numcores' | 'Threads'
+input.parallel.numWorkers = str2double(getenv('NUMBER_OF_PROCESSORS')); % Number of parallel workers; limited to the size of the 'Processes' profile
+input.parallel.poolType = 'processes';                  % 'processes' | 'threads' (MATLAB's SIFT does not run on threads)
+input.parallel.imageSets = 1;                           % Image sets stitched at the same time: 1 - one after another
+                                                        % 'auto' - two per GPU | N - up to N sets. For many small sets
+input.parallel.largeSet = 10;                           % Sets with more images are always stitched alone, with all workers
+input.parallel.maxGPUs = Inf;                           % Largest number of GPUs that render together | Inf - all | 1 - one GPU
+                                                        % Only large panoramas use several GPUs; the result is the same
 
-%% Inputs 3
-% Pre-processing
-input.imageAutoOrientation = true;                      % Detect and fix image orientation based on EXIF data 
-                                                        % false - off | true - on
+%% Images
+%--------------------------------------------------------------------------
+input.images.autoOrientation = true;                    % Detect and fix image orientation based on EXIF data: true | false
+input.images.maxHeight = 800;                           % Largest image height for the alignment in pixels | Inf - no limit (full size images)
+input.images.maxWidth = 800;                            % Largest image width for the alignment in pixels | Inf - no limit (full size images)
+                                                        % Larger images are reduced to fit both; both Inf - original size
 
-% Feature extraction (SIFT recommended as you get large number of consistent features)
-input.detector = 'SIFT';                                % 'SIFT' | 'vl_SIFT' | 'HARRIS' | 'FAST' | 'SURF' | 'BRISK' | 'ORB' | 'KAZE'
+%% Feature extraction
+%--------------------------------------------------------------------------
+% SIFT recommended as you get large number of consistent features
+input.features.detector = 'SIFT';                       % 'SIFT' | 'vl_SIFT' | 'HARRIS' | 'FAST' | 'SURF' | 'BRISK' | 'ORB' | 'KAZE'
                                                         % Non-binary: 'SIFT' | 'vl_SIFT' | 'SURF' | 'KAZE'
                                                         % Binary: 'HARRIS' | 'FAST' | 'BRISK' | 'ORB'
-input.Sigma = 1.6;                                      % Sigma of the Gaussian (1.4142135623)
-input.NumLayersInOctave = 4;                            % Number of layers in each octave -- SIFT only
-input.ContrastThreshold = 0.00133;                      % Contrast threshold for selecting the strongest features,
+input.features.sigma = 1.6;                             % Sigma of the Gaussian (1.4142135623) -- SIFT only
+input.features.layersInOctave = 4;                      % Number of layers in each octave -- SIFT only
+input.features.contrastThreshold = 0.00133;             % Contrast threshold for selecting the strongest features,
                                                         % specified as a non-negative scalar in the range [0,1].
                                                         % The threshold is used to filter out weak features in
                                                         % low-contrast regions of the image. -- SIFT only
-input.EdgeThreshold = 6;                                % Edge threshold, specified as a non-negative scalar greater than or equal to 1.
+input.features.edgeThreshold = 6;                       % Edge threshold, specified as a non-negative scalar greater than or equal to 1.
                                                         % The threshold is used to filter out unstable edge-like features  -- SIFT only
 
-% Features matching
-input.k = 10;                                           % Brown-Lowe uses k=4 (use many for some similar looking grayscale images)
-input.BFMatch = 0;                                      % Brute-force matcher for the binary features in global feature matching
-input.matchFeaturesPairwise = 1;                        % Match features by pairwise images (1 - true) or globally (0 - false)
-input.useMATLABFeatureMatch = 1;                        % Use MATLAB default pairwise matchFeatures function: 0-off | 1-on (very fast)
-input.Matchingmethod = 'Approximate';                   % 'Exhaustive' (default) | 'Approximate'
-input.ApproxFloatNNMethod = 'subsetpdist2';             % Nearset neighbor finding methods: 'pca2nn' 'subsetpdist2'; 'kdtree'
+%% Feature matching
+%--------------------------------------------------------------------------
+input.matching.pairwise = true;                         % true - match features by pairwise images | false - globally (needs opencv_world4120.dll)
+input.matching.maxRatio = 0.6;                          % Ratio test, in the range (0,1]
+% Pairwise matching only
+input.matching.useMATLAB = true;                        % true - MATLAB's matchFeatures (very fast) | false - matchFeaturesScratch
+input.matching.method = 'Approximate';                  % 'Exhaustive' | 'Approximate'
+input.matching.nearestNeighbor = 'subsetpdist2';        % Nearest neighbor search of matchFeaturesScratch: 'pca2nn' | 'subsetpdist2' | 'kdtree'
                                                         % Speed: fast | slow | super slow
                                                         % Accuracy: ordinary | very accurate | very accurate
-input.Matchingthreshold = 1.5;                          % 10.0 or 1.0 (default) | percent value in the range (0, 100] | depends on
+input.matching.threshold = 1.5;                         % Largest distance of a match in percent, in the range (0, 100]
+                                                        % Depends on binary and non-binary features.
+                                                        % Increase this to >= 10 for binary features
+% Global matching only
+input.matching.k = 10;                                  % Neighbors per feature. Brown-Lowe uses k=4 (use many for some similar looking grayscale images)
+input.matching.bruteForce = false;                      % Brute-force matcher for the binary features: true | false
 
-                                                        % binary and non-binary features. 
-                                                        % Default: 3.5. Increase this to >= 10 for binary features
-input.Ratiothreshold = 0.6;                             % ratio in the range (0,1]
-
-% Image matching                                        (RANSAC/MLESAC) MLESAC - recommended
-input.useMATLABImageMatching = 0;                       % Use MATLAB default estgeotform2d function: 0-off | 1-on
-input.imageMatchingMethod = 'ransac';                   % 'ransac' | 'mlesac'. RANSAC or MLESAC. Both gives consistent matches.
-                                                        % MLESAC - recommended. As it has some tight bounds and validation checks.
-input.mBrownLowe = 6;                                   % Potential image matches (Brown-Lowe use m = 6)
-
-% RANSAC execution time for projective case is ~1.35 times higher than MLESAC.
-input.maxIter = 1000;                                   % RANSAC/MLESAC maximum iterations
-input.maxDistance = 3.5;                                % Maximum distance (pixels) increase this to get more matches. Default: 1.5
+%% Image matching (verification of the image pairs)
+%--------------------------------------------------------------------------
+input.verification.useMATLAB = false;                   % true - MATLAB's estgeotform2d | false - method below
+input.verification.method = 'ransac';                   % 'ransac' | 'mlesac'. Both give consistent matches.
+input.verification.maxCandidates = 6;                   % Potential image matches per image (Brown-Lowe use m = 6)
+input.verification.maxTrials = 1000;                    % RANSAC/MLESAC maximum iterations
+input.verification.maxDistance = 3.5;                   % Maximum distance (pixels) increase this to get more matches.
                                                         % For large image RANSAC/MLESAC requires maxDistance 1-3+ pixels
                                                         % more than the default value of 3.5 pixels.
-input.inliersConfidence = 99.9;                         % Inlier confidence [0, 100]
-input.showAdjacencyGraph = false;                       % Display image matching graph
+input.verification.confidence = 99.9;                   % Inlier confidence [0, 100]
+input.verification.showGraph = false;                   % Display image matching graph
+input.verification.showMatches = false;                 % Display the matches of all linked image pairs, one after another
 
-% Bundle adjustment (BA)
-input.maxIterLM = 100;                                  % Maximum Levenberg-Marquardt iterations
-input.lambda = 1e-3;                                    % Initial damping factor for LM
-input.sigmaHuber = 2.0;                                 % Huber loss function standard deviation
-input.verboseLM = false;                                % true - display LM iterations | false - silent
-input.verboseInitRKf = false;                           % true - display initialize R, K an f module outputs | false - silent
-input.focalEstimateMethod = 'shumSzeliskiOneHPaper';    % 'wConstraint' (higher sometimes)
-                                                        % 'shumSzeliskiOneHPaper' (stable)
-input.residualOneDirection = false;                     % false - two-directional residuals | true - one-directional residuals
-input.MaxMatches = 500;                                 % Maximum matches to consider
+%% Bundle adjustment
+%--------------------------------------------------------------------------
+input.adjustment.maxIterations = 100;                   % Maximum Levenberg-Marquardt iterations
+input.adjustment.lambda = 1e-3;                         % Initial damping factor for LM
+input.adjustment.huberSigma = 2.0;                      % Huber loss function standard deviation
+input.adjustment.maxMatches = 500;                      % Maximum matches to consider per image pair
                                                         % 300 to 500 (500 sweet spot) | Inf for all
+input.adjustment.oneDirection = false;                  % false - two-directional residuals | true - one-directional residuals
+input.adjustment.focalMethod = 'shumSzeliskiOneHPaper'; % 'wConstraint' (higher sometimes)
+                                                        % 'shumSzeliskiOneHPaper' (stable)
+input.adjustment.verbose = false;                       % true - display LM iterations | false - silent
+input.adjustment.verboseInit = false;                   % true - display initialize R, K and f module outputs | false - silent
 
-% Panorama straightening
-input.straightenPanoramas = true;                       % true = auto mode | false = off
-input.straighteningUpangleT = [60, 60, 105];            % Up angle thresholds
-input.straighteningThetaT = 90;                         % Rotation angle threshold
+%% Panorama straightening
+%--------------------------------------------------------------------------
+input.straightening.enabled = true;                     % true = auto mode | false = off
+input.straightening.upAngles = [60, 60, 105];           % Up angle thresholds
+input.straightening.maxRotation = 90;                   % Rotation angle threshold
 
-% Camera motion and projection
-input.cameraMotion = 'auto';                            % How the camera moved between the images:
+%% Panorama: camera motion, projection and size
+%--------------------------------------------------------------------------
+input.panorama.cameraMotion = 'auto';                   % How the camera moved between the images:
                                                         % 'auto'              - rotating, or the best of the four flat motions if a flat scan is detected
                                                         % 'rotating'          - camera turns on the spot (3 angles and focal length)
-                                                        %                       (perspective: use with panoramaProjection = "planar")
+                                                        %                       (perspective: use with projection = "planar")
                                                         % 'planar'            - also Similarity. Flat scene: shift, rotation and scale (collage)
                                                         % 'planarSkew'        - also Affine. As 'planar', with skew and unequal scale
                                                         % 'planarPerspective' - also Projective, Homography. As 'planarSkew', with perspective (camera tilts)
                                                         % 'translation'       - also Shift only. Flat scene: images are moved, not changed (reposition)
                                                         % The four flat motions ignore the projection and straightening
-input.panoramaProjection = "auto";                      % How the panorama of a rotating camera is drawn:
+input.panorama.projection = "auto";                     % How the panorama of a rotating camera is drawn:
                                                         % "auto"                  - chosen from the angles that the images cover: planar up to
                                                         %                           45 deg from the center in each direction, cylindrical if wider,
                                                         %                           spherical if also over 45 deg above or below the horizon
@@ -397,70 +419,64 @@ input.panoramaProjection = "auto";                      % How the panorama of a 
                                                         % "cubeFace"              - also Cube face, 90 deg Rectilinear. Same picture as "planar"
                                                         % "fullSphere"            - also 360 x 180 deg Equirectangular. Same picture as "spherical"
                                                         % Several at once: ["planar", "cylindrical", "spherical"]
-
-% Gain compensation
-input.gainCompensation = 1;                             % 1 - on | 0 - off
-input.sigmaN = 10;                                      % Standard deviations of the normalised intensity error
-input.sigmag = 0.1;                                     % Standard deviations of the gain
-
-% Blending
-input.blending = 'multiband';                           % 'multiband' | 'linear' | 'none'
-input.bands = 3;                                        % bands (2 - 6 is enough); seamFinder = 'none' only
-input.MBBsigma = 1;                                     % Multi-band Gaussian sigma; seamFinder = 'none' only
-input.seamFinder = 'graphcut';                          % Multiband only: how overlapping images are combined
-                                                        % 'graphcut' - one image per pixel, seams where images agree (no ghosting)
-                                                        % 'none'     - weighted average of all images (uses bands and MBBsigma)
-input.seamBands = 7;                                    % 'graphcut' only: bands (5 - 7); more bands hide brightness steps better
-input.seamBase = 'seam';                                % 'graphcut' only: overall brightness (coarsest band) across the seams
-                                                        % 'seam'    - blend near the seams only
-                                                        % 'feather' - blend over the whole overlap (strong vignetting, little parallax)
-input.blockGains = true;                                % 'graphcut' only: gain per image block, reduces vignetting. true | false
-
-% Rendering panorama
-input.heightLimit = 800;                                % Largest image height for the alignment in pixels | Inf - no limit (full size images)
-input.widthLimit = 800;                                 % Largest image width for the alignment in pixels | Inf - no limit (full size images)
-                                                        % Larger images are reduced to fit both; both Inf - original size
-input.renderFullSize = false;                           % Images used for the panorama: true - original images, full size
+input.panorama.fullSize = false;                        % Images used for the panorama: true - original images, full size
                                                         % false - reduced images, small and fast
-input.panoramaScale = 100;                              % Panorama size in percent of the full size (1 - 100)
-input.maxPanoramaWidth = Inf;                           % Largest panorama width in pixels | Inf - no limit
-input.maxPanoramaHeight = Inf;                          % Largest panorama height in pixels | Inf - no limit
+input.panorama.scale = 100;                             % Panorama size in percent of the full size (1 - 100)
+input.panorama.maxWidth = Inf;                          % Largest panorama width in pixels | Inf - no limit
+input.panorama.maxHeight = Inf;                         % Largest panorama height in pixels | Inf - no limit
                                                         % The smallest of the three sizes is used; the aspect ratio is kept.
                                                         % Planar, stereographic and vedutismo panoramas of a rotating camera never exceed 50 MP
-input.maxGPUs = Inf;                                    % Largest number of GPUs that render together | Inf - all | 1 - one GPU
-                                                        % Only large panoramas use several GPUs; the result is the same
-input.planarView = 'center';                            % Planar projection view direction:
+input.panorama.canvasColor = 'black';                   % Panorama canvas color 'black' | 'white'
+input.panorama.planarView = 'center';                   % Planar projection view direction:
                                                         % 'center'    - middle of the panorama (least stretch at the edges)
                                                         % 'minCanvas' - input image that gives the smallest canvas
                                                         % 'reference' - reference image from the bundle adjustment
-input.fullPlanarPanorama = true;                        % Planar projection height: true - full panorama (keeps the flared corners)
+input.panorama.planarFullHeight = true;                 % Planar projection height: true - full panorama (keeps the flared corners)
                                                         % false - crop to about 1.2x the scene height (PTGui-like framing)
-input.planarWideAction = 'cylindrical';                 % Planar projection of a panorama of 180 deg or more (does not fit on a plane)
+input.panorama.planarWideAction = 'cylindrical';        % Planar projection of a panorama of 180 deg or more (does not fit on a plane)
                                                         % 'cylindrical' - warn and render cylindrical | 'warn' - warn and render planar anyway
 
-% Post-processing
-input.canvasColor = 'black';                            % Panorama canvas color 'black' | 'white'
-input.blackRange = 0;                                   % Minimum dark pixel value to crop panaroma
-input.whiteRange = 250;                                 % Minimum bright pixel value to crop panaroma
-input.showKeypointsPlot = 0;                            % Display keypoints plot (parfor suppresses this flag, so no use)
-input.displayPanoramas = false;                         % Display panoramas in figure
-input.showPanoramaImgsNums = true;                     % Draw the image numbers on the annotated panorama 0 | 1 (slow on very large panoramas)
-input.showCropBoundingBox = true;                      % Draw the image outlines on the annotated panorama, and the crop box in the figure 0 | 1
-input.cropPanorama = false;                             % Crop panorama image 0 | 1
-input.imageWrite = true;                                % Write panorama image to disk 0 | 1
-input.imageFormat = 'jpg';                              % Format of the saved panoramas: 'jpg' (fast, small) | 'png' (lossless, slow)
+%% Gain compensation
+%--------------------------------------------------------------------------
+input.gains.enabled = true;                             % One gain per image and color channel: true | false
+input.gains.sigmaN = 10;                                % Standard deviations of the normalised intensity error
+input.gains.sigmaG = 0.1;                               % Standard deviations of the gain
+input.gains.perBlock = true;                            % seamFinder = 'graphcut' only: gain per image block, reduces vignetting. true | false
+
+%% Blending
+%--------------------------------------------------------------------------
+input.blending.method = 'multiband';                    % 'multiband' | 'linear' | 'none'
+input.blending.seamFinder = 'graphcut';                 % Multiband only: how overlapping images are combined
+                                                        % 'graphcut' - one image per pixel, seams where images agree (no ghosting)
+                                                        % 'none'     - weighted average of all images (uses bands and sigma)
+input.blending.seamBands = 7;                           % 'graphcut' only: bands (5 - 7); more bands hide brightness steps better
+input.blending.seamBase = 'seam';                       % 'graphcut' only: overall brightness (coarsest band) across the seams
+                                                        % 'seam'    - blend near the seams only
+                                                        % 'feather' - blend over the whole overlap (strong vignetting, little parallax)
+input.blending.bands = 3;                               % bands (2 - 6 is enough); seamFinder = 'none' only
+input.blending.sigma = 1;                               % Multi-band Gaussian sigma; seamFinder = 'none' only
+
+%% Output
+%--------------------------------------------------------------------------
+input.output.save = true;                               % Write panorama image to disk: true | false
+input.output.show = false;                              % Display panoramas in figure: true | false
+input.output.format = 'jpg';                            % Format of the saved panoramas: 'jpg' (fast, small) | 'png' (lossless, slow)
                                                         % | 'tif' (lossless, fast, large)
-input.jpegQuality = 95;                                 % 'jpg' only: quality 0 - 100
-input.writeCommandWindowOutput = true;                  % Write command window output to a file 0 | 1
+input.output.jpegQuality = 95;                          % 'jpg' only: quality 0 - 100
+input.output.imageNumbers = true;                       % Draw the image numbers on the annotated panorama: true | false (slow on very large panoramas)
+input.output.imageOutlines = true;                      % Draw the image outlines on the annotated panorama, and the crop box in the figure: true | false
+input.output.crop = false;                              % Crop panorama image: true | false
+input.output.blackRange = 0;                            % Largest dark pixel value of the canvas when cropping (black canvas)
+input.output.whiteRange = 250;                          % Smallest bright pixel value of the canvas when cropping (white canvas)
 ```
 
 # Note
 
-This program produces the projections listed below. The inputs for feature extraction, matching and image matching should be selected. Image pairs are always matched with a projective transform, which fits every camera motion. The camera model is chosen later, in the bundle adjustment: rotating cameras use the SO(3) formulation (rotation and focal length), which works well for `planar`, `cylindrical` and `spherical` panoramas. It does not fit flat scenes such as flatbed scans or whiteboards, so these have their own bundle adjustment. Choose the model with `input.cameraMotion`.
+This program produces the projections listed below. The inputs for feature extraction, matching and image matching should be selected. Image pairs are always matched with a projective transform, which fits every camera motion. The camera model is chosen later, in the bundle adjustment: rotating cameras use the SO(3) formulation (rotation and focal length), which works well for `planar`, `cylindrical` and `spherical` panoramas. It does not fit flat scenes such as flatbed scans or whiteboards, so these have their own bundle adjustment. Choose the model with `input.panorama.cameraMotion`.
 
-`input.cameraMotion` tells how the camera moved between the images. The choices match the camera motions of Microsoft Image Composite Editor (ICE) and Adobe Photoshop:
+`input.panorama.cameraMotion` tells how the camera moved between the images. The choices match the camera motions of Microsoft Image Composite Editor (ICE) and Adobe Photoshop:
 
-| `input.cameraMotion`  | Image Composite Editor        | Model                                             | Use it for                                  | Changes to each image                                                  |
+| `input.panorama.cameraMotion`  | Image Composite Editor        | Model                                             | Use it for                                  | Changes to each image                                                  |
 | ----------------------- | ------------------------------ | ------------------------------------------------- | ------------------------------------------- | ---------------------------------------------------------------------- |
 | `'auto'` (default)    | Auto-detect                    | Rotation, or one of the planar models below       | Mixed image sets                            | Rotating camera, or the best planar motion if a flat scan is detected |
 | `'rotating'`          | Rotating motion                | Rotation and focal length                         | Camera turned on the spot                   | Rotation and focal length                                              |
@@ -471,11 +487,11 @@ This program produces the projections listed below. The inputs for feature extra
 
 With `'auto'`, a flat scan is aligned with all four planar motions. The Bayesian information criterion (BIC) chooses between them: more parameters must improve the fit clearly, otherwise the simpler motion is used. The scores are printed. The rotation model is kept if the planar solution is degenerate. If you choose `'planarPerspective'` or `'planarSkew'` and the result is degenerate, the next simpler planar model is used and a message is printed. Flat panoramas ignore the projection and are not straightened. Their file name still starts with the chosen projection, followed by the camera motion, e.g. `spherical_planarSkew_1_1_<set name>.jpg`.
 
-`input.panoramaProjection` sets the projection of a rotating camera. For a flat perspective view, use `input.cameraMotion = 'rotating'` with `input.panoramaProjection = "planar"`. `"auto"` (default) chooses from the angles that the images cover: planar if everything lies within 45 degrees of the center in each direction, cylindrical if the panorama is wider, and spherical if it also reaches more than 45 degrees above or below the horizon. Flat scenes are saved as planar.
+`input.panorama.projection` sets the projection of a rotating camera. For a flat perspective view, use `input.panorama.cameraMotion = 'rotating'` with `input.panorama.projection = "planar"`. `"auto"` (default) chooses from the angles that the images cover: planar if everything lies within 45 degrees of the center in each direction, cylindrical if the panorama is wider, and spherical if it also reaches more than 45 degrees above or below the horizon. Flat scenes are saved as planar.
 
 These projections are available. `"all"` renders every one of them. Other programs use the names in the second column:
 
-| `input.panoramaProjection` | Other names                          | Shows                                                                           |
+| `input.panorama.projection` | Other names                          | Shows                                                                           |
 | ---------------------------- | ------------------------------------ | ------------------------------------------------------------------------------- |
 | `"planar"`                 | Perspective, Rectilinear             | Straight lines stay straight; below 180 degrees                                 |
 | `"cylindrical"`            |                                      | Vertical lines stay straight; up to 360 degrees wide                            |
@@ -498,7 +514,7 @@ These projections are available. `"all"` renders every one of them. Other progra
 
 A warning is printed when a projection leaves out parts of the images. Every panorama ends at the outermost image pixels, so the names that stand for a fixed frame in other programs give the same picture as the projection itself.
 
-A `planar` projection cannot show a panorama that spans 180 degrees or more. By default, such panoramas are rendered as `cylindrical` with a warning (see `input.planarWideAction`). Use `input.planarView` and `input.fullPlanarPanorama` to control the view direction and the height of the planar canvas.
+A `planar` projection cannot show a panorama that spans 180 degrees or more. By default, such panoramas are rendered as `cylindrical` with a warning (see `input.panorama.planarWideAction`). Use `input.panorama.planarView` and `input.panorama.planarFullHeight` to control the view direction and the height of the planar canvas.
 
 The program can recognize multiple panoramas in one image set. This work is in progress; further improvements, such as better runtime speed optimization will be made in the future.
 
@@ -524,12 +540,12 @@ The bundle adjustment (`bundleAdjustmentRKfFast`) is based on Section 4 of [Brow
 | Topic                           | Paper                                      | AutoPanoStitch                                                                                                         |
 | ------------------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
 | Rotation of a new image         | Copied from the best matching image        | Fitted to the matches with all images already added (the focal length is copied, as in the paper)                      |
-| Huber σ while images are added | Infinite                                   | 2 pixels (`input.sigmaHuber`)                                                                                        |
+| Huber σ while images are added | Infinite                                   | 2 pixels (`input.adjustment.huberSigma`)                                                                                        |
 | Rotation update                 | Derivative of the rotation vector (Eq. 23) | Small rotation multiplied onto the current one, with its exact derivative                                              |
 | Reference image                 | Not described as fixed                     | Rotation is fixed, only the focal length is optimized                                                                  |
-| Matches used                    | All consistent matches                     | Limited per image pair by `input.MaxMatches` (`Inf` uses all)                                                      |
+| Matches used                    | All consistent matches                     | Limited per image pair by `input.adjustment.maxMatches` (`Inf` uses all)                                                      |
 | Accepted steps                  | The error must decrease                    | In addition, no focal length may change by more than a factor of 2, and no more points may fall behind a camera        |
-| Camera moving over a flat scene | Not covered                                | Detected automatically, switches to the planar model with the best BIC (`input.cameraMotion = 'auto'`), or chosen by the user |
+| Camera moving over a flat scene | Not covered                                | Detected automatically, switches to the planar model with the best BIC (`input.panorama.cameraMotion = 'auto'`), or chosen by the user |
 
 The `'PaperExact'` option of `bundleAdjustmentRKfFast` (`false` by default) uses the paper's choices for the first four differences. It is meant for comparison only, because it can fail on wide and 360-degree panoramas.
 
@@ -553,19 +569,57 @@ Below are some samples from the datasets. There are 150+ `panorama` or `image st
 ## Known issues
 
 1. **Large image sets are slow to align.** Bundle adjustment is vectorized but incremental: images are added one at a time, and all cameras are optimized again after each one. The bundle adjusters of PTGui and AutoStitch are faster, but they cannot be customized.
-2. **The feature matching written from scratch is slower than MATLAB's.** This applies to pairwise matching with `input.useMATLABFeatureMatch = 0`. The default settings (`input.matchFeaturesPairwise = 1` and `input.useMATLABFeatureMatch = 1`) use MATLAB's faster `matchFeatures`.
+2. **The feature matching written from scratch is slower than MATLAB's.** This applies to pairwise matching with `input.matching.useMATLAB = false`. The default settings (`input.matching.pairwise = true` and `input.matching.useMATLAB = true`) use MATLAB's faster `matchFeatures`.
 3. **Difficult image sets can still show artifacts.** The artifacts that earlier releases left in about 6-8% of the panoramas from the [AutoPanoStitch Stitching Datasets Compilation](https://1drv.ms/f/s!AlFYM4jwmzqrtaBpxVMpJegvN9QVZw?e=UIaYug) are fixed. These can still cause artifacts in difficult image sets:
-   * Parallax: when the camera moves between the shots, near and far objects shift by different amounts, and no homography or rotation-only camera model can align both. Objects then look broken at the seams or, with `input.seamFinder = 'none'`, appear twice.
+   * Parallax: when the camera moves between the shots, near and far objects shift by different amounts, and no homography or rotation-only camera model can align both. Objects then look broken at the seams or, with `input.blending.seamFinder = 'none'`, appear twice.
    * Lens distortion: it is not modelled, so small misalignments can remain.
-   * Few or wrong matches: they give a poor starting point for the focal lengths and rotations, and the bundle adjustment can settle on a wrong solution. Aligning at a higher resolution (`input.heightLimit`, `input.widthLimit`) can help, but it is slower and does not always find more matches.
-4. **Results depend on the matching functions.** MATLAB's `matchFeatures` and `estgeotform2d` are stricter and usually keep fewer matches than the functions written from scratch, so image pairs can stay weakly connected or unconnected. If a panorama is distorted or incomplete, try the other setting of `input.useMATLABFeatureMatch` (pairwise matching only) and `input.useMATLABImageMatching`.
-5. **Results can differ between runs.** RANSAC and MLESAC pick matches at random. Occasionally, a set with weak overlaps is split or loses an image in one run and not in the next. Run it again, or increase `input.maxIter`.
-6. **Low-contrast scans can lose images** with pairwise matching, because `input.Matchingthreshold = 1.5` is strict. Try a higher value, e.g. 5 or 100.
-7. **Global matching of binary features** (e.g. BRISK or ORB) can stop with the error "Array indices must be positive". Set `input.BFMatch = 1` to avoid it.
-8. **White image borders can leave dark bands** along the seams when `input.seamFinder = 'graphcut'`. Crop the borders from the images, or use `input.seamFinder = 'none'`.
+   * Few or wrong matches: they give a poor starting point for the focal lengths and rotations, and the bundle adjustment can settle on a wrong solution. Aligning at a higher resolution (`input.images.maxHeight`, `input.images.maxWidth`) can help, but it is slower and does not always find more matches.
+4. **Results depend on the matching functions.** MATLAB's `matchFeatures` and `estgeotform2d` are stricter and usually keep fewer matches than the functions written from scratch, so image pairs can stay weakly connected or unconnected. If a panorama is distorted or incomplete, try the other setting of `input.matching.useMATLAB` (pairwise matching only) and `input.verification.useMATLAB`.
+5. **Results can differ between runs.** RANSAC and MLESAC pick matches at random, and the matches of `matchFeatures` with `input.matching.method = 'Approximate'` can vary slightly. Occasionally, a set with weak overlaps is split or loses an image in one run and not in the next. Run it again, or increase `input.verification.maxTrials`.
+6. **Low-contrast scans can lose images** with pairwise matching, because `input.matching.threshold = 1.5` is strict. Try a higher value, e.g. 5 or 100.
+7. **Global matching of binary features** (e.g. BRISK or ORB) can stop with the error "Array indices must be positive". Set `input.matching.bruteForce = true` to avoid it.
+8. **White image borders can leave dark bands** along the seams when `input.blending.seamFinder = 'graphcut'`. Crop the borders from the images, or use `input.blending.seamFinder = 'none'`.
 
 ## Version history
 
+* Unreleased changes:
+  * The settings in `inputs.m` are grouped by stage and have clearer names, see the table below. An `inputs.m` from an older release does not work any more. The defaults are the same. On/off settings are `true` or `false` instead of 1 or 0.
+  * Faster: RANSAC computes its trials in batches (image matching takes 3-6 times less time on larger sets), images are loaded and searched for features in one step, and the block gains of the seams and the filter of global matching are vectorized. With the same feature matches and random numbers, the panoramas are the same as before. Feature matching and bundle adjustment take as long as before and still need most of the time on large sets.
+  * `input.parallel.imageSets` stitches several small image sets at the same time (`1` by default: one after another).
+  * Less memory: the workers read the features from a shared temporary file instead of receiving a copy each, original images are kept only for full-size rendering, and every picture is saved and released before the next one is rendered.
+  * The code is simpler: `main.m` calls the new functions `stitchImageSets` and `stitchImageSet`, and the image data, image pairs and panoramas are passed on as struct arrays. `cropNsavePanorama` is now `savePanorama`.
+  * `input.verification.showMatches` shows the matches of the linked image pairs. Before, it had no effect.
+  * New names of the settings (all are fields of `input`):
+
+    | Old name | New name |
+    | -------- | -------- |
+    | `folderPath`, `folderName` (variables) | `files.imageFolder`, `files.subfolder` |
+    | `imageSaveFolder`, `writeCommandWindowOutput` | `files.saveFolder`, `files.writeLog` |
+    | `numCores`, `poolType`, `maxGPUs` | `parallel.numWorkers`, `parallel.poolType` (`'processes'` instead of `'numcores'`), `parallel.maxGPUs` |
+    | `imageAutoOrientation`, `heightLimit`, `widthLimit` | `images.autoOrientation`, `images.maxHeight`, `images.maxWidth` |
+    | `detector`, `Sigma`, `NumLayersInOctave`, `ContrastThreshold`, `EdgeThreshold` | `features.detector`, `features.sigma`, `features.layersInOctave`, `features.contrastThreshold`, `features.edgeThreshold` |
+    | `matchFeaturesPairwise`, `useMATLABFeatureMatch` | `matching.pairwise`, `matching.useMATLAB` |
+    | `Ratiothreshold`, `Matchingthreshold` | `matching.maxRatio`, `matching.threshold` |
+    | `Matchingmethod`, `ApproxFloatNNMethod` | `matching.method`, `matching.nearestNeighbor` |
+    | `k`, `BFMatch` | `matching.k`, `matching.bruteForce` |
+    | `useMATLABImageMatching`, `imageMatchingMethod`, `mBrownLowe` | `verification.useMATLAB`, `verification.method`, `verification.maxCandidates` |
+    | `maxIter`, `maxDistance`, `inliersConfidence` | `verification.maxTrials`, `verification.maxDistance`, `verification.confidence` |
+    | `showAdjacencyGraph`, `showKeypointsPlot` | `verification.showGraph`, `verification.showMatches` |
+    | `maxIterLM`, `lambda`, `sigmaHuber`, `MaxMatches` | `adjustment.maxIterations`, `adjustment.lambda`, `adjustment.huberSigma`, `adjustment.maxMatches` |
+    | `residualOneDirection`, `focalEstimateMethod` | `adjustment.oneDirection`, `adjustment.focalMethod` |
+    | `verboseLM`, `verboseInitRKf` | `adjustment.verbose`, `adjustment.verboseInit` |
+    | `straightenPanoramas`, `straighteningUpangleT`, `straighteningThetaT` | `straightening.enabled`, `straightening.upAngles`, `straightening.maxRotation` |
+    | `cameraMotion`, `panoramaProjection`, `renderFullSize` | `panorama.cameraMotion`, `panorama.projection`, `panorama.fullSize` |
+    | `panoramaScale`, `maxPanoramaWidth`, `maxPanoramaHeight`, `canvasColor` | `panorama.scale`, `panorama.maxWidth`, `panorama.maxHeight`, `panorama.canvasColor` |
+    | `planarView`, `fullPlanarPanorama`, `planarWideAction` | `panorama.planarView`, `panorama.planarFullHeight`, `panorama.planarWideAction` |
+    | `gainCompensation`, `sigmaN`, `sigmag`, `blockGains` | `gains.enabled`, `gains.sigmaN`, `gains.sigmaG`, `gains.perBlock` |
+    | `blending`, `seamFinder`, `seamBands`, `seamBase` | `blending.method`, `blending.seamFinder`, `blending.seamBands`, `blending.seamBase` |
+    | `bands`, `MBBsigma` | `blending.bands`, `blending.sigma` |
+    | `imageWrite`, `displayPanoramas`, `imageFormat`, `jpegQuality` | `output.save`, `output.show`, `output.format`, `output.jpegQuality` |
+    | `showPanoramaImgsNums`, `showCropBoundingBox` | `output.imageNumbers`, `output.imageOutlines` |
+    | `cropPanorama`, `blackRange`, `whiteRange` | `output.crop`, `output.blackRange`, `output.whiteRange` |
+
+  The older entries below use the names of their time.
 * [AutoPanoStitch release 3.4.1](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch-MATLAB/releases/tag/3.4.1):
   * The README compares AutoPanoStitch with AutoStitch, the OpenCV Stitcher and OpenPano on 22 image sets, with a conclusion for each program. The code is unchanged since release 3.4.0.
 * [AutoPanoStitch release 3.4.0](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch-MATLAB/releases/tag/3.4.0):

@@ -1,142 +1,94 @@
-function [keypoints, allDescriptors, imagesOriginal, imagesProcessed, imageSizes, ...
-              imageNames, numImgs] = loadImages(input, imgSetVector, myImg)
-%LOADIMAGES Read an image set, extract features, and return metadata.
-%
-% Syntax
-%   [keypoints, allDescriptors, imagesOriginal, imagesProcessed, imageSizes, ...
-%       imageNames, numImgs] = loadImages(input, imgSetVector, myImg)
-%
-% Description
-%   Loads all images from the folder specified by imgSetVector(myImg).folder/name,
-%   converts grayscale to 3-channel, reduces images above the size limits, and
-%   extracts keypoints and descriptors from the reduced images with the detector
-%   specified in input.detector.
-%
-% Inputs
-%   input        - Struct of parameters. Expected fields include:
-%                  • heightLimit, widthLimit: largest image size for the alignment, Inf: no limit
-%                  • imageAutoOrientation (logical): true applies the EXIF orientation
-%                  • detector (char/string): 'HARRIS'|'SIFT'|'vl_SIFT'|'FAST'|'SURF'|'BRISK'|'ORB'|'KAZE'
-%                  • Additional detector-specific fields (e.g., SIFT params)
-%   imgSetVector - Struct array with fields 'folder' and 'name' defining dataset roots.
-%   myImg        - Positive integer index selecting the dataset entry.
-%
-% Outputs
-%   keypoints       - 1-by-N cell; each cell is a K-by-2 array of keypoints [x y].
-%   allDescriptors  - 1-by-N cell; descriptors per image, format per detector.
-%   imagesOriginal  - N-by-1 cell; RGB images at their original size.
-%   imagesProcessed - 1-by-N cell; RGB images reduced to the size limits.
-%   imageSizes      - N-by-3 array [height width channels] of imagesProcessed.
-%   imageNames      - N-by-1 cell array of image file names (with extensions).
-%   numImgs         - Number of images in the dataset folder.
-%
-% Notes
-%   - Each image is resized with one scale factor, so its aspect ratio is kept
-%     and the images can differ in size (see resizeImagesToLimits, 'fit').
-%
-% See also: getFeaturePoints, resizeImagesToLimits, imageDatastore
-
-arguments
-    input (1, 1) struct
-    imgSetVector (1, :) struct
-    myImg (1, 1) double {mustBeInteger, mustBePositive}
-end
-
-% Runtime validations
-if myImg > numel(imgSetVector)
-    error('loadImages:IndexOutOfRange', 'myImg (%d) exceeds imgSetVector length (%d).', myImg, numel(imgSetVector));
-end
-
-if ~isfield(imgSetVector, 'folder') || ~isfield(imgSetVector, 'name')
-    error('loadImages:InvalidImgSetVector', 'imgSetVector must contain fields ''folder'' and ''name''.');
-end
-
-% Read images
-imgFolder = fullfile(imgSetVector(myImg).folder, imgSetVector(myImg).name);
-imds = imageDatastore(imgFolder);
-imds.ReadFcn = @(filename) imreadAutoRotate(filename, input);
-imagesOriginal = readall(imds);
-
-% Check if grayscale
-imagesOriginal = cellfun(@convertToRGB, imagesOriginal, 'UniformOutput', false);
-
-% Resize images respecting the aspect ratio
-imageFiles = resizeImagesToLimits(imagesOriginal, input.heightLimit, input.widthLimit, 'fit');
-
-[~, imageNames, ext] = fileparts(imds.Files);
-imageNames = strcat(imageNames, ext);
-
-% Number of images in the folder
-numImgs = length(imageFiles);
-
-% Initialize the cell arrays
-keypoints = cell(1, numImgs);
-allDescriptors = cell(1, numImgs);
-imagesProcessed = cell(1, numImgs);
-
-% Feature extraction
-parfor i = 1:numImgs
-
-    % Current image
-    image = imageFiles{i};
-
-    % Get size of the image
-    imageSizes(i, :) = size(image);
-
-    % Store the image
-    imagesProcessed{i} = image;
-
-    % Get features and valid points
-    [descriptors, points] = getFeaturePoints(input, image);
-
-    % Store the descriptors and points
-    keypoints{i} = points;
-    allDescriptors{i} = descriptors;
-end
-
-end
-
-function out = convertToRGB(img)
-    % CONVERTTORGB Convert single-channel image to 3-channel RGB.
-    %   out = convertToRGB(img) ensures the output is HxWx3 by replicating a
-    %   grayscale input across three channels. If `img` already has three
-    %   channels, it is returned unchanged.
+function images = loadImages(input, folder)
+    %LOADIMAGES Read an image set, reduce the images and extract their features.
+    %
+    % Syntax
+    %   images = loadImages(input, folder)
+    %
+    % Description
+    %   Every worker reads an image, reduces it to the size limits and extracts its
+    %   features in one go. Images are therefore sent between processes only once,
+    %   and the originals stay on the worker unless they are needed for rendering.
     %
     % Inputs
-    %   img  - HxWx1 or HxWx3 numeric image array.
+    %   input  - Settings struct (see inputs.m). Uses the groups images and features,
+    %            and panorama.fullSize.
+    %   folder - Folder with the images of one set.
     %
     % Outputs
-    %   out  - HxWx3 numeric image array.
+    %   images - 1-by-N struct array with the fields
+    %              name        - file name with extension
+    %              image       - h-by-w-by-3 image, reduced to the size limits
+    %              original    - image at its original size; [] unless
+    %                            input.panorama.fullSize is true
+    %              size        - [height width channels] of image
+    %              keypoints   - K-by-2 keypoints [x y] in image
+    %              descriptors - K-by-D matrix or binaryFeatures object
+    %
+    % Notes
+    %   - Each image is resized with one scale factor, so its aspect ratio is kept
+    %     and the images can differ in size (see resizeImageToLimits).
+    %
+    % See also: getFeaturePoints, resizeImageToLimits, imageDatastore
 
     arguments
-        img (:, :, :) {mustBeNumeric}
+        input (1, 1) struct
+        folder {mustBeTextScalar, mustBeFolder}
     end
 
-    if size(img, 3) == 1
-        out = repmat(img, [1, 1, 3]);
-    else
-        out = img;
+    files = imageDatastore(folder).Files;
+    images = repmat(struct('name', '', 'image', [], 'original', [], 'size', [], ...
+        'keypoints', [], 'descriptors', []), 1, numel(files));
+
+    parfor i = 1:numel(files)
+        images(i) = loadImage(input, files{i});
     end
 
 end
 
-function img = imreadAutoRotate(filename, input)
+function item = loadImage(input, file)
+    % LOADIMAGE Read one image, reduce it and extract its features.
+    %   item = loadImage(input, file)
+    %
+    % Inputs
+    %   input - settings struct, see loadImages
+    %   file  - image file
+    %
+    % Outputs
+    %   item - one element of the struct array that loadImages returns
+
+    arguments
+        input (1, 1) struct
+        file {mustBeTextScalar}
+    end
+
+    original = imreadAutoRotate(file, input.images.autoOrientation);
+    if size(original, 3) == 1, original = repmat(original, 1, 1, 3); end % grayscale
+    image = resizeImageToLimits(original, input.images.maxHeight, input.images.maxWidth);
+    [descriptors, keypoints] = getFeaturePoints(input.features, image);
+
+    [~, name, extension] = fileparts(file);
+    if ~input.panorama.fullSize, original = []; end
+    item = struct('name', [name extension], 'image', image, 'original', original, ...
+        'size', size(image), 'keypoints', keypoints, 'descriptors', descriptors);
+end
+
+function img = imreadAutoRotate(filename, autoOrientation)
     % IMREADAUTOROTATE Read an image file and correct its orientation using EXIF data.
     %
-    %   IMG = IMREADAUTOROTATE(FILENAME, INPUT) reads the image at the path FILENAME,
+    %   IMG = IMREADAUTOROTATE(FILENAME, AUTOORIENTATION) reads the image at the path FILENAME,
     %   inspects available EXIF orientation metadata (if present), and returns
     %   IMG rotated and/or flipped so that it appears in the standard upright
     %   orientation. The image class (e.g., uint8, uint16) is kept.
     %
     %   Syntax
     %   ------
-    %   img = imreadAutoRotate(filename, input)
+    %   img = imreadAutoRotate(filename, autoOrientation)
     %
     %   Inputs
     %   ------
     %   filename  - string or character vector specifying the path to the image
     %               file. Can be an absolute or relative path.
-    %   input     - struct with field imageAutoOrientation (logical): true
+    %   autoOrientation - true
     %               applies the EXIF orientation, false returns the image
     %               as stored.
     %
@@ -163,8 +115,8 @@ function img = imreadAutoRotate(filename, input)
     %
     %   Examples
     %   --------
-    %   img = imreadAutoRotate('photo.jpg', input);      % read and auto-rotate a JPEG
-    %   img = imreadAutoRotate('C:\img\scan.tif', input);% read a TIFF and correct orient
+    %   img = imreadAutoRotate('photo.jpg', true);       % read and auto-rotate a JPEG
+    %   img = imreadAutoRotate('C:\img\scan.tif', true);%  read a TIFF and correct orient
     %
     %   See also
     %   --------
@@ -172,13 +124,13 @@ function img = imreadAutoRotate(filename, input)
 
     arguments
         filename {mustBeTextScalar}
-        input (1, 1) struct
+        autoOrientation (1, 1) logical
     end
 
     % Image reading with EXIF orientation handling
     img = imread(filename);
     
-    if input.imageAutoOrientation   
+    if autoOrientation
         try
             % Suppress all warnings during EXIF parsing
             warnState = warning('off', 'all');

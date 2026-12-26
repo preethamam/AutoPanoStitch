@@ -6,12 +6,12 @@ function croppedImage = panoramaCropper(input, stitchedImage)
     %   Holes in the content count as content.
     %
     %   Inputs
-    %   - input: struct with fields:
-    %       canvasColor         - "black" or "white" background for empty canvas.
-    %       blackRange          - Scalar in [0,255] threshold when canvasColor = "black".
-    %       whiteRange          - Scalar in [0,255] threshold when canvasColor = "white".
-    %       showCropBoundingBox - logical flag to visualize crop rectangle.
-    %       displayPanoramas    - logical flag that controls interactive display.
+    %   - input: settings struct (see inputs.m). Uses:
+    %       panorama.canvasColor - "black" or "white" background for empty canvas.
+    %       output.blackRange    - Threshold in [0,255] when canvasColor = "black".
+    %       output.whiteRange    - Threshold in [0,255] when canvasColor = "white".
+    %       output.imageOutlines - true: draw the crop rectangle ...
+    %       output.show          - ... if panoramas are displayed.
     %   - stitchedImage: M-by-N-by-3 numeric RGB image to crop.
     %
     %   Output
@@ -19,49 +19,21 @@ function croppedImage = panoramaCropper(input, stitchedImage)
     %     is returned unchanged and a warning is issued.
     %
     %   Notes
-    %   - If showCropBoundingBox and displayPanoramas are both true, the crop
+    %   - If output.imageOutlines and output.show are both true, the crop
     %     rectangle is drawn and exported to 'pano_bbox.jpg' in the
     %     current folder.
     %   - Assumes an 8-bit intensity range; thresholds are interpreted in [0,255].
     %
-    %   See also cropNsavePanorama, imbinarize, imfill, exportgraphics
+    %   See also savePanorama, imbinarize, imfill, exportgraphics
 
     arguments
         input (1, 1) struct
         stitchedImage (:, :, 3) {mustBeNumeric, mustBeNonempty}
     end
 
-    % Validate required fields and values in input struct
-    reqFields = ["canvasColor", "blackRange", "whiteRange", "showCropBoundingBox", "displayPanoramas"];
-    missing = reqFields(~isfield(input, reqFields));
-
-    if ~isempty(missing)
-        error('panoramaCropper:MissingField', ...
-            'Missing required input fields: %s', strjoin(missing, ', '));
-    end
-
-    canvasColor = lower(string(input.canvasColor));
-
-    if ~(canvasColor == "black" || canvasColor == "white")
-        error('panoramaCropper:InvalidCanvasColor', ...
-        'input.canvasColor must be "black" or "white".');
-    end
-
-    if ~(isscalar(input.blackRange) && isnumeric(input.blackRange) && isfinite(input.blackRange) && input.blackRange >= 0 && input.blackRange <= 255)
-        error('panoramaCropper:InvalidBlackRange', 'input.blackRange must be a numeric scalar in [0,255].');
-    end
-
-    if ~(isscalar(input.whiteRange) && isnumeric(input.whiteRange) && isfinite(input.whiteRange) && input.whiteRange >= 0 && input.whiteRange <= 255)
-        error('panoramaCropper:InvalidWhiteRange', 'input.whiteRange must be a numeric scalar in [0,255].');
-    end
-
-    if ~(islogical(input.showCropBoundingBox) && isscalar(input.showCropBoundingBox))
-        error('panoramaCropper:InvalidFlag', 'input.showCropBoundingBox must be a logical scalar.');
-    end
-
-    if ~(islogical(input.displayPanoramas) && isscalar(input.displayPanoramas))
-        error('panoramaCropper:InvalidFlag', 'input.displayPanoramas must be a logical scalar.');
-    end
+    canvasColor = validatestring(input.panorama.canvasColor, {'black', 'white'}, 'panoramaCropper', 'input.panorama.canvasColor');
+    validateattributes([input.output.blackRange, input.output.whiteRange], {'numeric'}, ...
+        {'numel', 2, '>=', 0, '<=', 255}, 'panoramaCropper', 'input.output.blackRange and whiteRange');
 
     % Initialize the variables
     w = size(stitchedImage, 2);
@@ -71,10 +43,10 @@ function croppedImage = panoramaCropper(input, stitchedImage)
     % true inside the images, false in the background
     gray = rgb2gray(stitchedImage);
 
-    if canvasColor == "black"
-        BW = imbinarize(gray, double(input.blackRange) / 255);
+    if strcmp(canvasColor, 'black')
+        BW = imbinarize(gray, double(input.output.blackRange) / 255);
     else
-        BW = imbinarize(gray, double(input.whiteRange) / 255);
+        BW = imbinarize(gray, double(input.output.whiteRange) / 255);
         BW = imcomplement(BW);
     end
 
@@ -147,7 +119,7 @@ function croppedImage = panoramaCropper(input, stitchedImage)
     end
 
     % Show the crop rectangle
-    if (maxarea > 0 && input.showCropBoundingBox && input.displayPanoramas)
+    if (maxarea > 0 && input.output.imageOutlines && input.output.show)
         figure('Name', 'Crop rectangle panorama image');
         imshow(stitchedImage);
         hold on

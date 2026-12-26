@@ -1,17 +1,15 @@
-function [allMatches, numMatches, tforms, ...
-          numMatchesG, concomps, ccBinSizes] = imageMatching(input, numImgs, keypoints, matchesAll, imagesProcessed)
-    %IMAGEMATCHING Verify pairwise image matches and find panorama components.
+function [links, components] = imageMatching(input, images, pairs)
+    %IMAGEMATCHING Verify image pairs and find panorama components.
     %
     % Syntax
-    %   [allMatches, numMatches, tforms, numMatchesG, concomps, ccBinSizes] = ...
-    %       imageMatching(input, numImgs, keypoints, matchesAll, imagesProcessed)
+    %   [links, components] = imageMatching(input, images, pairs)
     %
     % Description
     %   Verifies the putative feature matches between image pairs and groups the
     %   images into panoramas:
     %     0) Drops static matches: a caption, logo or time stamp printed on the
     %        images matches itself at the same position in every image.
-    %     1) Selects candidate pairs: each image is paired with the mBrownLowe
+    %     1) Selects candidate pairs: each image is paired with the maxCandidates
     %        images it shares the most putative matches with.
     %     2) Fits a robust geometric model (RANSAC or MLESAC) to each candidate
     %        pair in parallel and accepts the pair if it has enough inliers.
@@ -21,32 +19,17 @@ function [allMatches, numMatches, tforms, ...
     %        with two or more images is a panorama.
     %
     % Inputs
-    %   input           - Struct of parameters. Expected fields:
-    %                     • mBrownLowe: candidate images per image (Brown-Lowe use 6)
-    %                     • useMATLABImageMatching (logical): use estgeotform2d if true
-    %                     • imageMatchingMethod: 'ransac'|'mlesac' (when not using MATLAB)
-    %                     • inliersConfidence (0-100), maxIter, maxDistance (pixels)
-    %                     • showKeypointsPlot (logical): visualize matches (figures
-    %                       are not displayed from parfor workers)
-    %   numImgs         - Number of images.
-    %   keypoints       - 1-by-numImgs cell array; keypoints{i} is M-by-2 [x y].
-    %   matchesAll      - numImgs-by-numImgs cell array; for i<j, matchesAll{i,j} is
-    %                     K-by-2 putative matches [index_i index_j].
-    %   imagesProcessed - 1-by-numImgs cell array of images (used to recognize static
-    %                     matches, and for visualization).
+    %   input  - Settings struct (see inputs.m). Uses input.verification.
+    %   images - 1-by-N struct array from loadImages. Uses image, size, keypoints.
+    %   pairs  - Struct array of putative matches from featureMatchingPairwise or
+    %            featureMatchingGlobal, with the fields i, j, matches.
     %
     % Outputs
-    %   allMatches  - numImgs-by-numImgs cell array; for i<j, K-by-2 inlier matches
-    %                 [index_i index_j]. Empty for rejected pairs.
-    %   numMatches  - numImgs-by-numImgs matrix; for i<j, inlier counts. Zero for
-    %                 rejected pairs and in the lower triangle.
-    %   tforms      - numImgs-by-numImgs cell array of 3-by-3 transforms; tforms{i,j}
-    %                 maps points in image j to image i, and tforms{j,i} is its
-    %                 inverse (i -> j). Empty for rejected pairs.
-    %   numMatchesG - Undirected graph of the accepted pairs; nodes are images and
-    %                 edge weights are inlier counts.
-    %   concomps    - 1-by-numImgs connected component label of each image.
-    %   ccBinSizes  - 1-by-C number of images in each connected component.
+    %   links      - 1-by-L struct array of the accepted pairs with the fields
+    %                  i, j    - image indices, i < j
+    %                  matches - K-by-2 inlier matches [index_i index_j]
+    %                  H       - 3-by-3 transform, maps points in image j to image i
+    %   components - 1-by-N connected component label of each image.
     %
     % Notes
     %   - Pairs with fewer than 4 putative matches are skipped.
@@ -64,212 +47,186 @@ function [allMatches, numMatches, tforms, ...
 
     arguments
         input (1, 1) struct
-        numImgs (1, 1) double {mustBeInteger, mustBePositive}
-        keypoints cell
-        matchesAll cell
-        imagesProcessed cell
+        images (1, :) struct
+        pairs (1, :) struct
     end
 
-    % Basic shape validations that depend on runtime values
-    if ~isequal(size(matchesAll), [numImgs, numImgs])
-        error('imageMatching:InvalidMatchesAllSize', 'matchesAll must be an n-by-n cell array.');
-    end
-
-    if numel(keypoints) ~= numImgs
-        error('imageMatching:InvalidKeypointsLength', 'keypoints must contain n elements (one per image).');
-    end
-
-    if numel(imagesProcessed) ~= numImgs
-        error('imageMatching:InvalidImagesLength', 'images must contain n elements (one per image).');
-    end
-
-    % Initialize outputs
-    allMatches = cell(numImgs);
-    numMatches = zeros(numImgs);
-    tforms = cell(numImgs, numImgs);
+    N = numel(images);
+    options = input.verification;
 
     % Captions and logos printed on the images must not align them
-    matchesAll = dropStaticMatches(matchesAll, keypoints, imagesProcessed);
+    pairs = dropStaticMatches(pairs, images);
 
-    % Count putative matches per pair
-    putativeCount = cellfun(@(x) size(x,1), matchesAll);
-
-    % Top-m candidate selection (Brown-Lowe: m=6)
-    m = input.mBrownLowe;
-    
-    % Symmetric counts matrix
-    symCounts = putativeCount + putativeCount';
-    symCounts(1:numImgs+1:end) = 0;  % zero diagonal
-    
-    % Sort each row descending, get top-m indices per row
-    [~, sortIdx] = sort(symCounts, 2, 'descend');
-    topMIdx = sortIdx(:, 1:min(m, numImgs-1));
-    
-    % Build candidatePairs via linear indexing
-    rowIdx = repmat((1:numImgs)', 1, size(topMIdx, 2));
-    candidatePairs = false(numImgs);
-    candidatePairs(sub2ind([numImgs, numImgs], rowIdx(:), topMIdx(:))) = true;
-
-    % Symmetrize and keep upper triangular
-    candidatePairs = candidatePairs | candidatePairs';
-    candidatePairs = triu(candidatePairs, 1);
-
-    % Get linear indices for candidate pairs
-    IuptriIdx = find(candidatePairs);
-    nPairs = length(IuptriIdx);
-
-    if nPairs == 0
-        % No pairs to match (single image): every image is its own component
-        numMatchesG = graph(numMatches, 'upper');
-        [concomps, ccBinSizes] = conncomp(numMatchesG);
-        return;
-    end
-
-    % Compute transpose indices for inverse transforms
-    [rowIdx, colIdx] = ind2sub([numImgs, numImgs], IuptriIdx);
-    IlowtriIdx = sub2ind([numImgs, numImgs], colIdx, rowIdx);
-
-    % Initialize temp storage for parfor
-    allMatches_temp = cell(1, nPairs);
-    numMatches_temp = zeros(1, nPairs);
-    tforms_ij = cell(1, nPairs);
-    tforms_ji = cell(1, nPairs);
-    isWeak = false(1, nPairs); % fails the match test, but may close a loop
-    
-    % Print pairwise reduction
+    putative = selectCandidates(pairs, N, options.maxCandidates);
     fprintf('Image matching | Top-m filtering: %d pairs instead of %d pairwise image matches (%.1f%% reduction)\n', ...
-    nPairs, numImgs*(numImgs-1)/2, 100*(1 - nPairs/(numImgs*(numImgs-1)/2)));
+        numel(putative), numel(pairs), 100 * (1 - numel(putative) / max(numel(pairs), 1)));
 
-    % Largest side of each image in pixels
-    imageDims = cellfun(@(x) max(size(x, 1:2)), imagesProcessed);
+    % Only the matched points go to the workers
+    P1 = arrayfun(@(p) images(p.i).keypoints(p.matches(:, 1), :), putative, 'UniformOutput', false);
+    P2 = arrayfun(@(p) images(p.j).keypoints(p.matches(:, 2), :), putative, 'UniformOutput', false);
+    longSide = arrayfun(@(p) max([images([p.i, p.j]).size]), putative);
+    [links, isWeak] = deal(cell(1, numel(putative)));
 
-    % Images are only needed for plotting: do not send them to the workers otherwise
-    if input.showKeypointsPlot ~= 1
-        imagesProcessed = cell(1, numImgs);
+    parfor p = 1:numel(putative)
+        [links{p}, isWeak{p}] = verifyPair(options, putative(p), P1{p}, P2{p}, longSide(p));
     end
 
-    % Match candidate image pairs
-    parfor i = 1:nPairs
+    accepted = find(~cellfun(@isempty, links));
+    links = [struct('i', {}, 'j', {}, 'matches', {}, 'H', {}), links{accepted}];
+    links = closeLoops(links, [false(1, 0), isWeak{accepted}], N);
+    if options.showMatches, showMatches(images, putative, links); end
 
-        % IND2SUB converts from a "linear" index into individual
-        % subscripts
-        [ii, jj] = ind2sub([numImgs, numImgs], IuptriIdx(i));
-
-        % Keypoints matches
-        matches = matchesAll{ii, jj};
-
-        % Number of putative matches
-        nf = size(matches, 1);
-
-        if nf < 4
-            continue;
-        end
-
-        % Image matching
-        % Filter matches using RANSAC (model maps keypt j to keypt i)
-
-        [inliers, model] = refineMatch(input, keypoints{ii}, keypoints{jj}, matches, ...
-            imagesProcessed{ii}, imagesProcessed{jj});
-
-        if input.useMATLABImageMatching == 1
-            model = model.A;
-        end
-
-        % Number of inliers
-        ni = length(inliers);
-        
-        if ni > 8 + 0.3 * nf
-            allMatches_temp{i} = matches(inliers, :);
-            numMatches_temp(i) = ni;
-            tforms_ij{i} = model;
-            tforms_ji{i} = inv(model);
-        else
-            % Count each match once, in case the matcher lists repeats
-            nfU = size(unique(matches, 'rows'), 1);
-            niU = size(unique(matches(inliers, :), 'rows'), 1);
-
-            if niU >= 30 && niU > 8 + 0.1 * nfU
-                isWeak(i) = true;
-                allMatches_temp{i} = matches(inliers, :);
-                numMatches_temp(i) = ni;
-                tforms_ij{i} = model;
-                tforms_ji{i} = inv(model);
-            end
-        end
-
-        % Drop wrong matches that the homography bent itself to fit
-        if ~isempty(allMatches_temp{i})
-            isExtreme = findExtremeOutliers(keypoints{ii}(matches(inliers, 1), :), ...
-                keypoints{jj}(matches(inliers, 2), :), max(imageDims(ii), imageDims(jj)));
-
-            if any(isExtreme) && nnz(~isExtreme) >= 4
-                matches = matches(inliers(~isExtreme), :);
-                [inliers, model] = refineMatch(input, keypoints{ii}, keypoints{jj}, matches, ...
-                    imagesProcessed{ii}, imagesProcessed{jj});
-
-                if input.useMATLABImageMatching == 1
-                    model = model.A;
-                end
-
-                if ~isempty(model)
-                    matches = matches(inliers, :);
-                    tforms_ij{i} = model;
-                    tforms_ji{i} = inv(model);
-                end
-
-                allMatches_temp{i} = matches;
-                numMatches_temp(i) = size(matches, 1);
-            end
-        end
-    end
-
-    % Loop closure: a 360 deg panorama can lose the one pair that closes it
-    % when that pair sees close objects (parallax: a single homography fits
-    % only part of the matches). The focal length then drifts and both ends
-    % show the same scene. Keep a weak pair only if its images are already
-    % in the same panorama and at least minHops links apart, so weak pairs
-    % never join separate panoramas or add redundant links between neighbours.
-    minHops = 4;
-    strong = ~isWeak & numMatches_temp > 0;
-    G = graph(rowIdx(strong), colIdx(strong), [], numImgs);
-    hops = distances(G);
-    hops = hops(IuptriIdx).';
-    keepWeak = isWeak & isfinite(hops) & hops >= minHops;
-
-    for i = find(keepWeak)
-        fprintf('Image matching | Loop closure: kept weak pair %d-%d (%d inliers)\n', ...
-            rowIdx(i), colIdx(i), numMatches_temp(i));
-    end
-
-    drop = isWeak & ~keepWeak;
-    allMatches_temp(drop) = {[]};
-    numMatches_temp(drop) = 0;
-    tforms_ij(drop) = {[]};
-    tforms_ji(drop) = {[]};
-
-    % Populate all matches (upper triangle)
-    allMatches(IuptriIdx) = allMatches_temp;
-
-    % Populate number of matches (upper triangle)
-    numMatches(IuptriIdx) = numMatches_temp;
-
-    % Populate transforms: upper triangle j -> i, lower triangle i -> j
-    tforms(IuptriIdx) = tforms_ij;
-    tforms(IlowtriIdx) = tforms_ji;
-
-    % Find connected components of image matches
-    numMatchesG = graph(numMatches, 'upper');
-    [concomps, ccBinSizes] = conncomp(numMatchesG);
+    % Images that are linked, directly or through others, form one panorama
+    matchGraph = graph([links.i], [links.j], arrayfun(@(l) size(l.matches, 1), links), N);
+    components = conncomp(matchGraph);
+    if options.showGraph, showMatchGraph(matchGraph); end
 end
 
 %--------------------------------------------------------------------------------------------------------
 % Auxiliary functions
 %--------------------------------------------------------------------------------------------------------
-function matchesAll = dropStaticMatches(matchesAll, keypoints, images)
+function pairs = selectCandidates(pairs, N, maxCandidates)
+    %SELECTCANDIDATES Keep the pairs that share the most putative matches.
+    %
+    % Syntax
+    %   pairs = selectCandidates(pairs, N, maxCandidates)
+    %
+    % Inputs
+    %   pairs         - Struct array of putative matches of all image pairs.
+    %   N             - Number of images.
+    %   maxCandidates - Pairs to keep per image (Brown-Lowe: 6).
+    %
+    % Outputs
+    %   pairs - Pairs that are among the best ones of at least one of their images.
+
+    arguments
+        pairs (1, :) struct
+        N (1, 1) double {mustBeInteger, mustBePositive}
+        maxCandidates (1, 1) double {mustBeInteger, mustBePositive}
+    end
+
+    if isempty(pairs), return, end
+
+    i = [pairs.i]; j = [pairs.j];
+    counts = accumarray([i, j; j, i]', repmat(arrayfun(@(p) size(p.matches, 1), pairs), 1, 2), [N, N]);
+    [~, order] = sort(counts, 2, 'descend');
+    best = order(:, 1:min(maxCandidates, N - 1));
+
+    isCandidate = false(N);
+    isCandidate(sub2ind([N, N], repmat((1:N)', 1, size(best, 2)), best)) = true;
+    isCandidate = isCandidate | isCandidate';
+    pairs = pairs(isCandidate(sub2ind([N, N], i, j)));
+end
+
+function [link, isWeak] = verifyPair(options, pair, P1, P2, longSide)
+    %VERIFYPAIR Fit a homography to one pair and decide whether it is a match.
+    %
+    % Syntax
+    %   [link, isWeak] = verifyPair(options, pair, P1, P2, longSide)
+    %
+    % Inputs
+    %   options  - Struct input.verification.
+    %   pair     - Struct with the fields i, j, matches.
+    %   P1, P2   - K-by-2 matched points [x y] in image i and j.
+    %   longSide - Largest side of the two images in pixels.
+    %
+    % Outputs
+    %   link   - Struct with the fields i, j, matches, H; [] if rejected.
+    %   isWeak - true if the pair fails the match test, but may close a loop.
+
+    arguments
+        options (1, 1) struct
+        pair (1, 1) struct
+        P1 (:, 2) double
+        P2 (:, 2) double
+        longSide (1, 1) double {mustBePositive}
+    end
+
+    link = [];
+    isWeak = false;
+    matches = pair.matches;
+    nf = size(matches, 1);
+    if nf < 4, return, end
+
+    [inliers, H] = fitHomography(options, P1, P2);
+    ni = nnz(inliers);
+
+    if ni <= 8 + 0.3 * nf
+        % Count each match once, in case the matcher lists repeats
+        nfU = size(unique(matches, 'rows'), 1);
+        niU = size(unique(matches(inliers, :), 'rows'), 1);
+        isWeak = niU >= 30 && niU > 8 + 0.1 * nfU;
+        if ~isWeak, return, end
+    end
+
+    matches = matches(inliers, :); P1 = P1(inliers, :); P2 = P2(inliers, :);
+
+    % Drop wrong matches that the homography bent itself to fit
+    isExtreme = findExtremeOutliers(P1, P2, longSide);
+
+    if any(isExtreme) && nnz(~isExtreme) >= 4
+        matches = matches(~isExtreme, :);
+        [inliers, refined] = fitHomography(options, P1(~isExtreme, :), P2(~isExtreme, :));
+
+        if ~isempty(refined)
+            matches = matches(inliers, :);
+            H = refined;
+        end
+
+        if isempty(matches), return, end
+    end
+
+    link = struct('i', pair.i, 'j', pair.j, 'matches', matches, 'H', H);
+end
+
+function links = closeLoops(links, isWeak, N)
+    %CLOSELOOPS Drop weak links, except those that close a loop.
+    %
+    % Syntax
+    %   links = closeLoops(links, isWeak, N)
+    %
+    % Description
+    %   A 360 deg panorama can lose the one pair that closes it when that pair sees
+    %   close objects (parallax: a single homography fits only part of the matches).
+    %   The focal length then drifts and both ends show the same scene. A weak pair
+    %   is kept only if its images are already in the same panorama and at least
+    %   minHops links apart, so weak pairs never join separate panoramas or add
+    %   redundant links between neighbours.
+    %
+    % Inputs
+    %   links  - Struct array of accepted and weak pairs.
+    %   isWeak - 1-by-L logical, true for weak pairs.
+    %   N      - Number of images.
+    %
+    % Outputs
+    %   links - Links to use.
+
+    arguments
+        links (1, :) struct
+        isWeak (1, :) logical
+        N (1, 1) double {mustBeInteger, mustBePositive}
+    end
+
+    if ~any(isWeak), return, end
+
+    minHops = 4;
+    i = [links.i]; j = [links.j];
+    hops = distances(graph(i(~isWeak), j(~isWeak), [], N));
+    hops = hops(sub2ind([N, N], i, j));
+    keepWeak = isWeak & isfinite(hops) & hops >= minHops;
+
+    for l = links(keepWeak)
+        fprintf('Image matching | Loop closure: kept weak pair %d-%d (%d inliers)\n', l.i, l.j, size(l.matches, 1));
+    end
+
+    links = links(~isWeak | keepWeak);
+end
+
+function pairs = dropStaticMatches(pairs, images)
     %DROPSTATICMATCHES Remove matches of captions and logos printed on the images.
     %
     % Syntax
-    %   matchesAll = dropStaticMatches(matchesAll, keypoints, images)
+    %   pairs = dropStaticMatches(pairs, images)
     %
     % Description
     %   A caption, scale bar, logo or time stamp is at the same pixels in every
@@ -280,21 +237,19 @@ function matchesAll = dropStaticMatches(matchesAll, keypoints, images)
     %   Images that do look alike (duplicates, camera at rest) keep all matches.
     %
     % Inputs
-    %   matchesAll - N-by-N cell array; for i<j, K-by-2 matches [index_i index_j].
-    %   keypoints  - 1-by-N cell array; keypoints{i} is M-by-2 [x y].
-    %   images     - 1-by-N cell array of images.
+    %   pairs  - Struct array with the fields i, j, matches.
+    %   images - 1-by-N struct array with the fields image, size, keypoints.
     %
     % Outputs
-    %   matchesAll - Same cell array without the static matches.
+    %   pairs - Same struct array without the static matches.
     %
     % Notes
     %   - On 169 image sets the correlation was 0.997 or more for duplicates and
     %     nearly unmoved images, and below 0.5 for images that share a caption.
 
     arguments
-        matchesAll cell
-        keypoints cell
-        images cell
+        pairs (1, :) struct
+        images (1, :) struct
     end
 
     maxShift = 1;         % pixels; a static match moves less than this
@@ -305,24 +260,22 @@ function matchesAll = dropStaticMatches(matchesAll, keypoints, images)
     nPairs = 0;
     nDropped = 0;
 
-    for p = find(~cellfun(@isempty, matchesAll(:))).'
-        [i, j] = ind2sub(size(matchesAll), p);
-        matches = matchesAll{p};
-        shift = vecnorm(keypoints{i}(matches(:, 1), :) - keypoints{j}(matches(:, 2), :), 2, 2);
-        isStatic = shift < maxShift;
+    for p = 1:numel(pairs)
+        i = pairs(p).i; j = pairs(p).j; matches = pairs(p).matches;
+        if size(matches, 1) < minStatic || ~isequal(images(i).size(1:2), images(j).size(1:2)), continue, end
 
-        if nnz(isStatic) < minStatic || ~isequal(size(images{i}, 1:2), size(images{j}, 1:2))
-            continue;
-        end
+        shift = vecnorm(images(i).keypoints(matches(:, 1), :) - images(j).keypoints(matches(:, 2), :), 2, 2);
+        isStatic = shift < maxShift;
+        if nnz(isStatic) < minStatic, continue, end
 
         for k = [i, j]
             if isempty(small{k})
-                small{k} = imresize(im2single(im2gray(images{k})), 0.25, 'box');
+                small{k} = imresize(im2single(im2gray(images(k).image)), 0.25, 'box');
             end
         end
 
         if corr2(small{i}, small{j}) < minSimilarity
-            matchesAll{p} = matches(~isStatic, :);
+            pairs(p).matches = matches(~isStatic, :);
             nPairs = nPairs + 1;
             nDropped = nDropped + nnz(isStatic);
         end
@@ -406,102 +359,104 @@ function isExtreme = findExtremeOutliers(P1, P2, imageDim)
     isExtreme = err > maxOffset * imageDim;
 end
 
-function [inliers, model] = refineMatch(input, P1, P2, matches, image1, image2)
-    %REFINEMATCH Robustly fit geometric model and return inlier indices.
+function [inliers, H] = fitHomography(options, P1, P2)
+    %FITHOMOGRAPHY Robustly fit a projective transform to matched points.
     %
     % Syntax
-    %   [inliers, model] = refineMatch(input, P1, P2, matches, image1, image2)
-    %
-    % Description
-    %   Given candidate matches between keypoints P1 (image i) and P2 (image j),
-    %   estimate a projective transform mapping P2->P1 using either MATLAB's
-    %   estgeotform2d or custom RANSAC/MLESAC, then return the indices of inliers
-    %   among the putative matches. Optionally visualizes original, putative, and
-    %   inlier matches when input.showKeypointsPlot is enabled.
+    %   [inliers, H] = fitHomography(options, P1, P2)
     %
     % Inputs
-    %   input   - Parameter struct (see imageMatching). Key fields used here:
-    %             • useMATLABImageMatching (logical)
-    %             • inliersConfidence, maxIter, maxDistance
-    %             • imageMatchingMethod: 'ransac'|'mlesac' (if not using MATLAB)
-    %             • showKeypointsPlot (logical)
-    %   P1      - M1-by-2 keypoints [x y] from image i.
-    %   P2      - M2-by-2 keypoints [x y] from image j.
-    %   matches - K-by-2 putative index pairs referencing rows of P1 and P2.
-    %   image1  - Image i (used only for visualization).
-    %   image2  - Image j (used only for visualization).
+    %   options - Struct input.verification. Uses useMATLAB, method, maxTrials,
+    %             maxDistance and confidence.
+    %   P1, P2  - K-by-2 matched points [x y] in image i and j.
     %
     % Outputs
-    %   inliers - Row indices into matches that are inliers.
-    %   model   - Transform mapping P2->P1: a 3-by-3 matrix, or a geometric
-    %             transformation object when using estgeotform2d. Empty if the
-    %             custom RANSAC finds no model.
-    %
-    % Notes
-    %   - The caller converts an estgeotform2d object to a matrix (model.A).
-    %   - For custom matching, the selected method is estimateTransformationRANSAC
-    %     or estimateTransformationMLESAC depending on input.imageMatchingMethod.
-    %   - Visualization uses montage and showMatchedFeatures.
+    %   inliers - K-by-1 logical, true for matches that fit the transform.
+    %   H       - 3-by-3 transform, maps P2 to P1; [] if the custom estimators
+    %             find none.
+
     arguments
-        input (1, 1) struct
+        options (1, 1) struct
         P1 (:, 2) double
         P2 (:, 2) double
-        matches (:, 2) double {mustBeInteger, mustBePositive}
-        image1 {mustBeNumericOrLogical}
-        image2 {mustBeNumericOrLogical}
     end
 
-    % Validate index ranges if matches are present
-    if ~isempty(matches)
+    if options.useMATLAB
+        [model, inliers, ~] = estgeotform2d(P2, P1, 'projective', 'Confidence', options.confidence, ...
+            'MaxNumTrials', options.maxTrials, 'MaxDistance', options.maxDistance);
+        H = model.A;
+        return
+    end
 
-        if max(matches(:, 1)) > size(P1, 1) || max(matches(:, 2)) > size(P2, 1)
-            error('refineMatch:MatchIndexOutOfBounds', 'Match indices exceed keypoint array sizes.');
+    switch options.method
+        case 'ransac', [H, inliers] = estimateTransformationRANSAC(P2, P1, 'projective', options);
+        case 'mlesac', [H, inliers] = estimateTransformationMLESAC(P2, P1, 'projective', options);
+        otherwise, error('imageMatching:Method', 'input.verification.method must be ''ransac'' or ''mlesac''.');
+    end
+end
+
+function showMatches(images, putative, links)
+    %SHOWMATCHES Plot the putative and the inlier matches of every link.
+    %
+    % Syntax
+    %   showMatches(images, putative, links)
+    %
+    % Inputs
+    %   images   - 1-by-N struct array with the fields image, keypoints.
+    %   putative - Struct array of putative matches (fields i, j, matches).
+    %   links    - Struct array of accepted pairs (fields i, j, matches).
+    %
+    % Notes
+    %   The links are shown one after another in the same figure.
+
+    arguments
+        images (1, :) struct
+        putative (1, :) struct
+        links (1, :) struct
+    end
+
+    figure('Name', 'Matches');
+
+    for link = links
+        first = images(link.i); second = images(link.j);
+        pair = putative([putative.i] == link.i & [putative.j] == link.j);
+        titles = {sprintf('Images %d and %d: putative matches', link.i, link.j), 'Inlier matches'};
+        lists = {pair.matches, link.matches};
+
+        for k = 1:2
+            subplot(2, 1, k);
+            showMatchedFeatures(first.image, second.image, first.keypoints(lists{k}(:, 1), :), ...
+                second.keypoints(lists{k}(:, 2), :), 'montage');
+            title(titles{k});
         end
 
+        pause(1);
+    end
+end
+
+function showMatchGraph(matchGraph)
+    %SHOWMATCHGRAPH Display the match counts and the graph of the linked images.
+    %
+    % Syntax
+    %   showMatchGraph(matchGraph)
+    %
+    % Inputs
+    %   matchGraph - Undirected graph; the edge weights are inlier counts.
+
+    arguments
+        matchGraph (1, 1) graph
     end
 
-    % Matched points
-    matchedPts_1 = P1(matches(:, 1), :);
-    matchedPts_2 = P2(matches(:, 2), :);
+    figure('Name', 'Adjacency matrix');
+    imagesc(full(adjacency(matchGraph, 'weighted')));
+    axis equal tight;
+    colormap jet;
+    colorbar;
+    title('Match counts');
+    xlabel('Image j');
+    ylabel('Image i');
 
-    % Estimate the projective transformation using the RANSAC or MLESAC
-    if input.useMATLABImageMatching == 1
-        % Estimate the transformation matrix
-        [model, inliers, ~] = estgeotform2d(matchedPts_2, matchedPts_1, 'projective', ...
-            'Confidence', input.inliersConfidence, 'MaxNumTrials', input.maxIter, ...
-            'MaxDistance', input.maxDistance);
-    else
-
-        switch input.imageMatchingMethod
-            case 'ransac'
-                [model, inliers] = estimateTransformationRANSAC(matchedPts_2, matchedPts_1, ...
-                    'projective', input);
-            case 'mlesac'
-                [model, inliers] = estimateTransformationMLESAC(matchedPts_2, matchedPts_1, ...
-                    'projective', input);
-            otherwise
-                error('Valid image matching method is required.')
-        end
-
-    end
-
-    % Find inliers
-    inliers = find(inliers);
-
-    % Plot of the feature matches
-    if (input.showKeypointsPlot == 1)
-        figure(1);
-        subplot(1, 3, 1)
-        montage({image1, image2});
-        title('Original Images')
-
-        subplot(1, 3, 2)
-        showMatchedFeatures(image1, image2, matchedPts_1, matchedPts_2, 'montage')
-        title('Putative Matches')
-
-        subplot(1, 3, 3)
-        showMatchedFeatures(image1, image2, matchedPts_1(inliers, :), matchedPts_2(inliers, :), 'montage')
-        title('Inlier Matches')
-    end
-
+    figure('Name', 'Graph view');
+    plot(matchGraph);
+    axis equal tight;
 end

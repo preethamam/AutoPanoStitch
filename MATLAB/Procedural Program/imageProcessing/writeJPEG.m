@@ -18,7 +18,7 @@ function writeJPEG(image, file, quality)
     % Outputs
     %   none (writes a file)
     %
-    % See also: cropNsavePanorama, imwrite, backgroundPool
+    % See also: savePanorama, imwrite, backgroundPool
 
     arguments
         image (:, :, :) uint8

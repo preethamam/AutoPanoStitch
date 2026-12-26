@@ -1,10 +1,10 @@
-function [G, info] = bundleAdjustmentHFast(input, pairs, N, seed, varargin)
+function [G, info] = bundleAdjustmentHFast(pairs, imageSizes, seed, G0, opts)
     % BUNDLEADJUSTMENTHFAST  Planar (homography) bundle adjustment following the
     % method of Brown & Lowe, "Automatic Panoramic Image Stitching using
     % Invariant Features", IJCV 74(1), 2007, Section 4, applied to a planar
     % homography camera model in place of the paper's rotation + focal model.
     %
-    %   G = bundleAdjustmentHFast(input, pairs, N, seed, 'Name', Value, ...)
+    %   G = bundleAdjustmentHFast(pairs, imageSizes, seed, G0, Name = Value, ...)
     %   [G, info] = bundleAdjustmentHFast(...)
     %
     % bundleAdjustmentRKfFast uses it for flat scenes.
@@ -13,15 +13,15 @@ function [G, info] = bundleAdjustmentHFast(input, pairs, N, seed, varargin)
     %   - Residuals in image coordinates (Eq. 14-15):
     %         r = u_i - Pi(G_i^-1 * G_j * u_j)
     %     summed over every match of every image pair. The paper uses both
-    %     directions (Eq. 13): set 'OneDirection' to false for that. The
+    %     directions (Eq. 13): set OneDirection to false for that. The
     %     default (true) measures residuals in image i only.
     %   - Huber robust error (Eq. 16): h(x) = |x|^2 if |x| < sigma, else
-    %     2*sigma*|x| - sigma^2, with sigma = 'Huber' (paper: 2 px). It is
+    %     2*sigma*|x| - sigma^2, with sigma = Huber (paper: 2 px). It is
     %     solved by IRLS with sqrt weights, and step acceptance uses the true
     %     Huber cost.
     %   - Levenberg-Marquardt with prior-covariance damping (Eq. 18):
     %         (J'J + lambda * Cp^-1) * Phi = -J'r
-    %   - With 'Incremental' true (the default is false: one joint adjustment
+    %   - With Incremental true (the default is false: one joint adjustment
     %     of all images), images are added incrementally: seed first, then the
     %     image with the most matches to the images already adjusted. All
     %     adjusted images are re-optimized after each addition.
@@ -44,32 +44,25 @@ function [G, info] = bundleAdjustmentHFast(input, pairs, N, seed, varargin)
     %     drift so far that no simpler model fits it.
     %
     % INPUTS
-    %   input : unused
     %   pairs : 1xE struct with fields .i, .j (image indices), .Ui, .Uj (Kx2
     %           matched pixel coordinates [x y]), optional .w (Kx1 weights)
-    %   N     : number of images
+    %   imageSizes : Nx3 [height width channels] of the N images
     %   seed  : gauge image (its homography is fixed to the identity)
+    %   G0    : 1xN cell of initial image-to-canvas homographies
     %
     % NAME/VALUE OPTIONS
-    %   'G0'                : 1xN cell of initial image-to-canvas homographies
-    %                         (required)
-    %   'ImageSizes'        : Nx2 or Nx3 [height width (channels)]
-    %   'Model'             : 'projective' (default) | 'affine' | 'similarity' |
+    %   Model             : 'projective' (default) | 'affine' | 'similarity' |
     %                         'translation'
-    %   'OneDirection'      : true (default, residuals in image i only) | false (both images, paper)
-    %   'Huber'             : Huber sigma in pixels (default 2; 0 or Inf = plain least squares)
-    %   'MaxIters'          : LM iterations for the final full adjustment (default 50)
-    %   'MaxItersPerStep'   : LM iterations after each image is added (default 10)
-    %   'Incremental'       : false (default, one joint adjustment) | true (add images one at a time, paper)
-    %   'Lambda'            : initial LM damping (default 1e-3)
-    %   'PriorSigma'        : prior standard deviation of the linear terms (default pi/16)
-    %   'FunctionTolerance' : stop when the relative cost decrease is below this (default 1e-6)
-    %   'MaxMatches'        : cap on matches per pair (default Inf)
-    %   'SubsampleMode'     : 'random' (default) | 'grid' | 'polar'
-    %   'SubsampleGridBins' : [rows cols] (default [4 4])
-    %   'SubsamplePolarBins': [nAngles nRadii] (default [12 5])
-    %   'Verbose'           : default false
-    %   'RegProj', 'RegDet', 'UseLSQ' : accepted for compatibility and ignored
+    %   OneDirection      : true (default, residuals in image i only) | false (both images, paper)
+    %   Huber             : Huber sigma in pixels (default 2; 0 or Inf = plain least squares)
+    %   MaxIters          : LM iterations for the final full adjustment (default 50)
+    %   MaxItersPerStep   : LM iterations after each image is added (default 10)
+    %   Incremental       : false (default, one joint adjustment) | true (add images one at a time, paper)
+    %   Lambda            : initial LM damping (default 1e-3)
+    %   PriorSigma        : prior standard deviation of the linear terms (default pi/16)
+    %   FunctionTolerance : stop when the relative cost decrease is below this (default 1e-6)
+    %   MaxMatches        : cap on matches per pair (default Inf); a random subset,
+    %                       the same one in every run
     %
     % OUTPUTS
     %   G    : 1xN cell of refined homographies, normalized so H(3,3) = 1.
@@ -79,28 +72,35 @@ function [G, info] = bundleAdjustmentHFast(input, pairs, N, seed, varargin)
     %          model, numResiduals (measured points; each has an x and a y error)
 
     arguments
-        input %#ok<INUSA>
         pairs (1, :) struct
-        N (1, 1) double {mustBeInteger, mustBePositive}
+        imageSizes (:, 3) double {mustBeFinite}
         seed (1, 1) double {mustBeInteger, mustBePositive}
+        G0 (1, :) cell
+        opts.Model (1, :) char {mustBeMember(opts.Model, {'projective', 'affine', 'similarity', 'translation'})} = 'projective'
+        opts.OneDirection (1, 1) logical = true
+        opts.Huber (1, 1) double {mustBeNonnegative} = 2
+        opts.MaxIters (1, 1) double {mustBePositive} = 50
+        opts.MaxItersPerStep (1, 1) double {mustBePositive} = 10
+        opts.Incremental (1, 1) logical = false
+        opts.Lambda (1, 1) double {mustBePositive} = 1e-3
+        opts.PriorSigma (1, 1) double {mustBePositive} = pi / 16
+        opts.FunctionTolerance (1, 1) double {mustBePositive} = 1e-6
+        opts.MaxMatches (1, 1) double {mustBePositive} = Inf
+        opts.Verbose (1, 1) logical = false
     end
 
-    arguments (Repeating)
-        varargin
-    end
+    startTime = tic;
+    N = size(imageSizes, 1);
 
-    tStart = tic;
-    opts = parseOpts(varargin{:});
-
-    if isempty(opts.G0) || numel(opts.G0) ~= N
-        error('bundleAdjustmentHFast:G0', '''G0'' must be a 1x%d cell of 3x3 homographies.', N);
+    if numel(G0) ~= N
+        error('bundleAdjustmentHFast:G0', 'G0 must be a 1x%d cell of 3x3 homographies.', N);
     end
 
     % ---- Initial homographies, re-expressed so that G{seed} = I ----------
     Gst = zeros(3, 3, N);
 
     for i = 1:N
-        Gst(:, :, i) = normalizeH(double(opts.G0{i}));
+        Gst(:, :, i) = normalizeH(G0{i});
     end
 
     Gs = Gst(:, :, seed);
@@ -112,11 +112,8 @@ function [G, info] = bundleAdjustmentHFast(input, pairs, N, seed, varargin)
     Gst(:, :, seed) = eye(3);
     G0st = Gst;
 
-    % ---- Image sizes ------------------------------------------------------
-    sizes = imageSizesFrom(opts.ImageSizes, pairs, N);
-    s = median(max(sizes, [], 2));
-
     % ---- Model: basis of the local update and its prior sigmas ----------
+    s = median(max(imageSizes(:, 1:2), [], 2)); % typical image size
     [B, sig] = modelBasis(opts.Model, opts.PriorSigma, s);
 
     % ---- Subsample matches (the same subset in every run) ----------------
@@ -125,9 +122,9 @@ function [G, info] = bundleAdjustmentHFast(input, pairs, N, seed, varargin)
         hasW = isfield(pairs, 'w') && ~isempty(pairs(e).w);
 
         if M > opts.MaxMatches
-            [pairs(e).Ui, pairs(e).Uj, idx] = subsampleMatches(double(pairs(e).Ui), double(pairs(e).Uj), ...
-                pairs(e).i, pairs(e).j, sizes(pairs(e).i, :), opts);
-
+            idx = randomSubset(M, opts.MaxMatches, pairs(e).i, pairs(e).j);
+            pairs(e).Ui = pairs(e).Ui(idx, :);
+            pairs(e).Uj = pairs(e).Uj(idx, :);
             if hasW, pairs(e).w = pairs(e).w(idx); end
         end
 
@@ -139,7 +136,7 @@ function [G, info] = bundleAdjustmentHFast(input, pairs, N, seed, varargin)
     if isempty(obs.a)
         G = squeeze(num2cell(Gst, [1 2]))';
         info = struct('cost0', 0, 'cost', 0, 'rmse0', 0, 'rmse', 0, 'iters', 0, ...
-            'time', toc(tStart), 'order', seed, 'model', opts.Model, 'numResiduals', 0);
+            'time', toc(startTime), 'order', seed, 'model', opts.Model, 'numResiduals', 0);
         return
     end
 
@@ -204,7 +201,7 @@ function [G, info] = bundleAdjustmentHFast(input, pairs, N, seed, varargin)
     end
 
     info = struct('cost0', cost0, 'cost', cost1, 'rmse0', rmse0, 'rmse', rmse1, ...
-        'iters', totalIters, 'time', toc(tStart), 'order', order, 'model', opts.Model, ...
+        'iters', totalIters, 'time', toc(startTime), 'order', order, 'model', opts.Model, ...
         'numResiduals', numel(obs.a));
 
     if opts.Verbose
@@ -653,43 +650,6 @@ function order = addOrder(pairs, N, seed)
 
 end
 
-function sizes = imageSizesFrom(imageSizes, pairs, N)
-    % IMAGESIZESFROM Image sizes from the option, or estimated from the matches.
-    %   sizes = imageSizesFrom(imageSizes, pairs, N)
-    %
-    % Inputs
-    %   imageSizes - Nx2 or Nx3 [height width (channels)], or [] to estimate
-    %                the sizes from the extent of the matched points
-    %   pairs      - struct array with fields i, j, Ui, Uj
-    %   N          - number of images
-    %
-    % Outputs
-    %   sizes - Nx2 [height width]
-
-    arguments
-        imageSizes (:, :) double
-        pairs (1, :) struct
-        N (1, 1) double {mustBeInteger, mustBePositive}
-    end
-
-    if ~isempty(imageSizes) && size(imageSizes, 1) >= N
-        sizes = double(imageSizes(1:N, 1:2));
-        return
-    end
-
-    sizes = zeros(N, 2);
-
-    for e = 1:numel(pairs)
-        for side = 1:2
-            if side == 1, k = pairs(e).i; U = pairs(e).Ui; else, k = pairs(e).j; U = pairs(e).Uj; end
-            if isempty(U), continue; end
-            sizes(k, :) = max(sizes(k, :), 1.2 * [max(U(:, 2)), max(U(:, 1))]);
-        end
-    end
-
-    sizes(all(sizes == 0, 2), :) = repmat(max(median(sizes(any(sizes, 2), :), 1), 1), nnz(all(sizes == 0, 2)), 1);
-end
-
 function [B, sig] = modelBasis(model, sp, s)
     % MODELBASIS Basis of the local homography update and its prior sigmas.
     %   [B, sig] = modelBasis(model, sp, s)
@@ -828,346 +788,26 @@ function H = normalizeH(H)
     end
 end
 
-function opts = parseOpts(varargin)
-    % PARSEOPTS Parse the name-value options of bundleAdjustmentHFast.
-    %   opts = parseOpts('Name', Value, ...)
-    %   Names are not case sensitive. Unknown names raise an error; 'RegProj',
-    %   'RegDet' and 'UseLSQ' are accepted and ignored.
-    %
-    % Inputs
-    %   varargin - name-value pairs, see bundleAdjustmentHFast
-    %
-    % Outputs
-    %   opts - struct with one field per option
-
-    arguments (Repeating)
-        varargin
-    end
-
-    opts = struct( ...
-        'G0', [], ...
-        'ImageSizes', [], ...
-        'Model', 'projective', ...
-        'OneDirection', true, ...
-        'Huber', 2, ...
-        'MaxIters', 50, ...
-        'MaxItersPerStep', 10, ...
-        'Incremental', false, ...
-        'Lambda', 1e-3, ...
-        'PriorSigma', pi / 16, ...
-        'FunctionTolerance', 1e-6, ...
-        'MaxMatches', Inf, ...
-        'SubsampleMode', 'random', ...
-        'SubsampleGridBins', [4 4], ...
-        'SubsamplePolarBins', [12 5], ...
-        'Verbose', false);
-    ignored = {'RegProj', 'RegDet', 'UseLSQ'};
-
-    if mod(numel(varargin), 2) ~= 0
-        error('bundleAdjustmentHFast:args', 'Name/Value arguments expected.');
-    end
-
-    names = fieldnames(opts);
-
-    for k = 1:2:numel(varargin)
-        name = varargin{k};
-        hit = strcmpi(names, name);
-
-        if any(hit)
-            opts.(names{hit}) = varargin{k + 1};
-        elseif ~any(strcmpi(ignored, name))
-            error('bundleAdjustmentHFast:option', 'Unknown option ''%s''.', name);
-        end
-
-    end
-
-    opts.Model = lower(char(opts.Model));
-    opts.OneDirection = logical(opts.OneDirection);
-    opts.Incremental = logical(opts.Incremental);
-    opts.Verbose = logical(opts.Verbose);
-end
-
-% ======================================================================
-% Match subsampling (seeded by the image indices, so runs are repeatable)
-% ======================================================================
-function [uiOut, ujOut, idx] = subsampleMatches( ...
-        Ui, Uj, imgI, imgJ, sizeI, opts)
-    % SUBSAMPLEMATCHES Cap the number of matches of one image pair.
-    %   [uiOut, ujOut, idx] = subsampleMatches(Ui, Uj, imgI, imgJ, sizeI, opts)
-    %   keeps at most opts.MaxMatches matches. The selection is seeded from the
-    %   image indices, so repeated runs on the same pair keep the same subset.
-    %
-    % Inputs
-    %   Ui, Uj       - Mx2 matched points [x y] in images i and j (pixels)
-    %   imgI, imgJ   - image indices, used as the random seed
-    %   sizeI        - [height width] of image i
-    %   opts         - struct with fields MaxMatches, SubsampleMode ('random' |
-    %                  'grid' | 'polar'), SubsampleGridBins and
-    %                  SubsamplePolarBins
-    %
-    % Outputs
-    %   uiOut, ujOut - Kx2 retained points
-    %   idx          - indices of the K retained matches
-    arguments
-        Ui (:, 2) double {mustBeFinite}
-        Uj (:, 2) double {mustBeFinite}
-        imgI (1, 1) double {mustBeInteger, mustBePositive}
-        imgJ (1, 1) double {mustBeInteger, mustBePositive}
-        sizeI (1, 2) double {mustBeFinite}
-        opts struct
-    end
-
-    M = size(Ui, 1);
-    cap = opts.MaxMatches;
-
-    if M <= cap
-        uiOut = Ui; ujOut = Uj; idx = (1:M)'; return;
-    end
-
-    switch lower(opts.SubsampleMode)
-        case 'random'
-            idx = randPermutationPair(M, cap, imgI, imgJ);
-
-        case 'grid'
-            bins = opts.SubsampleGridBins; % [rows cols]
-            idx = gridStratified(Ui, sizeI, cap, bins, imgI, imgJ);
-
-        case 'polar'
-            bins = opts.SubsamplePolarBins; % [nAngles nRadii]
-            idx = polarStratified(Ui, sizeI, cap, bins, imgI, imgJ);
-
-        otherwise
-            idx = randPermutationPair(M, cap, imgI, imgJ);
-    end
-
-    uiOut = Ui(idx, :);
-    ujOut = Uj(idx, :);
-end
-
-function idx = randPermutationPair(M, kCap, imgI, imgJ)
-    % RANDPERMUTATIONPAIR Random subset of matches, repeatable per image pair.
-    %   idx = randPermutationPair(M, kCap, imgI, imgJ)
+function idx = randomSubset(M, count, imgI, imgJ)
+    % RANDOMSUBSET Random subset of matches, the same in every run.
+    %   idx = randomSubset(M, count, imgI, imgJ)
     %
     % Inputs
     %   M          - number of matches
-    %   kCap       - number of matches to select (<= M)
+    %   count      - number of matches to select (<= M)
     %   imgI, imgJ - image indices, used as the random seed
     %
     % Outputs
-    %   idx - 1xkCap indices into 1:M, without repeats
+    %   idx - 1-by-count indices into 1:M, without repeats
+
     arguments
         M (1, 1) double {mustBeInteger, mustBeNonnegative}
-        kCap (1, 1) double {mustBeInteger, mustBeNonnegative}
+        count (1, 1) double {mustBeInteger, mustBeNonnegative}
         imgI (1, 1) double {mustBeInteger}
         imgJ (1, 1) double {mustBeInteger}
     end
 
-    % Stable hash from image indices
-    seed = mod(uint32(1664525) * uint32(imgI) + ...
-        uint32(1013904223) * uint32(imgJ), uint32(2 ^ 31 - 1));
-    if seed == 0, seed = uint32(1); end
-
-    try
-        rs = RandStream('threefry', 'Seed', double(seed));
-        idx = randperm(rs, M, kCap);
-    catch
-        rs = RandStream('mt19937ar', 'Seed', double(seed));
-        idx = randperm(rs, M, kCap);
-    end
-
-end
-
-function idx = gridStratified(Ui, sizeI, kCap, bins, imgI, imgJ)
-    % GRIDSTRATIFIED Spatially balanced subset of points on an image grid.
-    %   idx = gridStratified(Ui, sizeI, kCap, bins, imgI, imgJ)
-    %   Divides the image into a regular grid and samples each cell in
-    %   proportion to its number of points (at least one per occupied cell).
-    %
-    % Inputs
-    %   Ui         - Mx2 points [x y] in pixels
-    %   sizeI      - [height width] of the image
-    %   kCap       - maximum number of points to keep in total
-    %   bins       - [rows cols] of the grid
-    %   imgI, imgJ - image indices, used as the random seed
-    %
-    % Outputs
-    %   idx - Kx1 indices into the rows of Ui, K <= kCap
-    arguments
-        Ui (:, 2) double {mustBeFinite}
-        sizeI (1, 2) double {mustBeFinite}
-        kCap (1, 1) double {mustBeInteger, mustBeNonnegative}
-        bins (1, 2) double {mustBeInteger, mustBePositive}
-        imgI (1, 1) double {mustBeInteger}
-        imgJ (1, 1) double {mustBeInteger}
-    end
-
-    rows = max(1, bins(1)); cols = max(1, bins(2));
-    H = sizeI(1); W = sizeI(2);
-
-    % Bin assignment (same as before)
-    rbin = min(rows, max(1, ceil(Ui(:, 2) * rows / H)));
-    cbin = min(cols, max(1, ceil(Ui(:, 1) * cols / W)));
-    binId = (rbin - 1) * cols + cbin;
-
-    nBins = rows * cols;
-    counts = accumarray(binId, 1, [nBins, 1], @sum, 0);
-    nonEmpty = find(counts > 0);
-
-    % Quota distribution (same logic)
-    q = zeros(nBins, 1);
-
-    if ~isempty(nonEmpty)
-        prop = counts(nonEmpty) / sum(counts(nonEmpty));
-        q(nonEmpty) = max(1, round(prop * kCap));
-        over = sum(q) - kCap;
-
-        if over > 0
-            [~, ord] = sort(q(nonEmpty), 'descend');
-            t = nonEmpty(ord); k = 1;
-
-            while over > 0 && k <= numel(t)
-                if q(t(k)) > 1, q(t(k)) = q(t(k)) - 1; over = over - 1; end
-                k = k + 1;
-            end
-
-        elseif over < 0
-            [~, ord] = sort(counts(nonEmpty), 'descend');
-            t = nonEmpty(ord); add = -over; k = 1;
-
-            while add > 0 && k <= numel(t)
-                q(t(k)) = q(t(k)) + 1; add = add - 1; k = k + 1;
-            end
-
-        end
-
-    end
-
-    % Sample per bin with deterministic seed
-    idx = zeros(0, 1);
-
-    for b = 1:nBins
-        if q(b) == 0, continue; end
-        members = find(binId == b);
-
-        if numel(members) <= q(b)
-            idx = [idx; members(:)];
-        else
-            % Combine pair indices with bin for unique seed
-            seed = uint32(2654435761) * uint32(b) + uint32(imgI * 97 + imgJ);
-
-            try
-                rs = RandStream('threefry', 'Seed', double(bitand(seed, 2 ^ 31 - 1)));
-            catch
-                rs = RandStream('mt19937ar', 'Seed', double(bitand(seed, 2 ^ 31 - 1)));
-            end
-
-            pick = members(randperm(rs, numel(members), q(b)));
-            idx = [idx; pick(:)];
-        end
-
-    end
-
-    if numel(idx) > kCap, idx = idx(1:kCap); end
-end
-
-function idx = polarStratified(Ui, sizeI, kCap, bins, imgI, imgJ)
-    % POLARSTRATIFIED Spatially balanced subset of points on a polar grid.
-    %   idx = polarStratified(Ui, sizeI, kCap, bins, imgI, imgJ)
-    %   Divides the image into angle x radius bins around its center and samples
-    %   each bin in proportion to its number of points (at least one per
-    %   occupied bin).
-    %
-    % Inputs
-    %   Ui         - Mx2 points [x y] in pixels
-    %   sizeI      - [height width] of the image
-    %   kCap       - maximum number of points to keep in total
-    %   bins       - [nAngles nRadii] of the polar grid
-    %   imgI, imgJ - image indices, used as the random seed
-    %
-    % Outputs
-    %   idx - Kx1 indices into the rows of Ui, K <= kCap
-    arguments
-        Ui (:, 2) double {mustBeFinite}
-        sizeI (1, 2) double {mustBeFinite}
-        kCap (1, 1) double {mustBeInteger, mustBeNonnegative}
-        bins (1, 2) double {mustBeInteger, mustBePositive}
-        imgI (1, 1) double {mustBeInteger}
-        imgJ (1, 1) double {mustBeInteger}
-    end
-
-    % Number of bins
-    nA = max(1, bins(1)); nR = max(1, bins(2));
-
-    % Use image center (no K matrix needed)
-    cx = sizeI(2) / 2;
-    cy = sizeI(1) / 2;
-
-    d = Ui - [cx, cy];
-    ang = atan2(d(:, 2), d(:, 1));
-    ang = mod(ang, 2 * pi);
-    rad = hypot(d(:, 1), d(:, 2));
-    rmax = hypot(max(cx, sizeI(2) - cx), max(cy, sizeI(1) - cy));
-    rnorm = min(1, rad / max(rmax, eps));
-
-    abin = min(nA, max(1, floor(ang / (2 * pi / nA)) + 1));
-    rbin = min(nR, max(1, floor(rnorm * nR) + 1));
-    binId = (abin - 1) * nR + rbin;
-    nBins = nA * nR;
-
-    counts = accumarray(binId, 1, [nBins, 1], @sum, 0);
-    nonEmpty = find(counts > 0);
-
-    % Quota (same as grid)
-    q = zeros(nBins, 1);
-
-    if ~isempty(nonEmpty)
-        prop = counts(nonEmpty) / sum(counts(nonEmpty));
-        q(nonEmpty) = max(1, round(prop * kCap));
-        over = sum(q) - kCap;
-
-        if over > 0
-            [~, ord] = sort(q(nonEmpty), 'descend');
-            t = nonEmpty(ord); k = 1;
-
-            while over > 0 && k <= numel(t)
-                if q(t(k)) > 1, q(t(k)) = q(t(k)) - 1; over = over - 1; end
-                k = k + 1;
-            end
-
-        elseif over < 0
-            [~, ord] = sort(counts(nonEmpty), 'descend');
-            t = nonEmpty(ord); add = -over; k = 1;
-
-            while add > 0 && k <= numel(t)
-                q(t(k)) = q(t(k)) + 1; add = add - 1; k = k + 1;
-            end
-
-        end
-
-    end
-
-    idx = zeros(0, 1);
-
-    for b = 1:nBins
-        if q(b) == 0, continue; end
-        members = find(binId == b);
-
-        if numel(members) <= q(b)
-            idx = [idx; members(:)];
-        else
-            seed = uint32(2166136261) * uint32(b) + uint32(imgI * 89 + imgJ);
-
-            try
-                rs = RandStream('threefry', 'Seed', double(bitand(seed, 2 ^ 31 - 1)));
-            catch
-                rs = RandStream('mt19937ar', 'Seed', double(bitand(seed, 2 ^ 31 - 1)));
-            end
-
-            pick = members(randperm(rs, numel(members), q(b)));
-            idx = [idx; pick(:)];
-        end
-
-    end
-
-    if numel(idx) > kCap, idx = idx(1:kCap); end
+    seed = mod(uint32(1664525) * uint32(imgI) + uint32(1013904223) * uint32(imgJ), uint32(2 ^ 31 - 1));
+    stream = RandStream('threefry', 'Seed', double(max(seed, 1)));
+    idx = randperm(stream, M, count);
 end

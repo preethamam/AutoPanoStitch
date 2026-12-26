@@ -1,8 +1,7 @@
-function [cameras, seed] = bundleAdjustmentRKfFast(input, numMatches, matches, keypoints, ...
-        imageSizes, initialTforms, varargin)
+function [cameras, seed] = bundleAdjustmentRKfFast(input, links, keypoints, imageSizes, opts)
     % BUNDLEADJUSTMENTRKFFAST Brown-Lowe (IJCV 2007, Sec. 4) bundle adjustment, fast.
-    %   [cameras, seed] = bundleAdjustmentRKfFast(input, numMatches, matches, keypoints, ...
-    %                                             imageSizes, initialTforms, ...)
+    %   [cameras, seed] = bundleAdjustmentRKfFast(input, links, keypoints, imageSizes)
+    %   [cameras, seed] = bundleAdjustmentRKfFast(..., Name = Value)
     %
     %   Refines the cameras of one panorama. initializeCameraMatrices gives the
     %   starting cameras, and flat scenes are adjusted with
@@ -53,21 +52,16 @@ function [cameras, seed] = bundleAdjustmentRKfFast(input, numMatches, matches, k
     %   a full run at the end.
     %
     %   Name-value options (default):
-    %     'SigmaHuber' (2): Huber sigma in pixels.
-    %     'MaxLMIters' (50): LM iterations of the final global pass.
-    %     'Lambda0' (1e-2): initial LM damping.
-    %     'PriorSigmaF' ([]): prior sigma of f in pixels, [] = fbar/10 as in
-    %                         the paper.
-    %     'Verbose' (1): 0 prints only the final result.
-    %     'userSeed' ([]): index of the reference image, [] = the image with
-    %                         the most matches.
-    %     'OneDirection' (false): true measures residuals in image i only.
-    %     'MaxMatches' (Inf): largest number of matches per image pair.
-    %     'PaperExact' (false): see above.
-    %     'FunctionTolerance' (1e-3): stop when relative cost drop is below.
-    %     'MaxLMItersPerStep' (10): LM iterations after each added image;
-    %                         the final global pass uses 'MaxLMIters'.
-    %     'CameraMotion' ('auto'): how the camera moved.
+    %     SigmaHuber (input.adjustment.huberSigma): Huber sigma in pixels.
+    %     MaxLMIters (input.adjustment.maxIterations): LM iterations of the
+    %                         final global pass.
+    %     Lambda0 (input.adjustment.lambda): initial LM damping.
+    %     MaxMatches (input.adjustment.maxMatches): largest number of matches
+    %                         per image pair.
+    %     OneDirection (input.adjustment.oneDirection): true measures
+    %                         residuals in image i only.
+    %     Verbose (input.adjustment.verbose): false prints only the final result.
+    %     CameraMotion (input.panorama.cameraMotion): how the camera moved.
     %       'auto'              - rotation model, but detect a camera
     %                             TRANSLATING over a flat scene (the focal
     %                             length runs away) and switch to the flat
@@ -80,107 +74,93 @@ function [cameras, seed] = bundleAdjustmentRKfFast(input, numMatches, matches, k
     %                         Flat scenes use bundleAdjustmentHFast, which sets
     %                         cameras(:).isPlanar = true and .H2refined
     %                         (renderPanorama then uses the planar path).
-    %     'PlanarFocalRatio' (4) and 'PlanarMaxSpanDeg' (60): planar when
+    %     UserSeed ([]): index of the reference image, [] = the image with
+    %                         the most matches.
+    %     PriorSigmaF ([]): prior sigma of f in pixels, [] = fbar/10 as in
+    %                         the paper.
+    %     PaperExact (false): see above.
+    %     FunctionTolerance (1e-3): stop when relative cost drop is below.
+    %     MaxLMItersPerStep (10): LM iterations after each added image;
+    %                         the final global pass uses MaxLMIters.
+    %     PlanarFocalRatio (4) and PlanarMaxSpanDeg (60): planar when
     %                         f / image size > 4 (per-image FOV < ~14 deg) and
     %                         the panorama spans < 60 deg. Switches early
     %                         (mid-run) only if f has also doubled.
     %
     % Inputs
-    %   input         - pipeline options struct (focalEstimateMethod,
-    %                   verboseInitRKf, cameraMotion)
-    %   numMatches    - NxN matrix of match counts (upper triangular)
-    %   matches       - NxN cell array; matches{i,j} is Mx2 [index_i index_j]
-    %   keypoints     - cell array of N keypoint arrays, rows [x y]
-    %   imageSizes    - Nx3 array [height width channels]
-    %   initialTforms - NxN cell array of pairwise homographies (j -> i)
-    %   varargin      - name-value options listed above
+    %   input      - settings struct (see inputs.m); uses adjustment and
+    %                panorama.cameraMotion
+    %   links      - struct array of matched image pairs with the fields i, j
+    %                (i < j), matches (Mx2 [index_i index_j]) and H (3x3
+    %                homography, image j to image i)
+    %   keypoints  - cell array of N keypoint arrays, rows [x y]
+    %   imageSizes - Nx3 array [height width channels]
     %
     % Outputs
-    %   cameras - 1xN struct array with fields f, K, R, isPlanar and H2seed,
-    %             and cx, cy (rotation model) or H2refined and flatMotion, the
-    %             name of the fitted flat motion (planar panoramas)
+    %   cameras - 1xN struct array with fields f, cx, cy, K, R, isPlanar and
+    %             H2seed, and for planar panoramas H2refined and flatMotion, the
+    %             name of the fitted flat motion
     %   seed    - index of the reference image
     %
     % See also initializeCameraMatrices, bundleAdjustmentHFast
 
     arguments
         input (1, 1) struct
-        numMatches (:, :) double {mustBeFinite, mustBeNonnegative}
-        matches (:, :) cell
+        links (1, :) struct
         keypoints cell {mustBeVector}
         imageSizes (:, 3) double {mustBeFinite}
-        initialTforms (:, :) cell
+        opts.SigmaHuber (1, 1) double {mustBePositive} = input.adjustment.huberSigma
+        opts.MaxLMIters (1, 1) double {mustBePositive} = input.adjustment.maxIterations
+        opts.Lambda0 (1, 1) double {mustBePositive} = input.adjustment.lambda
+        opts.MaxMatches (1, 1) double {mustBePositive} = input.adjustment.maxMatches
+        opts.OneDirection (1, 1) logical = input.adjustment.oneDirection
+        opts.Verbose (1, 1) logical = input.adjustment.verbose
+        opts.CameraMotion {mustBeMember(opts.CameraMotion, {'auto', 'rotating', 'planar', ...
+            'planarSkew', 'planarPerspective', 'translation'})} = input.panorama.cameraMotion
+        opts.UserSeed double {mustBeScalarOrEmpty, mustBeInteger, mustBePositive} = []
+        opts.PriorSigmaF double {mustBeScalarOrEmpty, mustBePositive} = []
+        opts.PaperExact (1, 1) logical = false
+        opts.FunctionTolerance (1, 1) double {mustBePositive} = 1e-3
+        opts.MaxLMItersPerStep (1, 1) double {mustBePositive} = 10
+        opts.PlanarFocalRatio (1, 1) double {mustBePositive} = 4     % f / image size (FOV < ~14 deg)
+        opts.PlanarMaxSpanDeg (1, 1) double {mustBePositive} = 60    % total panorama span
     end
-
-    arguments (Repeating)
-        varargin
-    end
-
-    p = inputParser;
-    addParameter(p, 'SigmaHuber', 2.0, @(x) x > 0);
-    addParameter(p, 'MaxLMIters', 50, @(x) x > 0);
-    addParameter(p, 'Lambda0', 1e-2, @(x) x > 0);
-    addParameter(p, 'PriorSigmaF', [], @(x) isempty(x) || x > 0);
-    addParameter(p, 'Verbose', 1, @(x) ismember(x, [0, 1, 2]));
-    addParameter(p, 'userSeed', [], @(x) isempty(x) || (isscalar(x) && x > 0));
-    addParameter(p, 'OneDirection', false);
-    addParameter(p, 'MaxMatches', Inf);
-    addParameter(p, 'PaperExact', false, @(x) islogical(x) || isnumeric(x));
-    addParameter(p, 'FunctionTolerance', 1e-3, @(x) x > 0);
-    addParameter(p, 'MaxLMItersPerStep', 10, @(x) x > 0);
-    addParameter(p, 'CameraMotion', 'auto', @(x) ismember(x, ...
-        {'auto', 'rotating', 'planar', 'planarSkew', 'planarPerspective', 'translation'}));
-    addParameter(p, 'PlanarFocalRatio', 4, @(x) x > 0);     % f / image size (FOV < ~14 deg)
-    addParameter(p, 'PlanarMaxSpanDeg', 60, @(x) x > 0);    % total panorama span
-    parse(p, varargin{:});
-    opts = p.Results;
-    opts.PaperExact = logical(opts.PaperExact);
 
     N = numel(keypoints);
 
-    % ------------------ Pair list ------------------
-    pairs = buildPairs(numMatches, matches, keypoints, initialTforms);
+    % Matched points of every pair, and the match counts between all images
+    pairs = struct('i', {links.i}, 'j', {links.j}, 'H', {links.H}, ...
+        'Ui', arrayfun(@(l) keypoints{l.i}(l.matches(:, 1), :), links, 'UniformOutput', false), ...
+        'Uj', arrayfun(@(l) keypoints{l.j}(l.matches(:, 2), :), links, 'UniformOutput', false));
+    counts = accumarray([[pairs.i, pairs.j]; [pairs.j, pairs.i]]', ...
+        repmat(arrayfun(@(p) size(p.Ui, 1), pairs), 1, 2)', [N, N]);
 
     % ------------------ Seed ------------------
-    if ~isempty(opts.userSeed)
-        seed = opts.userSeed;
-        if ~(isscalar(seed) && seed >= 1 && seed <= N)
-            error('bundleAdjustmentRKfFast:SeedIndex', 'userSeed must be in [1..N].');
-        end
-    else
-        deg = zeros(1, N);
-        for t = 1:numel(pairs)
-            M = size(pairs(t).Ui, 1);
-            deg(pairs(t).i) = deg(pairs(t).i) + M;
-            deg(pairs(t).j) = deg(pairs(t).j) + M;
-        end
-        [~, seed] = max(deg);
+    seed = opts.UserSeed;
+    if isempty(seed), [~, seed] = max(sum(counts, 1)); end
+
+    if seed > N
+        error('bundleAdjustmentRKfFast:SeedIndex', 'UserSeed must be in [1..N].');
     end
 
     if opts.Verbose
         fprintf('\n=== Camera Initialization ===\n');
         fprintf('Seed image: %d (best connected)\n', seed);
-        fprintf('Using focal estimation method: %s\n', input.focalEstimateMethod);
+        fprintf('Using focal estimation method: %s\n', input.adjustment.focalMethod);
     end
-
-    planarArgs = {input, pairs, imageSizes, initialTforms, seed, N, numMatches, opts};
-    detectPlanar = strcmp(opts.CameraMotion, 'auto');
 
     % ------------------ Flat scene chosen by the user ------------------
     if ~ismember(opts.CameraMotion, {'auto', 'rotating'})
-        cameras = adjustFlatScene(planarArgs{:});
+        cameras = adjustFlatScene(input, pairs, imageSizes, seed, opts);
         return
     end
 
-    cameras = initializeCameraMatrices(input, pairs, imageSizes, ...
-        initialTforms, seed, N, numMatches);
-
-    cameras = prepareCameraCache(cameras, imageSizes);
-    f0 = median([cameras.f]);       % initial focal estimate (for drift detection)
+    cameras = initializeCameraMatrices(input, pairs, imageSizes, seed);
+    f0 = cameras(seed).f;           % initial focal estimate (for drift detection)
+    detectPlanar = strcmp(opts.CameraMotion, 'auto');
 
     % ------------------ Edges for BA: 2xM point arrays, capped once ------------------
     edges = buildEdges(pairs, opts.MaxMatches);
-    nm = numMatches + numMatches.';
 
     initialized = false(N, 1);
     initialized(seed) = true;
@@ -194,7 +174,7 @@ function [cameras, seed] = bundleAdjustmentRKfFast(input, numMatches, matches, k
     step = 1;
     while step < N
         % Best uninitialised image = strongest single link to the initialised set
-        score = nm .* double(~initialized) .* double(initialized.');
+        score = counts .* double(~initialized) .* double(initialized.');
         score(banned) = 0;
         [bestScore, lin] = max(score(:));
         if bestScore <= 0
@@ -212,38 +192,7 @@ function [cameras, seed] = bundleAdjustmentRKfFast(input, numMatches, matches, k
             continue
         end
 
-        % Initialise the new camera
-        Hij = initialTforms{bestImage, bestMatchTo};
-        Rnew = cameras(bestMatchTo).R;      % paper: same rotation as the best match
-        % (The new camera's rays use its own initial f here; f is copied from
-        % the best match only afterwards. Copying it first changes how far f
-        % drifts on translating scans, which the planar detection relies on.)
-        if ~opts.PaperExact
-            % Best rotation for the actual matched rays (Kabsch / Wahba) of
-            % ALL edges to already initialised images, not only the best one.
-            % - Projecting K^-1 H K onto SO(3) fails when H is not close to a
-            %   rotation (translating camera): the new camera then starts ~one
-            %   image shift off and the first LM step can collapse f.
-            % - At a 360 deg loop closure the new image links both ends of
-            %   the open chain, which disagree (f drifts while the loop is
-            %   open). Starting from one end only can put matched points
-            %   behind the camera and LM then collapses f; using every edge
-            %   splits the disagreement between both ends.
-            nbrs = find(initialized(:).' & nm(bestImage, :) > 0);
-            Rnew0 = rotationFromRaysMulti(edges, bestImage, nbrs, cameras);
-            if ~isempty(Rnew0)
-                Rnew = Rnew0;
-            elseif isnumeric(Hij) && isequal(size(Hij), [3 3])
-                Ki = buildIntrinsicMatrix(cameras(bestImage).f, imageSizes(bestImage, 1:2));
-                Kj = buildIntrinsicMatrix(cameras(bestMatchTo).f, imageSizes(bestMatchTo, 1:2));
-                Hji = Ki \ Hij * Kj;
-                if all(isfinite(Hji(:))), Rnew = projectToSO3(Hji) * cameras(bestMatchTo).R; end
-            end
-        end
-        cameras(bestImage).R = Rnew;
-        cameras(bestImage).f = cameras(bestMatchTo).f;
-        cameras(bestImage).K =[cameras(bestImage).f, 0, cameras(bestImage).cx; ...
-                                0, cameras(bestImage).f, cameras(bestImage).cy; 0, 0, 1];
+        cameras(bestImage) = addCamera(cameras, bestImage, bestMatchTo, find(initialized), pairs, edges, opts);
         initialized(bestImage) = true;
         step = step + 1;
 
@@ -260,18 +209,13 @@ function [cameras, seed] = bundleAdjustmentRKfFast(input, numMatches, matches, k
         % Early switch: focal drifting up = translating camera over a flat scene
         if detectPlanar && step >= 3
             [isPlanar, fr, span] = looksPlanar(cameras, find(initialized), imageSizes, opts);
-            [cameras.isPlanar] = deal(isPlanar);
-            if isPlanar && median([cameras(initialized).f]) > 2 * f0
+            f = median([cameras(initialized).f]);
+
+            if isPlanar && f > 2 * f0
                 fprintf('Early switch to PLANAR (translating camera): f grew %.0f -> %.0f px, f/size = %.1f (per-image FOV %.1f deg), span %.1f deg.\n', ...
-                    f0, median([cameras(initialized).f]), fr, 2 * atand(0.5 / fr), span);
-                camsP = chooseFlatModel(planarArgs{:});
-                if planarSolutionSane(camsP, imageSizes)
-                    cameras = camsP;
-                    return
-                end
-                % Planar homographies degenerate: keep the rotation model
-                fprintf('Keeping the rotation model.\n');
-                [cameras.isPlanar] = deal(false);
+                    f0, f, fr, 2 * atand(0.5 / fr), span);
+                [cameras, isFlat] = tryFlatModel(cameras, input, pairs, imageSizes, seed, opts);
+                if isFlat, return, end
                 detectPlanar = false;
             end
         end
@@ -279,49 +223,130 @@ function [cameras, seed] = bundleAdjustmentRKfFast(input, numMatches, matches, k
 
     % ------------------ Final global pass ------------------
     camList = find(initialized);
-    if numel(camList) > 1
-        [cameras, rmse, nIt] = runLM(cameras, camList, seed, edges, opts, opts.MaxLMIters, opts.SigmaHuber);
-        if opts.PaperExact
-            cameras = anchorToSeed(cameras, camList, seed);
-        end
-        
-        % Print final bundle adjustment results
-        fprintf('Final bundle adjustment RMSE: %.3f pixels (%d LM iters)\n', rmse, nIt);
-        focals = [cameras(camList).f];
-        fprintf('Focal lengths: mean=%.1f px, std=%.1f px, range=[%.1f, %.1f]\n', ...
-            mean(focals), std(focals), min(focals), max(focals));        
+    if isscalar(camList), return, end
 
-        % Final check: tiny per-image FOV and small total span -> planar model
-        if detectPlanar
-            [isPlanar, fr, span] = looksPlanar(cameras, camList, imageSizes, opts);
-            [cameras.isPlanar] = deal(isPlanar);
-            if isPlanar
-                fprintf('Final solution looks planar (translating camera): f/size = %.1f (per-image FOV %.1f deg), span %.1f deg.\n', ...
-                    fr, 2 * atand(0.5 / fr), span);
-                camsP = chooseFlatModel(planarArgs{:});
-                if planarSolutionSane(camsP, imageSizes)
-                    cameras = camsP;
-                else
-                    % Planar homographies degenerate: keep the rotation model
-                    fprintf('Keeping the rotation model.\n');
-                    [cameras.isPlanar] = deal(false);
-                end
-            end
+    [cameras, rmse, nIt] = runLM(cameras, camList, seed, edges, opts, opts.MaxLMIters, opts.SigmaHuber);
+    if opts.PaperExact, cameras = anchorToSeed(cameras, camList, seed); end
+
+    fprintf('Final bundle adjustment RMSE: %.3f pixels (%d LM iters)\n', rmse, nIt);
+    focals = [cameras(camList).f];
+    fprintf('Focal lengths: mean=%.1f px, std=%.1f px, range=[%.1f, %.1f]\n', ...
+        mean(focals), std(focals), min(focals), max(focals));
+
+    % Final check: tiny per-image FOV and small total span -> planar model
+    if detectPlanar
+        [isPlanar, fr, span] = looksPlanar(cameras, camList, imageSizes, opts);
+        if isPlanar
+            fprintf('Final solution looks planar (translating camera): f/size = %.1f (per-image FOV %.1f deg), span %.1f deg.\n', ...
+                fr, 2 * atand(0.5 / fr), span);
+            cameras = tryFlatModel(cameras, input, pairs, imageSizes, seed, opts);
         end
     end
+end
+
+function camera = addCamera(cameras, k, bestMatch, initialized, pairs, edges, opts)
+    % ADDCAMERA Starting rotation and focal length of the next camera.
+    %   camera = addCamera(cameras, k, bestMatch, initialized, pairs, edges, opts)
+    %   The rotation fits the matched rays (Kabsch / Wahba) of ALL edges to
+    %   already initialised images, not only of the best one:
+    %   - Projecting K^-1 H K onto SO(3) fails when H is not close to a
+    %     rotation (translating camera): the new camera then starts ~one
+    %     image shift off and the first LM step can collapse f.
+    %   - At a 360 deg loop closure the new image links both ends of the open
+    %     chain, which disagree (f drifts while the loop is open). Starting
+    %     from one end only can put matched points behind the camera and LM
+    %     then collapses f; using every edge splits the disagreement between
+    %     both ends.
+    %
+    % Inputs
+    %   cameras     - 1xN struct array
+    %   k           - index of the camera to add
+    %   bestMatch   - initialised image with the most matches to it
+    %   initialized - indices of the initialised cameras
+    %   pairs       - struct array of image pairs with the field H
+    %   edges       - struct array of matched points from buildEdges
+    %   opts        - options struct (PaperExact: use the rotation of the best match)
+    %
+    % Outputs
+    %   camera - camera k with new R, f and K
+
+    arguments
+        cameras (1, :) struct
+        k (1, 1) double {mustBeInteger, mustBePositive}
+        bestMatch (1, 1) double {mustBeInteger, mustBePositive}
+        initialized (1, :) double {mustBeInteger, mustBePositive}
+        pairs (1, :) struct
+        edges (1, :) struct
+        opts (1, 1) struct
+    end
+
+    camera = cameras(k);
+    best = cameras(bestMatch);
+    R = [];
+    if opts.PaperExact, R = best.R; end          % paper: same rotation as the best match
+
+    % The new camera's rays use its own initial f here; f is copied from the
+    % best match only afterwards. Copying it first changes how far f drifts on
+    % translating scans, which the planar detection relies on.
+    if isempty(R), R = rotationFromRaysMulti(edges, k, initialized, cameras); end
+
+    if isempty(R)
+        R = best.R;
+        H = camera.K \ linkHomography(pairs, k, bestMatch) * best.K;
+        if all(isfinite(H(:))), R = projectToSO3(H) * best.R; end
+    end
+
+    camera.R = R;
+    camera.f = best.f;
+    camera.K = intrinsicMatrix(camera.f, camera.cx, camera.cy);
 end
 
 %==========================================================================
 % Rotation vs planar (translating camera) model selection
 %==========================================================================
+function [cameras, isFlat] = tryFlatModel(cameras, input, pairs, imageSizes, seed, opts)
+    % TRYFLATMODEL Replace the rotation model by a flat one, if that is sane.
+    %   [cameras, isFlat] = tryFlatModel(cameras, input, pairs, imageSizes, seed, opts)
+    %
+    % Inputs
+    %   cameras    - 1xN struct array of the rotation model
+    %   input      - settings struct
+    %   pairs      - struct array of image pairs (i, j, H, Ui, Uj)
+    %   imageSizes - Nx3 array [height width channels]
+    %   seed       - index of the reference image
+    %   opts       - bundleAdjustmentRKfFast options
+    %
+    % Outputs
+    %   cameras - cameras of the flat model, or the input if it is degenerate
+    %   isFlat  - true if the flat model is used
+
+    arguments
+        cameras (1, :) struct
+        input (1, 1) struct
+        pairs (1, :) struct
+        imageSizes (:, 3) double {mustBeFinite}
+        seed (1, 1) double {mustBeInteger, mustBePositive}
+        opts (1, 1) struct
+    end
+
+    flat = chooseFlatModel(input, pairs, imageSizes, seed, opts);
+    isFlat = planarSolutionSane(flat, imageSizes);
+
+    if isFlat
+        cameras = flat;
+    else
+        fprintf('Keeping the rotation model.\n');
+    end
+end
+
 function [isPlanar, fr, span] = looksPlanar(cameras, camList, imageSizes, opts)
     % LOOKSPLANAR Decide between the rotation and the planar (translating) model.
     %   [isPlanar, fr, span] = looksPlanar(cameras, camList, imageSizes, opts)
     %   A camera translating over a flat scene drives the rotation model's
     %   focal length up (f -> inf makes rotations look like translations).
     %   Planar when the per-image field of view is tiny (f / image size above
-    %   'PlanarFocalRatio') AND the whole panorama spans a small angle
-    %   ('PlanarMaxSpanDeg'), so a flat canvas is valid either way.
+    %   PlanarFocalRatio) AND the whole panorama spans a small angle
+    %   (PlanarMaxSpanDeg), so a flat canvas is valid either way.
     %
     % Inputs
     %   cameras    - 1xN struct array with fields f and R
@@ -400,22 +425,18 @@ function ok = planarSolutionSane(cameras, imageSizes)
     end
 end
 
-function cameras = adjustFlatScene(input, pairs, imageSizes, initialTforms, seed, N, numMatches, opts)
+function cameras = adjustFlatScene(input, pairs, imageSizes, seed, opts)
     % ADJUSTFLATSCENE Bundle adjustment with the flat motion the user chose.
-    %   cameras = adjustFlatScene(input, pairs, imageSizes, ...
-    %       initialTforms, seed, N, numMatches, opts)
+    %   cameras = adjustFlatScene(input, pairs, imageSizes, seed, opts)
     %   If the result is degenerate, the next simpler model is tried:
     %   projective, affine, similarity. The simplest one is kept in any case.
     %
     % Inputs
-    %   input         - pipeline options struct
-    %   pairs         - struct array of image pairs from buildPairs
-    %   imageSizes    - Nx3 array [height width channels]
-    %   initialTforms - NxN cell array of pairwise homographies (j -> i)
-    %   seed          - index of the reference image
-    %   N             - number of images
-    %   numMatches    - NxN matrix of match counts
-    %   opts          - parsed bundleAdjustmentRKfFast options
+    %   input      - settings struct
+    %   pairs      - struct array of image pairs (i, j, H, Ui, Uj)
+    %   imageSizes - Nx3 array [height width channels]
+    %   seed       - index of the reference image
+    %   opts       - bundleAdjustmentRKfFast options
     %
     % Outputs
     %   cameras - 1xN struct array with H2refined set and isPlanar = true
@@ -424,10 +445,7 @@ function cameras = adjustFlatScene(input, pairs, imageSizes, initialTforms, seed
         input (1, 1) struct
         pairs (1, :) struct
         imageSizes (:, 3) double {mustBeFinite}
-        initialTforms (:, :) cell
         seed (1, 1) double {mustBeInteger, mustBePositive}
-        N (1, 1) double {mustBeInteger, mustBePositive}
-        numMatches (:, :) double {mustBeFinite, mustBeNonnegative}
         opts (1, 1) struct
     end
 
@@ -439,8 +457,7 @@ function cameras = adjustFlatScene(input, pairs, imageSizes, initialTforms, seed
     end
 
     for k = 1:numel(models)
-        [cameras, info] = switchToPlanar(input, pairs, imageSizes, initialTforms, ...
-            seed, N, numMatches, opts, models{k});
+        [cameras, info] = switchToPlanar(input, pairs, imageSizes, seed, opts, models{k});
         fprintf('Flat scene bundle adjustment (%s): RMSE %.3f pixels (%d LM iters)\n', ...
             models{k}, info.rmse, info.iters);
 
@@ -456,10 +473,9 @@ function cameras = adjustFlatScene(input, pairs, imageSizes, initialTforms, seed
         'The images do not fit the camera motion ''%s'' well. The panorama may be distorted.', opts.CameraMotion);
 end
 
-function cameras = chooseFlatModel(input, pairs, imageSizes, initialTforms, seed, N, numMatches, opts)
+function cameras = chooseFlatModel(input, pairs, imageSizes, seed, opts)
     % CHOOSEFLATMODEL Fit the four flat motions and keep the best one by BIC.
-    %   cameras = chooseFlatModel(input, pairs, imageSizes, ...
-    %       initialTforms, seed, N, numMatches, opts)
+    %   cameras = chooseFlatModel(input, pairs, imageSizes, seed, opts)
     %   A homography always fits best, but on scans without perspective its
     %   extra parameters only fit noise and make the images drift in size. The
     %   Bayesian information criterion charges log(n) for every parameter:
@@ -471,14 +487,11 @@ function cameras = chooseFlatModel(input, pairs, imageSizes, initialTforms, seed
     %   is kept.
     %
     % Inputs
-    %   input         - pipeline options struct
-    %   pairs         - struct array of image pairs from buildPairs
-    %   imageSizes    - Nx3 array [height width channels]
-    %   initialTforms - NxN cell array of pairwise homographies (j -> i)
-    %   seed          - index of the reference image
-    %   N             - number of images
-    %   numMatches    - NxN matrix of match counts
-    %   opts          - parsed bundleAdjustmentRKfFast options
+    %   input      - settings struct
+    %   pairs      - struct array of image pairs (i, j, H, Ui, Uj)
+    %   imageSizes - Nx3 array [height width channels]
+    %   seed       - index of the reference image
+    %   opts       - bundleAdjustmentRKfFast options
     %
     % Outputs
     %   cameras - 1xN struct array with H2refined set and isPlanar = true
@@ -487,10 +500,7 @@ function cameras = chooseFlatModel(input, pairs, imageSizes, initialTforms, seed
         input (1, 1) struct
         pairs (1, :) struct
         imageSizes (:, 3) double {mustBeFinite}
-        initialTforms (:, :) cell
         seed (1, 1) double {mustBeInteger, mustBePositive}
-        N (1, 1) double {mustBeInteger, mustBePositive}
-        numMatches (:, :) double {mustBeFinite, mustBeNonnegative}
         opts (1, 1) struct
     end
 
@@ -502,8 +512,7 @@ function cameras = chooseFlatModel(input, pairs, imageSizes, initialTforms, seed
     candidates = cell(1, 4);
     cost = zeros(1, 4);
     for k = 1:4
-        [candidates{k}, info] = switchToPlanar(input, pairs, imageSizes, initialTforms, ...
-            seed, N, numMatches, opts, models{k});
+        [candidates{k}, info] = switchToPlanar(input, pairs, imageSizes, seed, opts, models{k});
         cost(k) = info.cost;
     end
 
@@ -518,23 +527,19 @@ function cameras = chooseFlatModel(input, pairs, imageSizes, initialTforms, seed
         strjoin(compose('%s %.0f', string(models(:)), bic(:) - min(bic)), ', '));
 end
 
-function [cameras, info] = switchToPlanar(input, pairs, imageSizes, initialTforms, seed, N, numMatches, opts, model)
+function [cameras, info] = switchToPlanar(input, pairs, imageSizes, seed, opts, model)
     % SWITCHTOPLANAR Run bundle adjustment with a flat-scene model.
-    %   [cameras, info] = switchToPlanar(input, pairs, imageSizes, ...
-    %       initialTforms, seed, N, numMatches, opts, model)
+    %   [cameras, info] = switchToPlanar(input, pairs, imageSizes, seed, opts, model)
     %   Re-initialises the cameras and refines the transforms of the images to
     %   the canvas with bundleAdjustmentHFast.
     %
     % Inputs
-    %   input         - pipeline options struct
-    %   pairs         - struct array of image pairs from buildPairs
-    %   imageSizes    - Nx3 array [height width channels]
-    %   initialTforms - NxN cell array of pairwise homographies (j -> i)
-    %   seed          - index of the reference image
-    %   N             - number of images
-    %   numMatches    - NxN matrix of match counts
-    %   opts          - parsed bundleAdjustmentRKfFast options
-    %   model         - 'projective' | 'affine' | 'similarity' | 'translation'
+    %   input      - settings struct
+    %   pairs      - struct array of image pairs (i, j, H, Ui, Uj)
+    %   imageSizes - Nx3 array [height width channels]
+    %   seed       - index of the reference image
+    %   opts       - bundleAdjustmentRKfFast options
+    %   model      - 'projective' | 'affine' | 'similarity' | 'translation'
     %
     % Outputs
     %   cameras - 1xN struct array with H2refined and flatMotion set and
@@ -545,28 +550,19 @@ function [cameras, info] = switchToPlanar(input, pairs, imageSizes, initialTform
         input (1, 1) struct
         pairs (1, :) struct
         imageSizes (:, 3) double {mustBeFinite}
-        initialTforms (:, :) cell
         seed (1, 1) double {mustBeInteger, mustBePositive}
-        N (1, 1) double {mustBeInteger, mustBePositive}
-        numMatches (:, :) double {mustBeFinite, mustBeNonnegative}
         opts (1, 1) struct
         model (1, :) char
     end
 
-    inP = input;
-    inP.cameraMotion = 'auto';                % the chained homographies (H2seed) are needed
-    cameras = initializeCameraMatrices(inP, pairs, imageSizes, ...
-        initialTforms, seed, N, numMatches);
-    [H2refined, info] = bundleAdjustmentHFast(inP, pairs, N, seed, 'G0', {cameras(:).H2seed}, ...
-        'Model', model, ...
-        'MaxIters', opts.MaxLMIters, 'Huber', opts.SigmaHuber, ...
-        'UseLSQ', false, 'Verbose', opts.Verbose, ...
-        'ImageSizes', imageSizes, 'OneDirection', true, ...
-        'MaxMatches', opts.MaxMatches, 'SubsampleMode', 'random');
+    cameras = initializeCameraMatrices(input, pairs, imageSizes, seed);
+    [H2refined, info] = bundleAdjustmentHFast(pairs, imageSizes, seed, {cameras.H2seed}, ...
+        Model = model, MaxIters = opts.MaxLMIters, Huber = opts.SigmaHuber, ...
+        MaxMatches = opts.MaxMatches, Verbose = opts.Verbose);
     [cameras.H2refined] = H2refined{:};
     [cameras.isPlanar] = deal(true);          % renderPanorama uses the planar path
 
-    switch model                              % same names as input.cameraMotion
+    switch model                              % same names as input.panorama.cameraMotion
         case 'projective', flatMotion = 'planarPerspective';
         case 'affine', flatMotion = 'planarSkew';
         case 'similarity', flatMotion = 'planar';
@@ -725,7 +721,7 @@ function cams = applyDelta(cams, delta, camList, pidx, paper)
         end
         f = max(cams(c).f + delta(pidx(c, 4)), 1);
         cams(c).f = f;
-        cams(c).K = [f, 0, cams(c).cx; 0, f, cams(c).cy; 0, 0, 1];
+        cams(c).K = intrinsicMatrix(f, cams(c).cx, cams(c).cy);
     end
 end
 
@@ -1105,83 +1101,6 @@ function e = findEdge(edges, a, b)
     e = find(([edges.i] == min(a, b)) & ([edges.j] == max(a, b)), 1);
 end
 
-function pairs = buildPairs(numMatches, matches, keypoints, initialTforms)
-    % BUILDPAIRS Collect the matched points of all linked image pairs.
-    %   pairs = buildPairs(numMatches, matches, keypoints, initialTforms)
-    %   The pairs are also the input of initializeCameraMatrices.
-    %
-    % Inputs
-    %   numMatches    - NxN matrix of match counts (upper triangle is used)
-    %   matches       - NxN cell array; matches{i,j} is Mx2 [index_i index_j]
-    %   keypoints     - cell array of N keypoint arrays, rows [x y]
-    %   initialTforms - NxN cell array of pairwise homographies (j -> i)
-    %
-    % Outputs
-    %   pairs - 1xE struct array with fields i, j, Ui, Uj, Hij
-
-    arguments
-        numMatches (:, :) double {mustBeFinite, mustBeNonnegative}
-        matches (:, :) cell
-        keypoints cell {mustBeVector}
-        initialTforms (:, :) cell
-    end
-
-    N = numel(keypoints);
-    upperIdx = triu(true(N), 1);
-    linearIdx = find(upperIdx);
-    validLinearIdx = linearIdx(numMatches(linearIdx) ~= 0);
-    nPairs = numel(validLinearIdx);
-    if nPairs == 0
-        pairs = struct('i', {}, 'j', {}, 'Ui', {}, 'Uj', {}, 'Hij', {});
-        return;
-    end
-    [validI, validJ] = ind2sub([N, N], validLinearIdx);
-    pairs(nPairs) = struct('i', [], 'j', [], 'Ui', [], 'Uj', [], 'Hij', []);
-    for k = 1:nPairs
-        i = validI(k); j = validJ(k);
-        Mij = matches{i, j};
-        pairs(k).i = i;
-        pairs(k).j = j;
-        pairs(k).Ui = keypoints{i}(Mij(:, 1), :);
-        pairs(k).Uj = keypoints{j}(Mij(:, 2), :);
-        pairs(k).Hij = initialTforms{i, j};
-    end
-end
-
-function cameras = prepareCameraCache(cameras, imageSizes)
-    % PREPARECAMERACACHE Add the principal point (cx, cy) to each camera.
-    %   cameras = prepareCameraCache(cameras, imageSizes)
-    %   Uses the principal point in K when present, otherwise the image center.
-    %
-    % Inputs
-    %   cameras    - 1xN struct array from initializeCameraMatrices
-    %   imageSizes - NxM array, rows [height width ...]
-    %
-    % Outputs
-    %   cameras - cameras with fields cx, cy set and K rebuilt from f
-
-    arguments
-        cameras (1, :) struct
-        imageSizes (:, :) double {mustBeFinite}
-    end
-
-    for i = 1:numel(cameras)
-        if ~isfield(cameras(i), 'cx') || isempty(cameras(i).cx)
-            if isfield(cameras(i), 'K') && ~isempty(cameras(i).K)
-                cx = cameras(i).K(1, 3); cy = cameras(i).K(2, 3);
-            else
-                cx = imageSizes(i, 2) / 2; cy = imageSizes(i, 1) / 2;
-            end
-            cameras(i).cx = cx;
-            cameras(i).cy = cy;
-            if isfield(cameras(i), 'f') && ~isempty(cameras(i).f)
-                f = cameras(i).f;
-                cameras(i).K = [f, 0, cx; 0, f, cy; 0, 0, 1];
-            end
-        end
-    end
-end
-
 function Rnew = rotationFromRaysMulti(edges, newCam, nbrs, cams)
     % ROTATIONFROMRAYSMULTI Rotation of a new camera from its matched rays.
     %   Rnew = rotationFromRaysMulti(edges, newCam, nbrs, cams)
@@ -1226,43 +1145,5 @@ function Rnew = rotationFromRaysMulti(edges, newCam, nbrs, cams)
         nTot = nTot + size(Un, 2);
     end
     if nTot < 3 || ~all(isfinite(B(:))), Rnew = []; return; end
-    [U, ~, V] = svd(B);
-    Rnew = U * diag([1, 1, sign(det(U * V.'))]) * V.';
-end
-
-function K = buildIntrinsicMatrix(f, imageSize)
-    % BUILDINTRINSICMATRIX Intrinsic matrix with the principal point at the center.
-    %   K = buildIntrinsicMatrix(f, imageSize)
-    %
-    % Inputs
-    %   f         - focal length in pixels
-    %   imageSize - [height width]
-    %
-    % Outputs
-    %   K - 3x3 intrinsic matrix
-
-    arguments
-        f (1, 1) double {mustBeFinite, mustBePositive}
-        imageSize (1, 2) double {mustBeFinite, mustBePositive}
-    end
-
-    K = [f, 0, imageSize(2) / 2; 0, f, imageSize(1) / 2; 0, 0, 1];
-end
-
-function R = projectToSO3(M)
-    % PROJECTTOSO3 Project a 3x3 matrix to the nearest proper rotation.
-    %   R = projectToSO3(M)
-    %
-    % Inputs
-    %   M - 3x3 matrix
-    %
-    % Outputs
-    %   R - closest rotation matrix, det(R) = +1
-
-    arguments
-        M (3, 3) double {mustBeFinite}
-    end
-
-    [U, ~, V] = svd(M);
-    R = U * diag([1, 1, sign(det(U * V'))]) * V';
+    Rnew = projectToSO3(B);
 end

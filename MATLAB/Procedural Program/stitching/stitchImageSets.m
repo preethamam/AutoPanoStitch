@@ -1,0 +1,91 @@
+function stitchImageSets(input, folders, selected)
+    %STITCHIMAGESETS Stitch several image sets, one by one or at the same time.
+    %
+    % Syntax
+    %   stitchImageSets(input, folders, selected)
+    %
+    % Description
+    %   With input.parallel.imageSets = 1, the sets are stitched one after another,
+    %   and each uses all workers. Otherwise small sets are stitched at the same
+    %   time, one per worker. Sets with more than input.parallel.largeSet images are
+    %   always stitched alone, after the small ones.
+    %
+    % Inputs
+    %   input    - Settings struct (see inputs.m). Uses parallel.
+    %   folders  - String array with the folders of all image sets.
+    %   selected - Numbers of the sets to stitch (positions in folders).
+    %
+    % Notes
+    %   - Sets stitched at the same time print their messages together when they are
+    %     done, use one GPU each and are not displayed. If one of them fails, a
+    %     warning is printed and the others continue.
+    %
+    % See also: main, stitchImageSet
+
+    arguments
+        input (1, 1) struct
+        folders (:, 1) string
+        selected (1, :) double {mustBeInteger, mustBePositive}
+    end
+
+    atOnce = input.parallel.imageSets;
+    if strcmpi(atOnce, 'auto'), atOnce = 2 * max(1, gpuDeviceCount); end
+    small = [];
+
+    if atOnce > 1
+        numImages = arrayfun(@(folder) numel(imageDatastore(folder).Files), folders(selected));
+        [numImages, order] = sort(numImages, 'descend'); % long ones first
+        small = reshape(selected(order(numImages <= input.parallel.largeSet)), 1, []);
+        selected = setdiff(selected, small, 'stable');
+    end
+
+    if ~isempty(small)
+        threads = max(1, floor(maxNumCompThreads / atOnce));
+        reports = parallel.pool.DataQueue;
+        afterEach(reports, @(text) fprintf('%s', text));
+
+        parfor (k = 1:numel(small), atOnce)
+            send(reports, stitchOnWorker(input, folders(small(k)), small(k), threads));
+        end
+
+    end
+
+    for number = selected
+        stitchImageSet(input, folders(number), number);
+    end
+
+end
+
+function text = stitchOnWorker(input, folder, number, threads)
+    % STITCHONWORKER Stitch one set on a worker and collect its messages.
+    %   text = stitchOnWorker(input, folder, number, threads)
+    %
+    % Inputs
+    %   input   - settings struct
+    %   folder  - folder of the image set
+    %   number  - number of the set
+    %   threads - number of computational threads for this worker
+    %
+    % Outputs
+    %   text - command window output of the set
+
+    arguments
+        input (1, 1) struct
+        folder (1, 1) string
+        number (1, 1) double
+        threads (1, 1) double
+    end
+
+    input.parallel.maxGPUs = 1;
+    input.output.show = false;
+    previous = maxNumCompThreads(threads); % workers start with one thread
+    restore = onCleanup(@() maxNumCompThreads(previous));
+
+    try
+        text = evalc('stitchImageSet(input, folder, number)');
+    catch ME
+        text = sprintf('Warning: image set %d (%s) failed: %s\n\n', number, folder, ...
+            getReport(ME, 'extended', 'hyperlinks', 'off'));
+    end
+
+end

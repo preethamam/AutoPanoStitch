@@ -9,7 +9,7 @@ function motion = usedCameraMotion(cameraMotion, cameras)
     %   motion that the bundle adjustment detected.
     %
     % Inputs
-    %   cameraMotion - input.cameraMotion.
+    %   cameraMotion - input.panorama.cameraMotion.
     %   cameras      - Camera struct array of the panorama. Reads isPlanar and,
     %                  for flat scenes, flatMotion of the first camera.
     %
@@ -17,7 +17,7 @@ function motion = usedCameraMotion(cameraMotion, cameras)
     %   motion - 'rotating' | 'planar' | 'planarSkew' | 'planarPerspective' |
     %            'translation'.
     %
-    % See also: displayPanorama, cropNsavePanorama, bundleAdjustmentRKfFast
+    % See also: displayPanorama, savePanorama, bundleAdjustmentRKfFast
 
     arguments
         cameraMotion {mustBeTextScalar}
