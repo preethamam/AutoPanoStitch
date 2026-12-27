@@ -19,7 +19,7 @@ node_modules
 *.PDF
 *.asv
 *.dll
-!MATLAB/functional/mex/opencv_world4120.dll
+!/opencv_world4120.dll
 
 # CMake files
 !CMakeLists.txt
@@ -27,9 +27,10 @@ node_modules
 # Build output
 C++/build*/
 C++/vcpkg_installed/
-MATLAB/oop/toolbox/derived/
 MATLAB/oop/release/
 !MATLAB/oop/license.txt
+!MATLAB/oop/images/*.png
+!MATLAB/oop/images/Church/*.jpg
 
 # Python
 __pycache__/

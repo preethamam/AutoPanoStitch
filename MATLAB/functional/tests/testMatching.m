@@ -66,7 +66,7 @@ function testFewFeatures(testCase)
         verifyNumElements(testCase, components, numel(counts));
     end
 
-    if isfile(which('opencv_world4120.dll')) % global matching needs the DLL
+    if isfile(loadOpenCV()) % global matching needs the DLL
         pairs = featureMatchingGlobal(input, images);
         [~, ~, components] = evalc('imageMatching(input, images, pairs)');
         verifyNumElements(testCase, components, numel(counts));

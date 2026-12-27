@@ -246,13 +246,13 @@ In these examples, AutoPanoStitch is the most reliable of the four. They were ch
 | Version          | Folder              | State             |
 | ---------------- | ------------------- | ----------------- |
 | MATLAB, functional | `MATLAB/functional` | finished          |
-| MATLAB, object-oriented | `MATLAB/oop`   | planned           |
+| MATLAB, object-oriented | `MATLAB/oop`   | finished          |
 | Python           | `Python`            | planned           |
 | C++              | `C++`               | planned; the build files are ready |
 
 # Requirements
 
-For the MATLAB version:
+For both MATLAB versions:
 
 * MATLAB (developed and tested with R2025b)
 * Computer Vision Toolbox
@@ -280,10 +280,10 @@ You can download the whole Generic folder datasets in [AutoPanoStitch Stitching 
 
 Features can be matched in two ways:
 
-* Global (`input.matching.pairwise = false`): matches the features of all images together, as in AutoStitch. `input.matching.k` applies only to this mode. It uses compiled MEX files for 64-bit Windows and needs `opencv_world4120.dll`. The DLL (about 61 MB, from [OpenCV 4.12.0](https://github.com/opencv/opencv/releases/tag/4.12.0)) is in `MATLAB/functional/mex` and is stored with [Git LFS](https://git-lfs.com):
+* Global (`input.matching.pairwise = false`, default): matches the features of all images together, as in AutoStitch. `input.matching.k` applies only to this mode. It uses compiled MEX files for 64-bit Windows and needs `opencv_world4120.dll`. The DLL (about 61 MB, from [OpenCV 4.12.0](https://github.com/opencv/opencv/releases/tag/4.12.0)) is in the root folder of the project, once for all versions, and is stored with [Git LFS](https://git-lfs.com):
   * Cloning: install Git LFS before you clone. In an existing clone, run `git lfs install` and then `git lfs pull`.
-  * Downloading a ZIP file: check the size of `opencv_world4120.dll` in `MATLAB/functional/mex`. It should be about 61 MB. If it is only about 130 bytes, it is a placeholder: download the DLL from the assets of [release 3.2.3](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch-MATLAB/releases/tag/3.2.3) and replace the placeholder with it.
-* Pairwise (`input.matching.pairwise = true`, default): matches the images pair by pair and needs no extra files. Use it on macOS and Linux, or if you do not want to download the DLL.
+  * Downloading a ZIP file: check the size of `opencv_world4120.dll` in the root folder of the project. It should be about 61 MB. If it is only about 130 bytes, it is a placeholder: download the DLL from the assets of [release 3.2.3](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch-MATLAB/releases/tag/3.2.3) and replace the placeholder with it.
+* Pairwise (`input.matching.pairwise = true`): matches the images pair by pair and needs no extra files. Use it on macOS and Linux, or if you do not want to download the DLL.
 
 Below is the full `inputs.m` with its default values. Apart from the folders, you can keep the defaults and change them only if needed.
 
@@ -311,7 +311,7 @@ else
 end
 
 input.files.subfolder = '';                             % Folder inside imageFolder that holds the image sets | '' - imageFolder itself
-input.files.saveFolder = '..\..\..\..\..\..\..\Team Work\Team CrackSTITCH\Results\AutoPanoStitch\MATLAB Procedural Program\Spherical 1 - MyTforms Maxmatches 500 MaxIter 100 Fglobal';
+input.files.saveFolder = '..\..\..\..\..\..\..\Team Work\Team CrackSTITCH\Results\AutoPanoStitch\MATLAB Functional Program\Spherical 1 - MyTforms Maxmatches 500 MaxIter 100 Fglobal';
 input.files.writeLog = true;                            % Write command window output to log.txt: true | false
 
 %% Parallel computing
@@ -348,7 +348,7 @@ input.features.edgeThreshold = 6;                       % Edge threshold, specif
 
 %% Feature matching
 %--------------------------------------------------------------------------
-input.matching.pairwise = true;                         % true - match features by pairwise images | false - globally (needs opencv_world4120.dll)
+input.matching.pairwise = false;                         % true - match features by pairwise images | false - globally (needs opencv_world4120.dll)
 input.matching.maxRatio = 0.6;                          % Ratio test, in the range (0,1]
 % Pairwise matching only
 input.matching.useMATLAB = true;                        % true - MATLAB's matchFeatures (very fast) | false - matchFeaturesScratch
@@ -486,6 +486,70 @@ input.output.whiteRange = 250;                          % Smallest bright pixel 
 ## Tests
 
 To check the program after a change, run `runAllTests` in the folder `MATLAB/functional/tests`. The tests take one to two minutes, need no image sets and write only to a temporary folder.
+
+# Object-oriented MATLAB version
+
+`MATLAB/oop` contains the same program as a MATLAB toolbox made of classes. With the same feature matches and random numbers, its panoramas are identical to those of the functional version, and it takes the same time.
+
+## Installation
+
+It needs the MATLAB release and toolboxes listed under [Requirements](#requirements). A GPU is optional: matching, warping and blending use every GPU that the Parallel Computing Toolbox supports, and the CPU if there is none. It was tested on 64-bit Windows.
+
+There is no released toolbox file yet. Clone the repository. To run `main.m`, nothing else is needed. To use the classes in your own code, either
+
+* open the project `MATLAB/oop/AutoPanoStitch.prj` in MATLAB, which sets the path, or
+* create the toolbox file with `buildtool package` (see below) and open `release/AutoPanoStitch.mltbx` in MATLAB to install it. Then enter `openDemo` and click **Run** in `main.m` to stitch the three example images; the panorama is shown and saved in the folder `AutoPanoStitch Panoramas` inside your MATLAB folder. The first `openDemo` copies the demo to the folder `AutoPanoStitch Demo` inside your MATLAB folder. Change `inputs.m` there as you like: later calls open your copy and never replace it.
+
+Global matching is the default and needs `opencv_world4120.dll`. On macOS and Linux, or without the DLL, set `settings.Matching.Pairwise = true`. In the repository, it is in the root folder and stored with Git LFS, as described [above](#run-the-matlab-version). The toolbox file contains its own copy, so that an installed toolbox needs no download.
+
+## Usage
+
+The quickest way is the same as in the functional version: set the folders in `MATLAB/oop/inputs.m`, open `MATLAB/oop/main.m` and click **Run**. `inputs.m` lists all settings, and `selected` in `main.m` the numbers of the image sets to stitch.
+
+In your own code:
+
+```matlab
+settings = autopanostitch.Settings();              % default values
+settings.Files.SaveFolder = "C:\Panoramas";        % must be set, unless Output.Save = false
+settings.Panorama.Projection = ["planar", "spherical"];
+
+stitcher = autopanostitch.Stitcher(settings);
+panoramas = stitcher.stitch("C:\Pictures\Church"); % one folder of images
+```
+
+`panoramas` holds the cameras and pictures; without the output argument, the pictures are only saved. To stitch many folders, several at the same time:
+
+```matlab
+folders = autopanostitch.Stitcher.imageFolders("C:\Pictures"); % one subfolder per image set
+failed = stitcher.stitchAll(folders);              % or stitchAll(folders, [3 7 12])
+```
+
+An image set that fails gives a warning, and the others continue. The scripts `stitchImageFolder` and `stitchAllImageSets` in `toolbox/examples` do the same: set the folders at the top of the script and click **Run**.
+
+The settings have the same groups, names and defaults as in `inputs.m`, but every name starts with a capital letter: `input.matching.maxRatio` is `settings.Matching.MaxRatio`. A wrong value gives an error that lists the allowed ones. `help autopanostitch.Settings` explains all settings, and `help autopanostitch.settings.Matching` those of one group. These points differ from the functional version:
+
+* `Files.ImageFolder` and `Files.SaveFolder` are empty by default; `inputs.m` sets them.
+* `Verification.Seed` is new. RANSAC and MLESAC use one stream of random numbers per image pair, made from this number, so the same matches always give the same panorama.
+* The colors of the image outlines are the same in every run.
+* `Files.LogFolder` is new: the folder for `log.txt`. `inputs.m` sets it to the folder of `main.m`; if it is empty, the log is saved in `Files.SaveFolder`.
+
+## Build and compile
+
+Run these commands in the folder `MATLAB/oop`:
+
+| Command | Task |
+| ------- | ---- |
+| `buildtool` | check the code and run the tests |
+| `buildtool check` | only check the code |
+| `buildtool package` | check, test and create `release/AutoPanoStitch.mltbx`: classes, MEX functions, OpenCV DLL, license, examples and the demo with default settings. Your own folders and settings in `main.m`, `inputs.m` and `stitchAllImageSets.m` stay out of it, and the finished file is checked for completeness |
+| `buildtool mex` | compile the MEX functions for binary features |
+| `buildtool mex(OpenCV="C:\opencv\build")` | compile the MEX function of global matching as well |
+
+The compiled MEX functions for 64-bit Windows are in the repository, so `buildtool mex` is only needed after a change of the C++ code. It needs a C++ compiler that MATLAB supports, and OpenCV 4.12 for global matching. It does not download anything. The two `mex` commands have not been tested yet.
+
+## Tests
+
+`buildtool test` runs all tests in two to three minutes. They need no image sets and write only to temporary folders. Tests of the GPU are skipped on computers without one.
 
 # Compile and run the C++ version
 
@@ -683,7 +747,7 @@ Below are some samples from the datasets. There are 150+ `panorama` or `image st
 ## Known issues
 
 1. **Large image sets are slow to align.** Bundle adjustment is vectorized but incremental: images are added one at a time, and all cameras are optimized again after each one. The bundle adjusters of PTGui and AutoStitch are faster, but they cannot be customized.
-2. **The feature matching written from scratch is slower than MATLAB's.** This applies to pairwise matching with `input.matching.useMATLAB = false`. The default settings (`input.matching.pairwise = true` and `input.matching.useMATLAB = true`) match on the GPU, or with MATLAB's faster `matchFeatures` if there is none.
+2. **The feature matching written from scratch is slower than MATLAB's.** This applies to pairwise matching with `input.matching.useMATLAB = false`. With the default `input.matching.useMATLAB = true`, pairwise matching runs on the GPU, or with MATLAB's faster `matchFeatures` if there is none.
 3. **Difficult image sets can still show artifacts.** The artifacts that earlier releases left in about 6-8% of the panoramas from the [AutoPanoStitch Stitching Datasets Compilation](https://1drv.ms/f/s!AlFYM4jwmzqrtaBpxVMpJegvN9QVZw?e=UIaYug) are fixed. These can still cause artifacts in difficult image sets:
    * Parallax: when the camera moves between the shots, near and far objects shift by different amounts, and no homography or rotation-only camera model can align both. Objects then look broken at the seams or, with `input.blending.seamFinder = 'none'`, appear twice.
    * Lens distortion: it is not modeled, so small misalignments can remain.
@@ -697,7 +761,10 @@ Below are some samples from the datasets. There are 150+ `panorama` or `image st
 ## Version history
 
 * Unreleased changes:
+  * Global matching is now the default (`input.matching.pairwise = false`). Set it to `true` on macOS and Linux, or to do without the OpenCV DLL.
   * The folder `MATLAB/Procedural Program` is now `MATLAB/functional`, and `MATLAB/Object-Oriented Program` is `MATLAB/oop`.
+  * New object-oriented MATLAB version in `MATLAB/oop`, see [Object-oriented MATLAB version](#object-oriented-matlab-version).
+  * `opencv_world4120.dll` is now in the root folder of the project, once for all versions, instead of `MATLAB/functional/mex`.
   * Build files for the planned C++ version, see [Compile and run the C++ version](#compile-and-run-the-c-version).
   * The settings in `inputs.m` are grouped by stage and have clearer names, see the table below. An `inputs.m` from an older release does not work any more. The defaults are the same. On/off settings are `true` or `false` instead of 1 or 0.
   * Faster: RANSAC computes its trials in batches (image matching takes 3-6 times less time on larger sets), images are loaded and searched for features in one step, and the block gains of the seams and the filter of global matching are vectorized. With the same feature matches and random numbers, the panoramas are the same as before.
@@ -840,6 +907,8 @@ note = {Condition assessment, Crack localization, Crack change detection, Synthe
 # Licensing
 
 The original implementation of the automatic panaroma stitching by Dr. Matthew Brown was written in C++ and licensed under the University of British Columbia. This is being programmed and made available to public for academic and research purposes only. Please cite the relevant citations as provided in the main file.
+
+Global matching uses [OpenCV](https://opencv.org) 4.12 (Apache License 2.0). The licenses of OpenCV and its components are in the file `OPENCV_LICENSES` next to the compiled MEX functions.
 
 # Acknowledgements
 

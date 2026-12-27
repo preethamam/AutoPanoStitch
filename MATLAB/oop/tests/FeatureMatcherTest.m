@@ -1,0 +1,124 @@
+classdef FeatureMatcherTest < SyntheticTestCase
+    %FEATUREMATCHERTEST Tests of the feature matching.
+
+    properties
+        % Two sets of descriptors that share their first 300 features
+        First
+        Second
+    end
+
+    properties (TestParameter)
+        search = {'pca2nn', 'kdtree', 'subsetpdist2'}
+        partSize = struct('automatic', [], 'small', 50000)
+    end
+
+    methods (TestClassSetup)
+        function startWorkers(testCase)
+            % A small pool starts much faster than one with all workers
+            testCase.openPool();
+        end
+    end
+
+    methods (TestMethodSetup)
+        function createDescriptors(testCase)
+            % The same random numbers in every test
+            rng(1);
+            testCase.First = single(rand(800, 64));
+            testCase.Second = [testCase.First(1:300, :) + 0.02 * randn(300, 64, 'single'); rand(500, 64, 'single')];
+        end
+    end
+
+    methods (Test)
+        function testGpuEqualsExhaustive(testCase, partSize)
+            % The GPU gives the matches of matchFeatures, also when computed in parts
+            testCase.assumeGreaterThan(gpuDeviceCount, 0);
+            matcher = autopanostitch.internal.GpuMatcher(testCase.matchingSettings());
+            matcher.PartSize = partSize;
+            expected = testCase.expectedMatches();
+            testCase.verifyEqual(testCase.matchBoth(matcher), expected);
+            testCase.verifyGreaterThan(size(expected, 1), 250);
+        end
+
+        function testSwitchPositions(testCase)
+            % Library and own code agree with the exhaustive search. A random pair at the
+            % limit of the ratio test may be accepted by only one of them
+            settings = testCase.quietSettings();
+            settings.Matching = testCase.matchingSettings();
+            settings.Matching.UseGPU = false;
+
+            for useMATLAB = [true, false]
+                settings.Matching.UseMATLAB = useMATLAB;
+                matcher = autopanostitch.FeatureMatcher.create(settings);
+                matches = testCase.matchBoth(matcher);
+                testCase.verifyLessThanOrEqual(size(setxor(matches, testCase.expectedMatches(), 'rows'), 1), 1);
+                testCase.verifyTrue(all(ismember([1:300; 1:300]', matches, 'rows')));
+            end
+        end
+
+        function testOwnSearches(testCase, search)
+            % All searches find most of the shared features and no wrong pairs
+            settings = testCase.matchingSettings();
+            settings.Method = 'Approximate';
+            settings.NearestNeighbor = search;
+            settings.MaxRatio = 0.6;
+            matches = testCase.matchBoth(autopanostitch.internal.OwnMatcher(settings));
+            testCase.verifyGreaterThan(size(matches, 1), 250);
+            testCase.verifyGreaterThan(mean(matches(:, 1) == matches(:, 2)), 0.99);
+        end
+
+        function testBinaryFeatures(testCase)
+            % The compiled Hamming search agrees with matchFeatures
+            bits = randi([0 255], 400, 64, 'uint8');
+            other = [bits(1:200, :); randi([0 255], 300, 64, 'uint8')];
+            other(1:200, 1:4) = randi([0 255], 200, 4, 'uint8');
+            testCase.First = binaryFeatures(bits); testCase.Second = binaryFeatures(other);
+            settings = testCase.matchingSettings();
+            matches = testCase.matchBoth(autopanostitch.internal.OwnMatcher(settings));
+            testCase.verifyEqual(matches, testCase.expectedMatches());
+            testCase.verifyEqual(matches, [1:200; 1:200]');
+        end
+
+        function testUnique(testCase)
+            % No feature is used twice
+            settings = testCase.matchingSettings();
+            settings.MaxRatio = 1; settings.Threshold = 100;
+            testCase.Second = [testCase.Second; testCase.Second(1:50, :) + 0.05];
+            matches = testCase.matchBoth(autopanostitch.internal.OwnMatcher(settings));
+            testCase.verifyEqual(numel(unique(matches(:, 1))), size(matches, 1));
+            testCase.verifyEqual(numel(unique(matches(:, 2))), size(matches, 1));
+        end
+
+        function testGlobalMatching(testCase)
+            % The search over all images finds the shared features
+            testCase.assumeTrue(ispc, 'The MEX function is compiled for Windows.');
+            settings = testCase.quietSettings();
+            settings.Matching.Pairwise = false;
+            matches = testCase.matchBoth(autopanostitch.FeatureMatcher.create(settings));
+            testCase.verifyGreaterThan(size(matches, 1), 250);
+            testCase.verifyGreaterThan(mean(matches(:, 1) == matches(:, 2)), 0.99);
+        end
+    end
+
+    methods (Access = private)
+        function settings = matchingSettings(~)
+            % Settings of the comparisons with matchFeatures
+            settings = autopanostitch.settings.Matching();
+            settings.Pairwise = true;
+            settings.Method = 'Exhaustive';
+            settings.Threshold = 10;
+            settings.MaxRatio = 0.7;
+        end
+
+        function matches = matchBoth(testCase, matcher)
+            % Match the two images and sort the matches
+            images = testCase.imagesFrom({zeros(0, 2), zeros(0, 2)}, {testCase.First, testCase.Second}, [100 100]);
+            matches = sortrows(double(matcher.match(images).Matches));
+        end
+
+        function matches = expectedMatches(testCase)
+            % Matches of matchFeatures with the same settings
+            matches = sortrows(double(matchFeatures(testCase.First, testCase.Second, ...
+                'Method', 'Exhaustive', 'MatchThreshold', 10, 'MaxRatio', 0.7, 'Unique', true)));
+        end
+    end
+end

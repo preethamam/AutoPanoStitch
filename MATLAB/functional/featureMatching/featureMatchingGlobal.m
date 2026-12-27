@@ -125,6 +125,7 @@ function neighbors = searchNeighbors(pool, isBinary, options)
         search = {'flann'};
     end
 
+    loadOpenCV();
     [index, distance] = flann_knn_win(pool, pool, options.k, search{:});
     neighbors = struct('index', index, 'distance', distance);
 end
