@@ -679,6 +679,32 @@ To leave out the GPU code on Windows or Ubuntu, use `cpu-only` instead of `relea
 build\release\bin\autopanostitch.exe ..\inputs.yaml
 ```
 
+### Stitch all image sets
+
+Without `--sets`, the program stitches every image set in `files.imageFolder`. Check the two folders in `inputs.yaml` first, then run these commands in the folder `C++`:
+
+**Windows** (PowerShell):
+
+```powershell
+.\build\release\bin\autopanostitch.exe ..\inputs.yaml --list     # show the image sets that were found
+.\build\release\bin\autopanostitch.exe ..\inputs.yaml            # stitch all of them
+```
+
+**Ubuntu** (on macOS, use `build/cpu-only`):
+
+```bash
+./build/release/bin/autopanostitch ../inputs.yaml --list
+./build/release/bin/autopanostitch ../inputs.yaml
+```
+
+At the end, the program prints the number of failed image sets and the total runtime. The messages are also in `log.txt` in `files.logFolder`, the folder `C++` by default in `inputs.yaml`. Every run replaces `log.txt` and panoramas with the same name. Repeat single sets with their numbers from the list:
+
+```powershell
+.\build\release\bin\autopanostitch.exe ..\inputs.yaml --sets 28,54
+```
+
+### Change settings on the command line
+
 Every setting can also be given on the command line, where it replaces the one of the file:
 
 ```bash

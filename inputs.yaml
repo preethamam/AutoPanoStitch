@@ -8,7 +8,7 @@ files:
   subfolder: ""                 # Folder inside imageFolder that holds the image sets | "" - imageFolder itself
   saveFolder: ../../../../../Team Work/Team CrackSTITCH/Results/AutoPanoStitch/C++/Spherical 1 - MyTforms Maxmatches 500 MaxIter 100 Fglobal  # Folder for the panoramas
   writeLog: true                # Write the messages to log.txt: true | false
-  logFolder: ""                 # Folder for log.txt | "" - saveFolder
+  logFolder: C++                # Folder for log.txt | "" - saveFolder
 
 parallel:
   numWorkers: 0                 # Number of threads | 0 - all processors
