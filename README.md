@@ -545,7 +545,58 @@ Run these commands in the folder `MATLAB/oop`:
 | `buildtool mex` | compile the MEX functions for binary features |
 | `buildtool mex(OpenCV="C:\opencv\build")` | compile the MEX function of global matching as well |
 
-The compiled MEX functions for 64-bit Windows are in the repository, so `buildtool mex` is only needed after a change of the C++ code. It needs a C++ compiler that MATLAB supports, and OpenCV 4.12 for global matching. It does not download anything. The two `mex` commands have not been tested yet.
+The compiled MEX functions for 64-bit Windows are in the repository, so `buildtool mex` is only needed after a change of the C++ code. It needs a C++ compiler that MATLAB supports, and OpenCV 4.12 for global matching. It does not download anything.
+
+### Compile the MEX functions on Windows
+
+These steps have not been tested yet.
+
+**1. Install the compiler.** MATLAB R2025b supports Visual Studio 2017, 2019 and 2022, but not 2026. The free Build Tools for Visual Studio 2022 are enough, and other versions of Visual Studio can stay installed. Run this in PowerShell:
+
+```powershell
+winget install -e --id Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+```
+
+If you already have Visual Studio 2022, open the Visual Studio Installer instead and add the workload **Desktop development with C++**.
+
+**2. Install OpenCV 4.12.0.** It is only needed for `flannKnnMex`, the function of global matching. Download [opencv-4.12.0-windows.exe](https://github.com/opencv/opencv/releases/download/4.12.0/opencv-4.12.0-windows.exe) (about 187 MB), run it and extract it to `C:\`. This creates the folder `C:\opencv`. Use exactly this version, because the MEX function is linked to `opencv_world4120.dll`. These two files must exist:
+
+```text
+C:\opencv\build\include\opencv2\opencv.hpp
+C:\opencv\build\x64\vc16\lib\opencv_world4120.lib
+```
+
+**3. Select the compiler.** Restart MATLAB and enter:
+
+```matlab
+mex -setup C++
+```
+
+MATLAB should name Microsoft Visual C++ 2022. If it chose another compiler, such as MinGW, click the link for Visual C++ 2022: the OpenCV download cannot be linked with MinGW.
+
+**4. Compile.** In the folder `MATLAB/oop`:
+
+```matlab
+clear mex                                   % release the old MEX files
+buildtool mex(OpenCV="C:\opencv\build")     % all three MEX functions
+```
+
+`buildtool mex` without the folder compiles only the two functions for binary features and needs no OpenCV. The new files replace those in `MATLAB/oop/toolbox/derived`.
+
+**5. Check the result:**
+
+```matlab
+buildtool test
+```
+
+Then create the toolbox file again with `buildtool package`. The DLL does not have to be copied: the one in the root folder of the project is used.
+
+| Message | Solution |
+| ------- | -------- |
+| No C++ compiler is set up | repeat steps 1 and 3 |
+| No opencv_world4120.lib | give the folder `build` of OpenCV 4.12.0, not `C:\opencv` |
+| The MEX file cannot be written or is in use | close the parallel pool with `delete(gcp('nocreate'))`, enter `clear mex` or restart MATLAB, and compile again |
+| Invalid MEX-file, a module could not be found | check that `opencv_world4120.dll` in the root folder is about 61 MB; if it is only about 130 bytes, run `git lfs pull` |
 
 ## Tests
 
