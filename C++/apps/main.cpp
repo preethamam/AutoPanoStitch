@@ -11,6 +11,30 @@
 #include "autopanostitch/settings.h"
 #include "autopanostitch/stitcher.h"
 
+/**
+ * Example usage of the AutoPanoStitch application.
+ *
+ * This shows how to change the current directory, set the application path,
+ * and run the application with different options.
+ *
+ * Example commands:
+ *  cd "D:\OneDrive\Education Materials\Applications\Toolboxes\Matlab\My Functions\AutoPanoStitch\C++"
+ *  $app = "C:\Users\Preetham\AppData\Local\AutoPanoStitch\build\pc\bin\autopanostitch.exe"
+ *
+ *  & $app ..\inputs.yaml --list          # optional: show the 170 sets and their numbers
+ *  & $app ..\inputs.yaml                 # stitch all 170 sets
+ *  & $app ..\inputs.yaml --sets 28,54    # repeat single sets by number
+ *
+ *  & $app ..\inputs.yaml --group.name value   # change a setting, for example --panorama.projection planar
+ *
+ *  & $app ..\inputs.yaml --help               # show this usage text
+ *
+ *  & $app ..\inputs.yaml --group.name value   # change a setting, for example --panorama.projection planar
+ *
+ *  & $app ..\inputs.yaml --sets 1,5,8-10    # stitch only these image sets (numbers in the sorted list of folders)
+ *
+*/
+
 namespace {
 
 constexpr const char* usage = R"(Stitches the images of each folder to panoramas.
