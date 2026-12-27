@@ -128,6 +128,12 @@ function neighbors = searchNeighbors(pool, isBinary, options)
     end
 
     loadOpenCV();
+
+    if exist('flann_knn_win', 'file') ~= 3
+        error('featureMatchingGlobal:Mex', ['Global matching needs flann_knn_win, which is not compiled for this ', ...
+            'system. Compile it as described in README.md, or use input.matching.pairwise = true.']);
+    end
+
     k = min(options.k, size(pool, 1)); % FLANN stops with an error for more
     [index, distance] = flann_knn_win(pool, pool, k, search{:});
     neighbors = struct('index', index, 'distance', distance);

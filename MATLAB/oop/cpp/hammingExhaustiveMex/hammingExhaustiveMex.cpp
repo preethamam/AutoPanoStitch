@@ -1,5 +1,5 @@
-// Compile (MSVC): mex -O CXXFLAGS="\$CXXFLAGS -O3 -march=native" nearest2_hamming_exhaustive_mex.cpp
-// Compile (GCC/Clang/MinGW): mex -O CXXFLAGS="\$CXXFLAGS -O3 -march=native -std=c++11" nearest2_hamming_exhaustive_mex.cpp
+// Two nearest neighbors of binary descriptors, with one thread
+// Compile: "buildtool mex" in MATLAB/oop, see README.md
 
 #include "mex.h"
 #include <cstdint>

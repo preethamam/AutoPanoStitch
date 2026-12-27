@@ -1,85 +1,24 @@
-// OpenCV 4.12.0 based
-// Windows
-// vc16
-// mex -v flann_knn.cpp ...
-//     -I"C:\opencv\build\include" ...
-//     -L"C:\opencv\build\x64\vc16\lib" ...
-//     -lopencv_world4120
-// 
-// vc17
-// mex -v flann_knn.cpp ...
-//     -I"C:\opencv\build\include" ...
-//     -L"C:\opencv\build\x64\vc17\lib" ...
-//     -lopencv_world4120
-// 
-// 
-// Linux
-// 
-// mex -v flann_knn.cpp \
-//     CXXFLAGS="\$CXXFLAGS -std=c++14" \
-//     LDFLAGS="\$LDFLAGS -Wl,-rpath,'\$ORIGIN'" \
-//     -lopencv_world
-// 
-// macOS
-// Using opencv_world (Homebrew OpenCV)
-// mex -v flann_knn.cpp \
-//     CXXFLAGS="\$CXXFLAGS -std=c++14 -stdlib=libc++" \
-//     LDFLAGS="\$LDFLAGS -Wl,-rpath,@loader_path" \
-//     -lopencv_world
-// 
-// If OpenCV is in a non-standard location (Homebrew):
-// Intel macs:
-// -I/usr/local/include/opencv4
-// -L/usr/local/lib
-// 
-// Apple Silicon (M1/M2/M3):
-// -I/opt/homebrew/include/opencv4
-// -L/opt/homebrew/lib
-// 
-// Example: Apple Silicon
-// mex -v flann_knn.cpp \
-//     CXXFLAGS="\$CXXFLAGS -std=c++14 -stdlib=libc++" \
-//     LDFLAGS="\$LDFLAGS -Wl,-rpath,@loader_path" \
-//     -I/opt/homebrew/include/opencv4 \
-//     -L/opt/homebrew/lib \
-//     -lopencv_world
-
-// MATLAB usage
-// Non-binary descriptors
-// [nnIdxAll, nnDistAll] = flann_knn_win( ...
-//         allDesc, allDesc, Kq, 'flann', trees, checks);
-// 
-// Binary descriptors → BF or FLANN-LSH
-// [nnIdxAll, nnDistAll] = flann_knn_win( ...
-//     allDesc, allDesc, Kq, 'bf');
-// 
-// [nnIdxAll, nnDistAll] = flann_knn_win( ...
-//     allDesc, allDesc, Kq, 'flann');
-
-// Windows
-// Make sure the dll or dependency file is in the same folder level 
-// of mex file
-// flann_knn_win.mexw64 
-// opencv_world4120.dll or opencv_worldxxxx.dll
-// 
-// Unix/Linux
-// flann_knn_unix.mexa64
-// libopencv_world.so.4.12.0
-// libopencv_world.so.4.12
-// libopencv_world.so
-// 
-// macOS 
-// flann_knn.mexmaci64
-// You need one of:
-// libopencv_world.4.12.0.dylib
-// libopencv_world.4.12.dylib
-// libopencv_world.dylib
+// Nearest neighbors with FLANN or the brute-force matcher of OpenCV 4.12.0
+// Compile: "buildtool mex(OpenCV=<folder>)" in MATLAB/oop, see README.md
+//
+// Windows: needs opencv_world4120.dll at run time.
+// macOS and Linux: OpenCV is a part of the MEX file (static libraries of buildOpenCv.sh).
+//
+// Usage; the MEX file is flannKnnMex in MATLAB/oop and flann_knn_win in MATLAB/functional
+//   Non-binary descriptors, single:
+//     [index, distance] = flannKnnMex(train, query, k, 'flann', trees, checks)
+//   Binary descriptors, uint8:
+//     [index, distance] = flannKnnMex(train, query, k, 'bf')
+//     [index, distance] = flannKnnMex(train, query, k, 'flann')
 
 #include "mex.h"
 #include <opencv2/core.hpp>
 #include <opencv2/flann.hpp>
 #include <opencv2/features2d.hpp>
+#include <cstdint>
+#include <limits>
 #include <string>
+#include <vector>
 
 static std::string getString(const mxArray* arr)
 {

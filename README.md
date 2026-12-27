@@ -280,10 +280,10 @@ You can download the whole Generic folder datasets in [AutoPanoStitch Stitching 
 
 Features can be matched in two ways:
 
-* Global (`input.matching.pairwise = false`, default): matches the features of all images together, as in AutoStitch. `input.matching.k` applies only to this mode. It uses compiled MEX files for 64-bit Windows and needs `opencv_world4120.dll`. The DLL (about 61 MB, from [OpenCV 4.12.0](https://github.com/opencv/opencv/releases/tag/4.12.0)) is in the root folder of the project, once for all versions, and is stored with [Git LFS](https://git-lfs.com):
+* Global (`input.matching.pairwise = false`, default): matches the features of all images together, as in AutoStitch. `input.matching.k` applies only to this mode. It uses compiled MEX files. Those for 64-bit Windows are included; on macOS and Linux, [compile them](#compile-the-mex-functions-on-macos-and-linux) first. On Windows, it also needs `opencv_world4120.dll`. The DLL (about 61 MB, from [OpenCV 4.12.0](https://github.com/opencv/opencv/releases/tag/4.12.0)) is in the root folder of the project, once for all versions, and is stored with [Git LFS](https://git-lfs.com):
   * Cloning: install Git LFS before you clone. In an existing clone, run `git lfs install` and then `git lfs pull`.
   * Downloading a ZIP file: check the size of `opencv_world4120.dll` in the root folder of the project. It should be about 61 MB. If it is only about 130 bytes, it is a placeholder: download the DLL from the assets of [release 3.2.3](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch/releases/tag/3.2.3) and replace the placeholder with it.
-* Pairwise (`input.matching.pairwise = true`): matches the images pair by pair and needs no extra files. Use it on macOS and Linux, or if you do not want to download the DLL.
+* Pairwise (`input.matching.pairwise = true`): matches the images pair by pair and needs no extra files. Use it on macOS and Linux if you do not want to compile the MEX files, and on Windows if you do not want to download the DLL.
 
 Below is the full `inputs.m` with its default values. Apart from the folders, you can keep the defaults and change them only if needed.
 
@@ -500,7 +500,7 @@ There is no released toolbox file yet. Clone the repository. To run `main.m`, no
 * open the project `MATLAB/oop/AutoPanoStitch.prj` in MATLAB, which sets the path, or
 * create the toolbox file with `buildtool package` (see below) and open `release/AutoPanoStitch.mltbx` in MATLAB to install it. Then enter `openDemo` and click **Run** in `main.m` to stitch the three example images; the panorama is shown and saved in the folder `AutoPanoStitch Panoramas` inside your MATLAB folder. The first `openDemo` copies the demo to the folder `AutoPanoStitch Demo` inside your MATLAB folder. Change `inputs.m` there as you like: later calls open your copy and never replace it.
 
-Global matching is the default and needs `opencv_world4120.dll`. On macOS and Linux, or without the DLL, set `settings.Matching.Pairwise = true`. In the repository, it is in the root folder and stored with Git LFS, as described [above](#run-the-matlab-version). The toolbox file contains its own copy, so that an installed toolbox needs no download.
+Global matching is the default. On macOS and Linux, [compile its MEX function](#compile-the-mex-functions-on-macos-and-linux) or set `settings.Matching.Pairwise = true`. On Windows, it needs `opencv_world4120.dll`; without the DLL, use pairwise matching as well. In the repository, the DLL is in the root folder and stored with Git LFS, as described [above](#run-the-matlab-version). The toolbox file contains its own copy, so that an installed toolbox needs no download.
 
 ## Usage
 
@@ -542,10 +542,13 @@ Run these commands in the folder `MATLAB/oop`:
 | `buildtool` | check the code and run the tests |
 | `buildtool check` | only check the code |
 | `buildtool package` | check, test and create `release/AutoPanoStitch.mltbx`: classes, MEX functions, OpenCV DLL, license, examples and the demo with default settings. Your own folders and settings in `main.m`, `inputs.m` and `stitchAllImageSets.m` stay out of it, and the finished file is checked for completeness |
+| `buildtool package(Systems=["mexw64", "mexa64", "mexmaca64"])` | the same, but stop if a MEX function is missing for Windows, Linux or a Mac with an Apple chip (`mexmaci64`: Intel chip) |
 | `buildtool mex` | compile the MEX functions for binary features and the k-d tree |
 | `buildtool mex(OpenCV="C:\opencv\build")` | compile the MEX function of global matching as well |
 
-The compiled MEX functions for 64-bit Windows are in the repository, so `buildtool mex` is only needed after a change of the C++ code. It needs a C++ compiler that MATLAB supports, and OpenCV 4.12 for global matching. It does not download anything.
+The compiled MEX functions for 64-bit Windows are in the repository, so `buildtool mex` is only needed after a change of the C++ code, or on macOS and Linux. It needs a C++ compiler that MATLAB supports, and OpenCV 4.12 for global matching. It does not download anything. The finished files are also copied to `MATLAB/functional/mex`, under the names that the functional version uses.
+
+Every system needs its own MEX files, compiled on that system: `.mexw64` for Windows, `.mexa64` for Linux, `.mexmaca64` for a Mac with an Apple chip and `.mexmaci64` for one with an Intel chip. They can be in the same folder, because MATLAB picks the right ones. To create one toolbox file for several systems, collect their files in `MATLAB/oop/toolbox/derived` and run `buildtool package` with `Systems`.
 
 ### Compile the MEX functions on Windows
 
@@ -597,6 +600,34 @@ Then create the toolbox file again with `buildtool package`. The DLL does not ha
 | No opencv_world4120.lib | give the folder `build` of OpenCV 4.12.0, not `C:\opencv` |
 | The MEX file cannot be written or is in use | close the parallel pool with `delete(gcp('nocreate'))`, enter `clear mex` or restart MATLAB, and compile again |
 | Invalid MEX-file, a module could not be found | check that `opencv_world4120.dll` in the root folder is about 61 MB; if it is only about 130 bytes, run `git lfs pull` |
+
+### Compile the MEX functions on macOS and Linux
+
+The C++ code and the OpenCV script were tested on Ubuntu 24.04 with GCC 13, but not together with MATLAB. Nothing was tested on macOS yet.
+
+**1. Install the compiler, CMake and Git.** On macOS, install Xcode from the App Store, open it once, and install CMake with [Homebrew](https://brew.sh): `brew install cmake`. On Ubuntu:
+
+```bash
+sudo apt install build-essential cmake git
+```
+
+**2. Build OpenCV 4.12.0.** It is only needed for `flannKnnMex`, the function of global matching. In the folder `MATLAB/oop`:
+
+```bash
+sh cpp/flannKnnMex/buildOpenCv.sh ~/opencv-static
+```
+
+The script downloads the source code and builds the few parts that are needed as static libraries. They become a part of the MEX file, so nobody who uses it has to install OpenCV. The OpenCV packages of Homebrew and Ubuntu do not work here.
+
+**3. Compile and test.** In MATLAB, in the folder `MATLAB/oop`:
+
+```matlab
+mex -setup C++
+buildtool mex(OpenCV="~/opencv-static")     % all four MEX functions
+buildtool test
+```
+
+The approximate searches are partly random. On Ubuntu, they found slightly different matches than on Windows, but just as many correct ones.
 
 ## Tests
 
@@ -812,6 +843,15 @@ The GPUs are managed automatically:
 * **Not enough memory:** blending tries smaller tiles and then the CPU, and matching switches to the CPU with a warning.
 * **Limitation:** sets stitched at the same time do not coordinate their memory. If the GPUs fill up, use a smaller `input.parallel.imageSets`.
 
+## All image sets
+
+All 170 image sets (2-90 images each) with the MATLAB versions, with saving, global matching and several small sets at the same time (`imageSets = 'auto'`). Same PC, two runs of each version; the number of panoramas is from the latest run:
+
+| Version | Panoramas | Time |
+| ------- | --------- | ---- |
+| Functional | 192 | 1130-1331 s (about 19-22 minutes) |
+| Object-oriented | 193 | 1082-1118 s (about 18-19 minutes) |
+
 ## Speed of the C++ version
 
 Same PC, default settings, without saving the panoramas, one run or the range of several:
@@ -820,7 +860,7 @@ Same PC, default settings, without saving the panoramas, one run or the range of
 | ---------- | ------ | -------- | ---- |
 | Rio | 56 | 7530 x 1804 pixels | 6.0-7.6 s |
 | Grand Canyon 1 | 35 | 4001 x 881 pixels | 5.3-5.8 s |
-| All 170 sets, with saving | 2-90 per set | 192 panoramas | 206 s |
+| All 170 sets, with saving | 2-90 per set | 192 panoramas | 206-251 s (about 4 minutes) |
 
 About 0.6 s of each run is the start of the four GPUs.
 
@@ -941,7 +981,9 @@ Only in the C++ version:
 ## Version history
 
 * Unreleased changes:
-  * Global matching is now the default (`input.matching.pairwise = false`). Set it to `true` on macOS and Linux, or to do without the OpenCV DLL.
+  * Global matching is now the default (`input.matching.pairwise = false`). Set it to `true` to do without the MEX functions and the OpenCV DLL.
+  * The MEX functions can be compiled for macOS and Linux, which makes global matching available there, see [Compile the MEX functions on macOS and Linux](#compile-the-mex-functions-on-macos-and-linux). One toolbox file can hold those of several systems.
+  * The exhaustive search for binary features with several threads (`matchFeaturesScratch`, `'Approximate'`) is about six times as fast, with the same result.
   * The folder `MATLAB/Procedural Program` is now `MATLAB/functional`, and `MATLAB/Object-Oriented Program` is `MATLAB/oop`.
   * New object-oriented MATLAB version in `MATLAB/oop`, see [Object-oriented MATLAB version](#object-oriented-matlab-version).
   * `opencv_world4120.dll` is now in the root folder of the project, once for all versions, instead of `MATLAB/functional/mex`.

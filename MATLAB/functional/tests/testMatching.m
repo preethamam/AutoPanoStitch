@@ -44,6 +44,20 @@ function testScratchFindsTruePairs(testCase)
 
 end
 
+function testHammingThreads(testCase)
+    % The fast search (3 threads for the largest size) finds the same neighbors as the simple one
+    stream = RandStream('twister', 'Seed', 1);
+    A = randi(stream, [0 255], 4000, 33, 'uint8'); B = randi(stream, [0 255], 2500, 33, 'uint8');
+
+    for sizes = [4000 1 4000 0; 2500 2500 1 2500]
+        first = cell(1, 3); second = cell(1, 3);
+        [first{:}] = nearest2HammingExhaustiveMEX(A(1:sizes(1), :), B(1:sizes(2), :));
+        [second{:}] = nearest2HammingExhaustiveOMPMEX(A(1:sizes(1), :), B(1:sizes(2), :));
+        verifyEqual(testCase, second, first);
+    end
+
+end
+
 function testKDTree(testCase)
     % The search stops early, but finds nearly all matches of the exact search
     stream = RandStream('twister', 'Seed', 1);
@@ -79,7 +93,7 @@ function testFewFeatures(testCase)
         verifyNumElements(testCase, components, numel(counts));
     end
 
-    if isfile(loadOpenCV()) % global matching needs the DLL
+    if hasGlobalMatching()
         pairs = featureMatchingGlobal(input, images);
         [~, ~, components] = evalc('imageMatching(input, images, pairs)');
         verifyNumElements(testCase, components, numel(counts));
@@ -88,7 +102,7 @@ end
 
 function testMissingNeighbors(testCase)
     % Global matching: hashing finds fewer than k neighbors, or there are fewer features
-    assumeTrue(testCase, isfile(loadOpenCV()), 'Global matching needs the DLL.');
+    assumeTrue(testCase, hasGlobalMatching(), 'Global matching needs its MEX function and, on Windows, the DLL.');
     stream = RandStream('twister', 'Seed', 1);
     bits = randi(stream, [0 255], 60, 32, 'uint8'); numbers = rand(stream, 60, 128, 'single');
     input = defaultInput();
@@ -119,4 +133,9 @@ function testScratchIsUnique(testCase)
     matches = matchFeaturesScratch(d{1}, [d{2}; d{2}(1:50, :) + 0.05], 'MaxRatio', 1, 'MatchThreshold', 100);
     verifyEqual(testCase, numel(unique(matches(:, 1))), size(matches, 1));
     verifyEqual(testCase, numel(unique(matches(:, 2))), size(matches, 1));
+end
+
+function tf = hasGlobalMatching
+    % The MEX function of global matching is there, and on Windows also the DLL
+    tf = exist('flann_knn_win', 'file') == 3 && (~ispc || isfile(loadOpenCV()));
 end

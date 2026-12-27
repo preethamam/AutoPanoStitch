@@ -8,16 +8,21 @@ function plan = buildfile
     %   buildtool mex                   % compile the MEX functions
     %   buildtool mex(OpenCV="C:\opencv\build")   % the one of global matching as well
     %   buildtool package               % create release/AutoPanoStitch.mltbx
+    %   buildtool package(Systems=["mexw64", "mexa64", "mexmaca64"])   % for several systems
     %
     % Description
     %   The compiled MEX functions are in the repository, so "mex" is only needed after
-    %   a change of the C++ code. It downloads nothing.
+    %   a change of the C++ code or on macOS and Linux. It downloads nothing. On macOS and
+    %   Linux, cpp/flannKnnMex/buildOpenCv.sh creates the OpenCV folder. The MEX files are
+    %   also copied to MATLAB/functional/mex, if that folder exists.
     %
     %   "package" collects the toolbox in a temporary folder and adds license.txt,
     %   opencv_world4120.dll from the root folder of the repository, and the demo:
     %   main.m, inputs.m and three images. In this copy, the folders of the author are
     %   replaced and inputs.m gets the default settings. The files of the repository
-    %   are not changed. Finally, it checks that the toolbox file is complete.
+    %   are not changed. Finally, it checks that the toolbox file is complete: all MEX
+    %   functions for the systems in Systems (file extensions, default: Windows), and for
+    %   every other system either all or none of them.
     %
     % See also: buildtool
 
@@ -45,7 +50,7 @@ function mexTask(context, options)
     % Compile the MEX functions
     arguments
         context
-        options.OpenCV (1, 1) string = "" % folder with include and x64, empty: skip flannKnnMex
+        options.OpenCV (1, 1) string = "" % installed OpenCV, empty: skip flannKnnMex
     end
 
     root = context.Plan.RootFolder;
@@ -55,10 +60,10 @@ function mexTask(context, options)
     compiler = mex.getCompilerConfigurations('C++', 'Selected');
     assert(~isempty(compiler), 'autopanostitch:build:Compiler', 'No C++ compiler is set up. Run "mex -setup C++".');
 
-    if startsWith(compiler.ShortName, 'MSVC')
-        parallelFlags = {'COMPFLAGS=$COMPFLAGS /O2 /openmp'};
+    if ispc
+        parallelFlags = {};
     else
-        parallelFlags = {'CXXFLAGS=$CXXFLAGS -O3 -fopenmp', 'LDFLAGS=$LDFLAGS -fopenmp'};
+        parallelFlags = {'CXXFLAGS=$CXXFLAGS -pthread', 'LDFLAGS=$LDFLAGS -pthread'};
     end
 
     mex('-O', '-outdir', char(output), source("hammingExhaustiveMex"));
@@ -66,24 +71,59 @@ function mexTask(context, options)
     mex('-O', parallelFlags{:}, '-outdir', char(output), source("hammingParallelMex"));
 
     if options.OpenCV == ""
-        fprintf(['flannKnnMex was not compiled. It needs an OpenCV 4.12 installation:\n', ...
-            '    buildtool mex(OpenCV="C:\\opencv\\build")\n']);
+        fprintf('flannKnnMex was not compiled. It needs OpenCV 4.12: buildtool mex(OpenCV="folder"), see README.md.\n');
+    else
+        libraries = openCvFlags(options.OpenCV);
+        mex('-O', libraries{:}, '-outdir', char(output), source("flannKnnMex"));
+    end
+
+    copyToFunctional(output, fullfile(fileparts(root), 'functional', 'mex'));
+end
+
+function flags = openCvFlags(folder)
+    % Arguments of mex that link OpenCV: the DLL on Windows, static libraries elsewhere
+    assert(isfolder(folder), 'autopanostitch:build:OpenCV', 'No folder %s.', folder);
+    folder = dir(folder);
+    folder = folder(1).folder; % full name: compilers do not know "~"
+
+    if ispc
+        found = dir(fullfile(folder, 'x64', '*', 'lib', 'opencv_world4120.lib'));
+        assert(~isempty(found), 'autopanostitch:build:OpenCV', 'No opencv_world4120.lib in %s.', folder);
+        flags = {char("-I" + fullfile(folder, 'include')), ['-L', found(end).folder], '-lopencv_world4120'};
         return
     end
 
-    if ispc
-        folders = dir(fullfile(options.OpenCV, 'x64', '*', 'lib', 'opencv_world4120.lib'));
-        assert(~isempty(folders), 'autopanostitch:build:OpenCV', 'No opencv_world4120.lib in %s.', options.OpenCV);
-        paths = {char("-I" + fullfile(options.OpenCV, 'include')), ['-L', folders(end).folder], '-lopencv_world4120'};
-    else
-        paths = {char("-I" + fullfile(options.OpenCV, 'include', 'opencv4')), char("-L" + fullfile(options.OpenCV, 'lib')), '-lopencv_world'};
-    end
-
-    mex('-O', paths{:}, '-outdir', char(output), source("flannKnnMex"));
+    % A library must come before those that it uses
+    names = fullfile(folder, 'lib', "libopencv_" + ["features2d", "imgproc", "flann", "core"] + ".a");
+    assert(all(isfile(names)), 'autopanostitch:build:OpenCV', ...
+        'No static OpenCV libraries in %s. Create them with cpp/flannKnnMex/buildOpenCv.sh.', folder);
+    others = dir(fullfile(folder, 'lib', 'opencv4', '3rdparty', '*.a'));
+    names = [names, reshape(string(fullfile({others.folder}, {others.name})), 1, [])];
+    flags = {char("-I" + fullfile(folder, 'include', 'opencv4')), 'CXXFLAGS=$CXXFLAGS -pthread', ...
+        'LDFLAGS=$LDFLAGS -pthread', char("LINKLIBS=$LINKLIBS " + strjoin("""" + names + """"))};
+    if ~ismac, flags{end} = [flags{end}, ' -ldl']; end
 end
 
-function packageTask(context)
+function copyToFunctional(output, folder)
+    % The functional version uses the same MEX functions with other names
+    if ~isfolder(folder), return, end
+    names = ["flannKnnMex", "flann_knn_win"; "hammingExhaustiveMex", "nearest2HammingExhaustiveMEX"; ...
+        "hammingParallelMex", "nearest2HammingExhaustiveOMPMEX"; "kdTreeMex", "nearest2KDTreeMEX"];
+
+    for k = 1:height(names)
+        file = fullfile(output, names(k, 1) + "." + mexext);
+        if isfile(file), copyfile(file, fullfile(folder, names(k, 2) + "." + mexext)); end
+    end
+
+end
+
+function packageTask(context, options)
     % Create the toolbox file from a temporary copy; the files of the repository stay as they are
+    arguments
+        context
+        options.Systems (1, :) string {mustBeMember(options.Systems, ["mexw64", "mexa64", "mexmaca64", "mexmaci64"])} = "mexw64"
+    end
+
     root = context.Plan.RootFolder;
     repository = fileparts(fileparts(root));
     library = fullfile(repository, 'opencv_world4120.dll');
@@ -101,32 +141,53 @@ function packageTask(context)
     writeDemo(root, copy);
     writeExample(fullfile(copy, 'examples', 'stitchAllImageSets.m'));
     checkFolders(copy);
+    systems = checkSystems(fullfile(copy, 'derived'), options.Systems);
 
-    options = matlab.addons.toolbox.ToolboxOptions(copy, '5d0f3a52-7c1e-4c0b-9b1e-2f6c1f0a8e41');
-    options.ToolboxName = 'AutoPanoStitch';
-    options.ToolboxVersion = '4.0.0';
-    options.Summary = 'Automatic panorama stitching';
-    options.Description = ['Stitches the images of a folder to one or several panoramas, after Brown and Lowe, ', ...
+    toolbox = matlab.addons.toolbox.ToolboxOptions(copy, '5d0f3a52-7c1e-4c0b-9b1e-2f6c1f0a8e41');
+    toolbox.ToolboxName = 'AutoPanoStitch';
+    toolbox.ToolboxVersion = '4.0.0';
+    toolbox.Summary = 'Automatic panorama stitching';
+    toolbox.Description = ['Stitches the images of a folder to one or several panoramas, after Brown and Lowe, ', ...
         '"Automatic Panoramic Image Stitching using Invariant Features" (IJCV 2007).'];
-    options.AuthorName = 'Preetham Manjunatha';
-    options.ToolboxImageFile = fullfile(root, 'images', 'AutoPanoStitch.png');
-    options.ToolboxGettingStartedGuide = fullfile(copy, 'doc', 'GettingStarted.mlx');
-    options.ToolboxMatlabPath = fullfile(copy, ["", "derived", "examples"]);
-    options.MinimumMatlabRelease = 'R2025b';
-    options.OutputFile = fullfile(root, 'release', 'AutoPanoStitch.mltbx');
+    toolbox.AuthorName = 'Preetham Manjunatha';
+    toolbox.ToolboxImageFile = fullfile(root, 'images', 'AutoPanoStitch.png');
+    toolbox.ToolboxGettingStartedGuide = fullfile(copy, 'doc', 'GettingStarted.mlx');
+    toolbox.ToolboxMatlabPath = fullfile(copy, ["", "derived", "examples"]);
+    toolbox.MinimumMatlabRelease = 'R2025b';
+    toolbox.OutputFile = fullfile(root, 'release', 'AutoPanoStitch.mltbx');
     if ~isfolder(fullfile(root, 'release')), mkdir(fullfile(root, 'release')); end
-    if isfile(options.OutputFile), delete(options.OutputFile); end
-    matlab.addons.toolbox.packageToolbox(options);
+    if isfile(toolbox.OutputFile), delete(toolbox.OutputFile); end
+    matlab.addons.toolbox.packageToolbox(toolbox);
 
     try
-        checkPackage(options.OutputFile, copy);
+        checkPackage(toolbox.OutputFile, copy, systems);
     catch ME
-        delete(options.OutputFile); % never leave an incomplete file
+        delete(toolbox.OutputFile); % never leave an incomplete file
         rethrow(ME);
     end
 
     clear removeCopy
-    fprintf('Created %s\n', options.OutputFile);
+    fprintf('Created %s\nMEX functions for: %s\n', toolbox.OutputFile, strjoin(systems, ', '));
+end
+
+function names = mexFunctions
+    % Names of all MEX functions
+    names = ["flannKnnMex", "hammingExhaustiveMex", "hammingParallelMex", "kdTreeMex"];
+end
+
+function systems = checkSystems(folder, required)
+    % MEX file extensions of all systems in the folder. Each system must have every function
+    systems = strings(1, 0);
+
+    for extension = ["mexw64", "mexa64", "mexmaca64", "mexmaci64"]
+        files = mexFunctions() + "." + extension;
+        found = isfile(fullfile(folder, files));
+        if ~any(found) && ~ismember(extension, required), continue, end
+        assert(all(found), 'autopanostitch:build:Systems', ...
+            'Missing in toolbox/derived: %s. Compile them on that system with "buildtool mex(OpenCV=...)".', strjoin(files(~found), ', '));
+        systems(end + 1) = extension; %#ok<AGROW>
+    end
+
 end
 
 function writeDemo(root, copy)
@@ -187,14 +248,14 @@ function checkFolders(copy)
     end
 end
 
-function checkPackage(file, copy)
+function checkPackage(file, copy, systems)
     % The toolbox file must contain every file of the copy, unchanged in size
     required = ["license.txt", "demo/main.m", "demo/inputs.m", "demo/images/Church/" + ["08.jpg", "09.jpg", "10.jpg"], ...
         "examples/openDemo.m", "examples/stitchAllImageSets.m", "examples/stitchImageFolder.m", ...
         "doc/GettingStarted.mlx", "+autopanostitch/Stitcher.m", "derived/OPENCV_LICENSES", ...
-        "derived/opencv_world4120.dll", "derived/flannKnnMex.mexw64", ...
-        "derived/hammingExhaustiveMex.mexw64", "derived/hammingParallelMex.mexw64", ...
-        "derived/kdTreeMex.mexw64"];
+        "derived/opencv_world4120.dll"];
+    mexFiles = "derived/" + mexFunctions() + "." + systems';
+    required = [required, mexFiles(:)'];
     unpacked = tempname;
     removeUnpacked = onCleanup(@() rmdir(unpacked, 's'));
     unzip(file, unpacked);

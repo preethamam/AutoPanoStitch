@@ -106,7 +106,7 @@ classdef FeatureMatcherTest < SyntheticTestCase
 
         function testGlobalMatching(testCase)
             % The search over all images finds the shared features
-            testCase.assumeTrue(ispc, 'The MEX function is compiled for Windows.');
+            testCase.assumeTrue(exist('flannKnnMex', 'file') == 3, 'flannKnnMex is not compiled for this system.');
             settings = testCase.quietSettings();
             settings.Matching.Pairwise = false;
             matches = testCase.matchBoth(autopanostitch.FeatureMatcher.create(settings));
@@ -116,9 +116,23 @@ classdef FeatureMatcherTest < SyntheticTestCase
     end
 
     methods (Test)
+        function testHammingThreads(testCase)
+            % The fast search (3 threads for the largest size) finds the same neighbors as the simple one
+            stream = RandStream('twister', 'Seed', 1);
+            A = randi(stream, [0 255], 4000, 33, 'uint8'); B = randi(stream, [0 255], 2500, 33, 'uint8');
+
+            for sizes = [4000 1 4000 0; 2500 2500 1 2500]
+                first = cell(1, 3); second = cell(1, 3);
+                [first{:}] = hammingExhaustiveMex(A(1:sizes(1), :), B(1:sizes(2), :));
+                [second{:}] = hammingParallelMex(A(1:sizes(1), :), B(1:sizes(2), :));
+                testCase.verifyEqual(second, first);
+            end
+
+        end
+
         function testMissingNeighbors(testCase)
             % Global matching: hashing finds fewer than K neighbors, or there are fewer features
-            testCase.assumeTrue(ispc, 'The MEX function is compiled for Windows.');
+            testCase.assumeTrue(exist('flannKnnMex', 'file') == 3, 'flannKnnMex is not compiled for this system.');
             settings = testCase.quietSettings();
             settings.Matching.Pairwise = false;
             settings.Matching.K = 10;

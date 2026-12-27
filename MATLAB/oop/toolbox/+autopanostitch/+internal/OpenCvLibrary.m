@@ -3,7 +3,8 @@ classdef OpenCvLibrary
     %
     % Description
     %   The installed toolbox has the DLL next to the MEX functions. In the
-    %   repository there is a single copy in the root folder, for all versions.
+    %   repository there is a single copy in the root folder, for all versions. On
+    %   macOS and Linux, OpenCV is a part of the MEX function.
 
     properties (Constant)
         FileName = 'opencv_world4120.dll'
@@ -11,12 +12,17 @@ classdef OpenCvLibrary
 
     methods (Static)
         function load()
-            %LOAD Let Windows find the DLL when the MEX function starts.
+            %LOAD Check the MEX function, and let Windows find the DLL when it starts.
             %
             % Syntax
             %   OpenCvLibrary.load()
 
-            if ~ispc, return, end % other systems link to the installed OpenCV
+            if exist('flannKnnMex', 'file') ~= 3
+                error('autopanostitch:OpenCvLibrary:Mex', ['Global matching needs flannKnnMex, which is not compiled ', ...
+                    'for this system. Compile it as described in README.md, or use Matching.Pairwise = true.']);
+            end
+
+            if ~ispc, return, end % OpenCV is a part of the MEX function
             folder = fileparts(autopanostitch.internal.OpenCvLibrary.find());
 
             if ~contains([getenv('PATH'), pathsep], [folder, pathsep], 'IgnoreCase', true)

@@ -11,12 +11,13 @@ function file = loadOpenCV()
     %   the MATLAB process. A copy next to flann_knn_win is used first.
     %
     % Outputs
-    %   file - Full name of the DLL, '' if there is none.
+    %   file - Full name of the DLL, '' if there is none. Always '' on macOS and Linux,
+    %          where OpenCV is a part of flann_knn_win.
     %
     % See also: featureMatchingGlobal
 
     file = '';
-    if ~ispc, return, end % other systems link to the installed OpenCV
+    if ~ispc, return, end % OpenCV is a part of the MEX function
     program = fileparts(fileparts(mfilename('fullpath')));
 
     for folder = {fullfile(program, 'mex'), fileparts(fileparts(program))}
