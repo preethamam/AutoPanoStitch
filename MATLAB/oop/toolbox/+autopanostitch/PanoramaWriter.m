@@ -58,7 +58,7 @@ classdef PanoramaWriter
             annotated = [];
             if ~obj.Output.ImageOutlines && ~obj.Output.ImageNumbers, return, end
             annotated = autopanostitch.internal.PanoramaAnnotator().annotate(result.panorama, result.canvas, ...
-                result.crop, obj.Output.ImageOutlines, obj.Output.ImageNumbers);
+                result.coverage, result.crop, obj.Output.ImageOutlines, obj.Output.ImageNumbers, result.useGPU);
         end
 
         function [files, cropped] = save(obj, panorama, annotated, projection, fileEnd)

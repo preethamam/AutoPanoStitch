@@ -62,6 +62,7 @@ function mexTask(context, options)
     end
 
     mex('-O', '-outdir', char(output), source("hammingExhaustiveMex"));
+    mex('-O', '-outdir', char(output), source("kdTreeMex"));
     mex('-O', parallelFlags{:}, '-outdir', char(output), source("hammingParallelMex"));
 
     if options.OpenCV == ""
@@ -192,7 +193,8 @@ function checkPackage(file, copy)
         "examples/openDemo.m", "examples/stitchAllImageSets.m", "examples/stitchImageFolder.m", ...
         "doc/GettingStarted.mlx", "+autopanostitch/Stitcher.m", "derived/OPENCV_LICENSES", ...
         "derived/opencv_world4120.dll", "derived/flannKnnMex.mexw64", ...
-        "derived/hammingExhaustiveMex.mexw64", "derived/hammingParallelMex.mexw64"];
+        "derived/hammingExhaustiveMex.mexw64", "derived/hammingParallelMex.mexw64", ...
+        "derived/kdTreeMex.mexw64"];
     unpacked = tempname;
     removeUnpacked = onCleanup(@() rmdir(unpacked, 's'));
     unzip(file, unpacked);

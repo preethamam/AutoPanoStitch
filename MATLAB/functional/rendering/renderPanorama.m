@@ -94,8 +94,8 @@ function [panorama, rgbAnnotation, mode] = renderPanorama(images, imgSize, camer
     end
 
     if opts.showPanoramaImgsNums || opts.showCropBoundingBox
-        rgbAnnotation = annotatePanorama(panorama, canvas, crop, ...
-            opts.showCropBoundingBox, opts.showPanoramaImgsNums);
+        rgbAnnotation = annotatePanorama(panorama, canvas, coverage, crop, ...
+            opts.showCropBoundingBox, opts.showPanoramaImgsNums, opts.useGPU);
     end
 
 end

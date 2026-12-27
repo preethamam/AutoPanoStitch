@@ -31,6 +31,56 @@ classdef PanoramaWriterTest < RenderingTestCase
             testCase.verifyLessThan(changed, 0.3);
         end
 
+        function testOutlinesFollowBorder(testCase)
+            % The outline is made of the pixels of a warped image that are at most the line
+            % width away from a pixel outside, also at the ends of a full turn
+            testCase.Cameras = testCase.rotatingScene(0:40:320, 500, [300 400]);
+            testCase.Pictures = testCase.smoothPictures(9, [300 400]); % no channel reaches 255
+            testCase.Options.Resolution = 150;
+            testCase.Settings.Output.ImageNumbers = false;
+            writer = autopanostitch.PanoramaWriter(testCase.Settings);
+            width = 2; % of small images
+            [dx, dy] = meshgrid(-width:width);
+            near = [dx(:), dy(:)]; near = near(hypot(dx(:), dy(:)) <= width, :);
+            testCase.applyFixture(matlab.unittest.fixtures.SuppressedWarningsFixture( ...
+                'autopanostitch:Projection:PartsHidden'));
+
+            for name = ["spherical", "cylindrical", "fisheye", "orthographic", "transverseCylindrical"]
+                result = testCase.render(name);
+                annotated = writer.annotate(result);
+                x = result.crop(3) - width:result.crop(4) + width; y = result.crop(1) - width:result.crop(2) + width;
+                [H, W, ~] = size(annotated);
+                expected = false(H, W);
+
+                for i = 1:9
+                    [~, weight] = result.canvas.warp([], i, x, y, UseGPU = result.useGPU);
+                    inside = gather(weight > 0);
+                    rows = width + (1:H); cols = width + (1:W);
+                    ends = false(H, W);
+                    for k = 1:size(near, 1), ends = ends | ~inside(rows + near(k, 2), cols + near(k, 1)); end
+                    expected = expected | (inside(rows, cols) & ends);
+                end
+
+                testCase.verifyEqual(any(annotated == 255, 3), expected, name);
+                kept = ~repmat(expected, 1, 1, 3);
+                testCase.verifyEqual(annotated(kept), result.panorama(kept), name);
+            end
+        end
+
+        function testOutlineWidth(testCase)
+            % The outlines grow with the panorama, also in projections without stretch
+            testCase.Settings.Output.ImageNumbers = false;
+
+            for resolution = [300 2400]
+                testCase.Options.Resolution = resolution;
+                result = testCase.render('cylindrical');
+                annotated = autopanostitch.PanoramaWriter(testCase.Settings).annotate(result);
+                [H, W, ~] = size(annotated);
+                row = any(annotated(round(H / 2), :, :) == 255, 3); % starts with the left edge of an image
+                testCase.verifyEqual(find(~row, 1) - 1, round(2 * max(1, sqrt(H * W) / 1100)));
+            end
+        end
+
         function testCrop(testCase, color)
             % The crop is the largest rectangle without canvas pixels
             picture = repmat(uint8(color), 200, 300, 3);

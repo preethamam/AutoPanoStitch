@@ -30,6 +30,41 @@ classdef HomographyEstimatorTest < SyntheticTestCase
             testCase.checkModel('LibraryEstimator', [1.1 0.1 40; -0.05 0.9 -25; 1e-4 -5e-5 1], 'projective');
         end
 
+        function testRigidKeepsScale(testCase)
+            % A rigid transform has scale 1, even if the points of image 2 are 1% larger
+            rng(4);
+            first = 600 * rand(200, 2);
+            second = (1.01 * [cosd(10), -sind(10); sind(10), cosd(10)] * first' + [40; -25])';
+            settings = autopanostitch.settings.Verification();
+            settings.MaxDistance = 2; settings.MaxTrials = 2000;
+
+            for className = ["RansacEstimator", "MlesacEstimator"]
+                fit = feval("autopanostitch.internal." + className, settings, 'rigid');
+                [H, inliers, isFound] = fit.estimate(first, second, RandStream('twister', 'Seed', 1));
+                testCase.verifyTrue(isFound);
+                testCase.verifyEqual(H(1:2, 1:2)' * H(1:2, 1:2), eye(2), 'AbsTol', 1e-12);
+                testCase.verifyLessThan(nnz(inliers), 150); % points far from the center don't fit
+            end
+
+        end
+
+        function testManyPoints(testCase, estimator)
+            % More than 46,000 matches must not end the search after the first sample
+            rng(3);
+            n = 50000;
+            first = 600 * rand(n, 2);
+            p = [1.1 0.1 40; -0.05 0.9 -25; 1e-4 -5e-5 1] * [first'; ones(1, n)];
+            second = (p(1:2, :) ./ p(3, :))' + 0.2 * randn(n, 2);
+            second(1:0.3 * n, :) = 600 * rand(0.3 * n, 2);
+            fit = feval("autopanostitch.internal." + estimator);
+
+            for seed = 1:20
+                [~, inliers] = fit.estimate(first, second, RandStream('twister', 'Seed', seed));
+                testCase.verifyGreaterThan(nnz(inliers), 0.68 * n);
+            end
+
+        end
+
         function testNoModel(testCase, estimator)
             % Random points have no common homography with many inliers
             rng(2);

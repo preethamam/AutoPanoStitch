@@ -71,6 +71,8 @@ classdef GlobalMatcher < autopanostitch.FeatureMatcher
             %
             % Outputs
             %   neighbors - Struct with the F-by-k fields index and distance, nearest first.
+            %               The index 0 marks a missing neighbor: hashing can find fewer
+            %               than k.
 
             arguments
                 obj (1, 1)
@@ -87,7 +89,8 @@ classdef GlobalMatcher < autopanostitch.FeatureMatcher
             end
 
             autopanostitch.internal.OpenCvLibrary.load();
-            [index, distance] = flannKnnMex(pool, pool, obj.Settings.K, search{:});
+            k = min(obj.Settings.K, size(pool, 1)); % FLANN stops with an error for more
+            [index, distance] = flannKnnMex(pool, pool, k, search{:});
             neighbors = struct('index', index, 'distance', distance);
         end
     end
@@ -166,7 +169,9 @@ classdef GlobalMatcher < autopanostitch.FeatureMatcher
             found = double(reshape(neighbors.index', [], 1));
             distance = reshape(neighbors.distance', [], 1);
 
-            keep = found ~= query & image(found) ~= image(query);
+            keep = found > 0; % hashing can find fewer than k neighbors
+            query = query(keep); found = found(keep); distance = distance(keep);
+            keep = image(found) ~= image(query);
             query = query(keep); found = found(keep); distance = distance(keep);
 
             % Compare each neighbor with the next one of the same descriptor

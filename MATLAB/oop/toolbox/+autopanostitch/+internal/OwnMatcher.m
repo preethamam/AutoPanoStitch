@@ -118,6 +118,7 @@ classdef OwnMatcher < autopanostitch.internal.PairwiseMatcher
                     return
                 case 'kdtree'
                     [partner, nearest, second] = obj.nearest2KDTree(A, B, 40);
+                    return
                 case 'subsetpdist2'
                     [partner, nearest, second] = obj.nearest2SubsetPdist2(A, B, 12000, stream);
                 otherwise
@@ -423,23 +424,27 @@ classdef OwnMatcher < autopanostitch.internal.PairwiseMatcher
             d2 = D(2, :).';
         end
 
-        function [idx2, d1, d2] = nearest2KDTree(A, B, bucketSize)
-            %NEAREST2KDTREE KD-tree based 2-NN for float descriptors.
+        function [partner, nearest, second] = nearest2KDTree(A, B, bucketSize)
+            %NEAREST2KDTREE Fast approximate 2-NN with a k-d tree.
             %
             % Syntax
-            %   [idx2, d1, d2] = obj.nearest2KDTree(A,B,bucketSize)
+            %   [partner, nearest, second] = obj.nearest2KDTree(A, B, bucketSize)
             %
             % Description
-            %   Returns Euclidean distances; caller may square for SSD.
+            %   Best-bin-first search as in Lowe, "Distinctive Image Features from
+            %   Scale-Invariant Keypoints" (IJCV 2004): the most promising buckets first, and
+            %   200 descriptors at most. It can miss a neighbor. Without the compiled
+            %   function kdTreeMex, knnsearch searches the tree exactly, which is
+            %   very slow for long descriptors.
             %
             % Inputs
-            %   A - N1-by-D numeric descriptors.
-            %   B - N2-by-D numeric descriptors.
-            %   bucketSize - Integer BucketSize passed to createns.
+            %   A          - N1-by-D numeric descriptors.
+            %   B          - N2-by-D numeric descriptors.
+            %   bucketSize - Bucket size of knnsearch.
             %
             % Outputs
-            %   idx2   - N1-by-1 nearest row of B for each row of A.
-            %   d1, d2 - N1-by-1 Euclidean distances to first and second neighbors.
+            %   partner         - N1-by-1 nearest row of B for each row of A (uint32).
+            %   nearest, second - N1-by-1 squared distances (SSD).
 
             arguments
                 A (:, :) {mustBeNumeric}
@@ -447,17 +452,18 @@ classdef OwnMatcher < autopanostitch.internal.PairwiseMatcher
                 bucketSize (1, 1) double {mustBeInteger, mustBePositive}
             end
 
-            Mdl = createns(B, 'NSMethod', 'kdtree', 'Distance', 'euclidean', 'BucketSize', bucketSize);
-            [nbrIdx, nbrDist] = knnsearch(Mdl, A, 'K', 2); % Euclidean distances
-
-            if size(nbrDist, 2) == 1 % only one feature: duplicate it as the second neighbor
-                nbrDist(:, 2) = nbrDist + eps(nbrDist);
+            if exist('kdTreeMex', 'file') == 3
+                [partner, nearest, second] = kdTreeMex(single(A), single(B));
+                return
             end
 
-            idx2 = uint32(nbrIdx(:, 1));
-            d1 = nbrDist(:, 1);
-            d2 = nbrDist(:, 2);
+            tree = createns(B, 'NSMethod', 'kdtree', 'Distance', 'euclidean', 'BucketSize', bucketSize);
+            [neighbors, distances] = knnsearch(tree, A, 'K', 2);
+            if size(distances, 2) == 1, distances(:, 2) = Inf; end % only one feature
 
+            partner = uint32(neighbors(:, 1));
+            nearest = distances(:, 1) .^ 2;
+            second = distances(:, 2) .^ 2;
         end
 
         function [partner, nearest, second] = nearest2UnitVectors(A, B, useGPU)

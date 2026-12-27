@@ -86,6 +86,67 @@ function testAnnotations(testCase)
     verifyLessThan(testCase, changed, 0.3);
 end
 
+function testOutlinesFollowBorder(testCase)
+    % The outline is made of the pixels of a warped image that are at most the line
+    % width away from a pixel outside, also at the ends of a full turn
+    [cameras, sizes] = syntheticScene(0:40:320, 220, [180 240]);
+    opts = struct('fPan', 150, 'anglePower', 1, 'margin', 0.01, 'pixelPad', 24, 'robustPct', [1 99], ...
+        'uvAbsCap', 2, 'autoRef', true, 'planarView', 'center', 'planarVertStretch', Inf, 'planarWideAction', 'warn');
+    width = 2; % of small images
+    [dx, dy] = meshgrid(-width:width);
+    near = [dx(:), dy(:)]; near = near(hypot(dx(:), dy(:)) <= width, :);
+
+    for name = ["spherical", "cylindrical", "stereographic", "fisheye", "orthographic", "transverseCylindrical"]
+        [~, canvas] = evalc("panoramaCanvas(cameras, sizes, char(name), 3, opts)");
+        H = canvas.size(1); W = canvas.size(2);
+        gray = repmat(uint8(100), H, W, 3); % the colors of the outlines contain a 255
+
+        for useGPU = unique([false, gpuDeviceCount > 0])
+            coverage = canvasCoverage(canvas, useGPU);
+            annotated = annotatePanorama(gray, canvas, coverage, [1 H 1 W], true, false, useGPU);
+            expected = false(H, W);
+
+            for i = 1:numel(cameras)
+                [~, weight] = warpToCanvas([], canvas, i, 1 - width:W + width, 1 - width:H + width, 'UseGPU', useGPU);
+                inside = gather(weight > 0);
+                rows = width + (1:H); cols = width + (1:W);
+                ends = false(H, W);
+                for k = 1:size(near, 1), ends = ends | ~inside(rows + near(k, 2), cols + near(k, 1)); end
+                expected = expected | (inside(rows, cols) & ends);
+            end
+
+            verifyEqual(testCase, any(annotated == 255, 3), expected, name);
+            verifyTrue(testCase, all(annotated(~repmat(expected, 1, 1, 3)) == 100), name);
+        end
+
+    end
+
+end
+
+function testOutlineWidth(testCase)
+    % The outlines grow with the panorama, also in projections without stretch
+    d = testCase.TestData;
+
+    for resolution = [300 2400]
+        opts = struct('fPan', resolution, 'anglePower', 1, 'margin', 0.01);
+        [~, canvas] = evalc("panoramaCanvas(d.cameras, d.sizes, 'cylindrical', 3, opts)");
+        H = canvas.size(1); W = canvas.size(2);
+        annotated = annotatePanorama(repmat(uint8(100), H, W, 3), canvas, canvasCoverage(canvas, false), [1 H 1 W], true, false);
+        row = any(annotated(round(H / 2), :, :) == 255, 3); % the first line is the left edge of an image
+        first = find(row, 1);
+        verifyEqual(testCase, find(~row(first:end), 1) - 1, round(2 * max(1, sqrt(H * W) / 1100)));
+    end
+
+end
+
+function testHiddenPoints(testCase)
+    % Points on the far side of the globe do not enlarge the canvas
+    [cameras, sizes] = syntheticScene(0:30:330, 500, [300 400]);
+    opts = struct('fPan', 200, 'anglePower', 1, 'margin', 0.01);
+    [~, canvas] = evalc("panoramaCanvas(cameras, sizes, 'orthographic', 1, opts)");
+    verifyLessThan(testCase, canvas.size(1), 0.8 * canvas.size(2)); % a full globe is square
+end
+
 function varargout = quietly(task)
     % QUIETLY Run a function without its messages.
     [~, varargout{1:max(1, nargout)}] = evalc('task()');

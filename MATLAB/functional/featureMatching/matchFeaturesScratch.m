@@ -24,7 +24,7 @@ function [matches, distance] = matchFeaturesScratch(features1, features2, option
     %   Unique              - true (default): use every feature once at most.
     %   ApproxFloatNNMethod - Approximate search of numeric descriptors: 'pca2nn'
     %                         (default) | 'kdtree' | 'subsetpdist2'.
-    %   ApproxKDBucketSize  - Bucket size of 'kdtree' (default 40).
+    %   ApproxKDBucketSize  - Bucket size of 'kdtree' without its compiled function (default 40).
     %
     % Outputs
     %   matches  - K-by-2 indices [row of features1, row of features2].
@@ -141,6 +141,7 @@ function [partner, nearest, second] = searchNumeric(A, B, isExact, options)
             return
         case 'kdtree'
             [partner, nearest, second] = nearest2KDTree(A, B, options.ApproxKDBucketSize);
+            return
         case 'subsetpdist2'
             [partner, nearest, second] = nearest2SubsetPdist2(A, B, 12000);
         otherwise
@@ -351,23 +352,27 @@ function [idx2, d1, d2] = nearest2SubsetPdist2(A, B, subset)
     d2 = D(2, :).';
 end
 
-function [idx2, d1, d2] = nearest2KDTree(A, B, bucketSize)
-    %NEAREST2KDTREE KD-tree based 2-NN for float descriptors.
+function [partner, nearest, second] = nearest2KDTree(A, B, bucketSize)
+    %NEAREST2KDTREE Fast approximate 2-NN with a k-d tree.
     %
     % Syntax
-    %   [idx2, d1, d2] = nearest2KDTree(A,B,bucketSize)
+    %   [partner, nearest, second] = nearest2KDTree(A, B, bucketSize)
     %
     % Description
-    %   Returns Euclidean distances; caller may square for SSD.
+    %   Best-bin-first search as in Lowe, "Distinctive Image Features from
+    %   Scale-Invariant Keypoints" (IJCV 2004): the most promising buckets first, and
+    %   200 descriptors at most. It can miss a neighbor. Without the compiled
+    %   function nearest2KDTreeMEX, knnsearch searches the tree exactly, which is
+    %   very slow for long descriptors.
     %
     % Inputs
-    %   A - N1-by-D numeric descriptors.
-    %   B - N2-by-D numeric descriptors.
-    %   bucketSize - Integer BucketSize passed to createns.
+    %   A          - N1-by-D numeric descriptors.
+    %   B          - N2-by-D numeric descriptors.
+    %   bucketSize - Bucket size of knnsearch.
     %
     % Outputs
-    %   idx2   - N1-by-1 nearest row of B for each row of A.
-    %   d1, d2 - N1-by-1 Euclidean distances to first and second neighbors.
+    %   partner         - N1-by-1 nearest row of B for each row of A (uint32).
+    %   nearest, second - N1-by-1 squared distances (SSD).
 
     arguments
         A (:, :) {mustBeNumeric}
@@ -375,17 +380,18 @@ function [idx2, d1, d2] = nearest2KDTree(A, B, bucketSize)
         bucketSize (1, 1) double {mustBeInteger, mustBePositive}
     end
 
-    Mdl = createns(B, 'NSMethod', 'kdtree', 'Distance', 'euclidean', 'BucketSize', bucketSize);
-    [nbrIdx, nbrDist] = knnsearch(Mdl, A, 'K', 2); % Euclidean distances
-
-    if size(nbrDist, 2) == 1 % only one feature: duplicate it as the second neighbor
-        nbrDist(:, 2) = nbrDist + eps(nbrDist);
+    if exist('nearest2KDTreeMEX', 'file') == 3
+        [partner, nearest, second] = nearest2KDTreeMEX(single(A), single(B));
+        return
     end
 
-    idx2 = uint32(nbrIdx(:, 1));
-    d1 = nbrDist(:, 1);
-    d2 = nbrDist(:, 2);
+    tree = createns(B, 'NSMethod', 'kdtree', 'Distance', 'euclidean', 'BucketSize', bucketSize);
+    [neighbors, distances] = knnsearch(tree, A, 'K', 2);
+    if size(distances, 2) == 1, distances(:, 2) = Inf; end % only one feature
 
+    partner = uint32(neighbors(:, 1));
+    nearest = distances(:, 1) .^ 2;
+    second = distances(:, 2) .^ 2;
 end
 
 function [partner, nearest, second] = nearest2ApproxFloatFast(A, B)

@@ -66,6 +66,22 @@ classdef FeatureMatcherTest < SyntheticTestCase
             testCase.verifyGreaterThan(mean(matches(:, 1) == matches(:, 2)), 0.99);
         end
 
+        function testKDTree(testCase)
+            % The search stops early, but finds nearly all matches of the exact search
+            testCase.First = randn(4000, 128, 'single');
+            testCase.Second = [testCase.First(2000:-1:1, :) + 0.2 * randn(2000, 128, 'single'); randn(2000, 128, 'single')];
+            settings = testCase.matchingSettings();
+            settings.Threshold = 100; settings.MaxRatio = 0.6;
+            settings.Method = 'Exhaustive';
+            exact = testCase.matchBoth(autopanostitch.internal.OwnMatcher(settings));
+            settings.Method = 'Approximate';
+            settings.NearestNeighbor = 'kdtree';
+            matches = testCase.matchBoth(autopanostitch.internal.OwnMatcher(settings));
+            testCase.verifyGreaterThan(size(exact, 1), 1900);
+            testCase.verifyGreaterThan(mean(ismember(exact, matches, 'rows')), 0.9);
+            testCase.verifyGreaterThan(mean(ismember(matches, exact, 'rows')), 0.95);
+        end
+
         function testBinaryFeatures(testCase)
             % The compiled Hamming search agrees with matchFeatures
             bits = randi([0 255], 400, 64, 'uint8');
@@ -96,6 +112,34 @@ classdef FeatureMatcherTest < SyntheticTestCase
             matches = testCase.matchBoth(autopanostitch.FeatureMatcher.create(settings));
             testCase.verifyGreaterThan(size(matches, 1), 250);
             testCase.verifyGreaterThan(mean(matches(:, 1) == matches(:, 2)), 0.99);
+        end
+    end
+
+    methods (Test)
+        function testMissingNeighbors(testCase)
+            % Global matching: hashing finds fewer than K neighbors, or there are fewer features
+            testCase.assumeTrue(ispc, 'The MEX function is compiled for Windows.');
+            settings = testCase.quietSettings();
+            settings.Matching.Pairwise = false;
+            settings.Matching.K = 10;
+            settings.Matching.Threshold = 10; % for binary features
+            bits = randi([0 255], 60, 32, 'uint8');
+
+            for count = [1 3 60]
+
+                for features = {binaryFeatures(bits(1:count, :)), testCase.First(1:count, :)}
+
+                    for bruteForce = [false true]
+                        settings.Matching.BruteForce = bruteForce;
+                        [testCase.First, testCase.Second] = deal(features{1});
+                        matches = testCase.matchBoth(autopanostitch.FeatureMatcher.create(settings));
+                        testCase.verifyTrue(all(matches >= 1 & matches <= count, 'all'));
+                    end
+
+                    testCase.createDescriptors();
+                end
+
+            end
         end
     end
 

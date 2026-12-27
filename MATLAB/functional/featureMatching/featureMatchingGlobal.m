@@ -110,6 +110,8 @@ function neighbors = searchNeighbors(pool, isBinary, options)
     %
     % Outputs
     %   neighbors - Struct with the F-by-k fields index and distance, nearest first.
+    %               The index 0 marks a missing neighbor: hashing can find fewer
+    %               than k.
 
     arguments
         pool (:, :) {mustBeNumeric}
@@ -126,7 +128,8 @@ function neighbors = searchNeighbors(pool, isBinary, options)
     end
 
     loadOpenCV();
-    [index, distance] = flann_knn_win(pool, pool, options.k, search{:});
+    k = min(options.k, size(pool, 1)); % FLANN stops with an error for more
+    [index, distance] = flann_knn_win(pool, pool, k, search{:});
     neighbors = struct('index', index, 'distance', distance);
 end
 
@@ -162,7 +165,9 @@ function matches = filterNeighbors(neighbors, counts, maxRatio, pairs)
     found = double(reshape(neighbors.index', [], 1));
     distance = reshape(neighbors.distance', [], 1);
 
-    keep = found ~= query & image(found) ~= image(query);
+    keep = found > 0; % hashing can find fewer than k neighbors
+    query = query(keep); found = found(keep); distance = distance(keep);
+    keep = image(found) ~= image(query);
     query = query(keep); found = found(keep); distance = distance(keep);
 
     % Compare each neighbor with the next one of the same descriptor

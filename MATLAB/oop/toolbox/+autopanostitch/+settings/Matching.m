@@ -7,7 +7,7 @@ classdef Matching < autopanostitch.settings.SettingsGroup
     %   UseMATLAB       - Pairwise only: true - matchFeatures of MATLAB | false - own code
     %   UseGPU          - Pairwise only: compare all features on the GPUs (exact); without a GPU, Method on the CPU
     %   Method          - Pairwise only: search on the CPU (Exhaustive | Approximate)
-    %   NearestNeighbor - Own code only: approximate search, from fast to slow (pca2nn | subsetpdist2 | kdtree)
+    %   NearestNeighbor - Own code only: approximate search (pca2nn | subsetpdist2 | kdtree)
     %   Threshold       - Pairwise only: largest distance of a match in percent; 10 or more for binary features
     %   K               - Global only: neighbors per feature
     %   BruteForce      - Global only: compare all binary features
@@ -25,7 +25,7 @@ classdef Matching < autopanostitch.settings.SettingsGroup
         UseGPU (1, 1) logical = true
         % Pairwise only: search on the CPU (Exhaustive | Approximate)
         Method (1, 1) string = "Approximate"
-        % Own code only: approximate search, from fast to slow (pca2nn | subsetpdist2 | kdtree)
+        % Own code only: approximate search (pca2nn | subsetpdist2 | kdtree)
         NearestNeighbor (1, 1) string = "subsetpdist2"
         % Pairwise only: largest distance of a match in percent; 10 or more for binary features
         Threshold (1, 1) double {mustBePositive, mustBeLessThanOrEqual(Threshold, 100)} = 1.5

@@ -46,7 +46,9 @@ classdef PanoramaRenderer
             %              projection - name of the projection that was used
             %              canvas     - Canvas object
             %              crop       - [firstRow lastRow firstCol lastCol] of the
-            %                           panorama on the canvas.
+            %                           panorama on the canvas
+            %              coverage   - Coverage object of the canvas
+            %              useGPU     - true: the GPU was used.
 
             arguments
                 obj (1, 1)
@@ -58,7 +60,8 @@ classdef PanoramaRenderer
 
             options = obj.Options;
             useGPU = options.UseGPU && autopanostitch.internal.Gpu.isAvailable();
-            result = struct('panorama', [], 'projection', name, 'canvas', [], 'crop', []);
+            result = struct('panorama', [], 'projection', name, 'canvas', [], 'crop', [], ...
+                'coverage', [], 'useGPU', useGPU);
 
             % ---- Canvas; smaller images if the panorama has to be reduced ----
             timer = tic;
@@ -108,6 +111,7 @@ classdef PanoramaRenderer
 
             % ---- Remove the empty border: the outermost image pixels touch the edges ----
             result.canvas = canvas;
+            result.coverage = coverage;
             result.crop = [1, canvas.Size(1), 1, canvas.Size(2)];
 
             if ~isempty(covered)

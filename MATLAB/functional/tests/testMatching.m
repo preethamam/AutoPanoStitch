@@ -44,6 +44,19 @@ function testScratchFindsTruePairs(testCase)
 
 end
 
+function testKDTree(testCase)
+    % The search stops early, but finds nearly all matches of the exact search
+    stream = RandStream('twister', 'Seed', 1);
+    first = randn(stream, 4000, 128, 'single');
+    second = [first(2000:-1:1, :) + 0.2 * randn(stream, 2000, 128, 'single'); randn(stream, 2000, 128, 'single')];
+    options = {'MatchThreshold', 100, 'Method'};
+    exact = matchFeaturesScratch(first, second, options{:}, 'Exhaustive');
+    matches = matchFeaturesScratch(first, second, options{:}, 'Approximate', 'ApproxFloatNNMethod', 'kdtree');
+    verifyGreaterThan(testCase, size(exact, 1), 1900);
+    verifyGreaterThan(testCase, mean(ismember(exact, matches, 'rows')), 0.9);
+    verifyGreaterThan(testCase, mean(ismember(matches, exact, 'rows')), 0.95);
+end
+
 function testFewFeatures(testCase)
     % Images with 0, 1 or 2 features stop neither the matching nor the linking
     stream = RandStream('twister', 'Seed', 1);
@@ -71,6 +84,33 @@ function testFewFeatures(testCase)
         [~, ~, components] = evalc('imageMatching(input, images, pairs)');
         verifyNumElements(testCase, components, numel(counts));
     end
+end
+
+function testMissingNeighbors(testCase)
+    % Global matching: hashing finds fewer than k neighbors, or there are fewer features
+    assumeTrue(testCase, isfile(loadOpenCV()), 'Global matching needs the DLL.');
+    stream = RandStream('twister', 'Seed', 1);
+    bits = randi(stream, [0 255], 60, 32, 'uint8'); numbers = rand(stream, 60, 128, 'single');
+    input = defaultInput();
+    input.matching.k = 10;
+    input.matching.threshold = 10; % for binary features
+
+    for count = [1 3 60]
+        binary = binaryFeatures(bits(1:count, :));
+
+        for list = {{binary, binary, binary}, {numbers(1:count, :), numbers(1:count, :), numbers(1:count, :)}}
+
+            for bruteForce = [false true]
+                input.matching.bruteForce = bruteForce;
+                pairs = featureMatchingGlobal(input, struct('descriptors', list{1}));
+                verifyNumElements(testCase, pairs, 3);
+                verifyTrue(testCase, all(vertcat(pairs.matches) <= count, 'all'));
+            end
+
+        end
+
+    end
+
 end
 
 function testScratchIsUnique(testCase)

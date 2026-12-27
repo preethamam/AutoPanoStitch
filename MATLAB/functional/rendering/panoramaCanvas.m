@@ -400,7 +400,8 @@ function limits = surfaceLimits(rays, Rview, canvas, largest, mode, hiddenPart)
     %   limits = surfaceLimits(rays, Rview, canvas, largest, mode, hiddenPart)
     %
     % Description
-    %   Warns when more than 1% of the sample points are not shown.
+    %   Warns when more than 1% of the sample points are not shown. Points that the
+    %   surface cannot show do not count for the bounds.
     %
     % Inputs
     %   rays       - 3-by-P-by-N world directions from imageRays.
@@ -430,11 +431,15 @@ function limits = surfaceLimits(rays, Rview, canvas, largest, mode, hiddenPart)
             'The %s projection does not show parts of the images (%s).', mode, hiddenPart);
     end
 
+    % Hidden points are NaN, which min and max would replace by the limit
+    visible = isfinite(a) & isfinite(b);
+    a = a(visible); b = b(visible);
+
     % An image that crosses a limit reaches the edge of the canvas
     a = max(min(a, largest(1)), -largest(1)); b = max(min(b, largest(2)), -largest(2));
     limits = [min(a), min(b); max(a), max(b)];
 
-    if ~all(limits(1, :) < limits(2, :)) % nothing visible
+    if isempty(limits) || ~all(limits(1, :) < limits(2, :)) % nothing visible
         limits = [-largest; largest];
     end
 

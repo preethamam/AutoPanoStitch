@@ -1,143 +1,136 @@
-function annotated = annotatePanorama(panorama, canvas, crop, showOutlines, showNumbers)
+function annotated = annotatePanorama(panorama, canvas, coverage, crop, showOutlines, showNumbers, useGPU)
     %ANNOTATEPANORAMA Draw the outline and/or the number of every image.
     %
     % Syntax
-    %   annotated = annotatePanorama(panorama, canvas, crop, showOutlines, showNumbers)
+    %   annotated = annotatePanorama(panorama, canvas, coverage, crop, showOutlines, showNumbers, useGPU)
     %
     % Description
-    %   Line width and font size follow the image size. Outlines that cross the cut
-    %   of a full turn continue at the other end. Images that the projection does
-    %   not show get no number. The colors are random.
+    %   The outlines follow the border of the warped images pixel by pixel. Their
+    %   width grows with the panorama and the images, the font size with the images.
+    %   Images that the projection does not show get no number. The colors are
+    %   random.
     %
     % Inputs
     %   panorama - Rendered panorama, uint8.
     %   canvas   - Canvas struct from panoramaCanvas.
+    %   coverage - Struct from canvasCoverage.
     %   crop     - [firstRow lastRow firstCol lastCol] of panorama on the canvas.
     %   showOutlines - true: draw the image outlines (default true).
     %   showNumbers  - true: draw the image numbers (default true).
+    %   useGPU       - true: compute the outlines on the current GPU (default false).
+    %                  Use the device that rendered the panorama: the other one can
+    %                  decide differently about single border pixels.
     %
     % Outputs
     %   annotated - Annotated copy of panorama.
     %
-    % See also: renderPanorama, insertText
+    % See also: renderPanorama, warpToCanvas, insertText
 
     arguments
         panorama (:, :, 3) uint8
         canvas (1, 1) struct
+        coverage (1, 1) struct
         crop (1, 4) double
         showOutlines (1, 1) logical = true
         showNumbers (1, 1) logical = true
+        useGPU (1, 1) logical = false
     end
 
     N = size(canvas.toImage, 3);
     [H, W, ~] = size(panorama);
-    lines = cell(1, N);
-    centers = zeros(N, 2);
-    onCanvas = false(N, 1); % some projections leave images out
-
-    for i = 1:N
-        [x, y, centers(i, :)] = imageOutline(canvas, i);
-        x = x - crop(3) + 1; y = y - crop(1) + 1;
-        centers(i, :) = centers(i, :) - crop([3 1]) + 1;
-        points = wrapTurn([x', y'; centers(i, :)], canvas);
-        onCanvas(i) = any(all(points >= 1 & points <= [W, H], 2));
-        if ~showOutlines, continue, end
-
-        if canvas.transposed
-            % A full turn runs down the canvas: swap x and y, and swap them back
-            lines{i} = cellfun(@flipud, outlineOnCanvas(y, x, canvas.period, H), 'UniformOutput', false);
-        else
-            lines{i} = outlineOnCanvas(x, y, canvas.period, W);
-        end
-
-    end
-
-    % Flat projections stretch the canvas far beyond the image size, so their
-    % annotations follow the canvas size as well
-    [lineWidth, fontSize] = annotationSizes(canvas.imageSizes, [H, W], canvas.stretched);
-    colors = brightColors(N);
     annotated = panorama;
 
-    for i = 1:N
+    [lineWidth, fontSize] = annotationSizes(canvas.imageSizes, [H, W], canvas.stretched);
 
-        for k = 1:numel(lines{i})
-            annotated = drawLine(annotated, lines{i}{k}, colors(i, :), lineWidth);
-        end
-
+    if showOutlines
+        colors = brightColors(N);
+        annotated = tryGPU(@(useGPU) drawOutlines(panorama, canvas, coverage, crop, colors, lineWidth, useGPU), useGPU);
     end
 
+    if ~showNumbers, return, end
+
     % Numbers at the projected image centers, kept on the canvas
-    centers = wrapTurn(centers, canvas);
-    shown = onCanvas & all(isfinite(centers), 2);
+    centers = zeros(N, 2);
+    for i = 1:N, centers(i, :) = imageCenter(canvas, i); end
+    centers = wrapTurn(centers - crop([3 1]) + 1, canvas);
+    boxes = coveredBoxes(coverage, crop(1:2), crop(3:4)); % some projections leave images out
+    shown = boxes(:, 1) > 0 & all(isfinite(centers), 2);
     centers = max(1, min([W, H] - 2 * fontSize, centers));
 
-    for i = find(shown & showNumbers)'
+    for i = find(shown)'
         annotated = drawNumber(annotated, i, centers(i, :), fontSize);
     end
 
 end
 
-function image = drawLine(image, points, color, width)
-    %DRAWLINE Draw a line with smooth edges.
+function image = drawOutlines(image, canvas, coverage, crop, colors, width, useGPU)
+    %DRAWOUTLINES Color the border pixels of every warped image.
     %
     % Syntax
-    %   image = drawLine(image, points, color, width)
+    %   image = drawOutlines(image, canvas, coverage, crop, colors, width, useGPU)
     %
     % Description
-    %   Computes only the pixels near the line, so the time does not depend on the
-    %   size of the image as it does with insertShape.
+    %   A pixel belongs to the outline if it is inside the warped image and at most
+    %   width pixels away from a pixel outside of it. The line therefore starts at
+    %   the outermost pixels of the image and grows inwards only. The pixels inside
+    %   are those that the renderer draws. An image that is cut at the end of a full
+    %   turn or of the canvas has no border there. Works in tiles, which do not
+    %   change the result.
     %
     % Inputs
-    %   image  - H-by-W-by-3 uint8.
-    %   points - 2-by-K corner points [x; y] in pixels, also outside the image.
-    %   color  - 1-by-3 uint8.
-    %   width  - Line width in pixels.
+    %   image    - Panorama, uint8.
+    %   canvas   - Canvas struct from panoramaCanvas.
+    %   coverage - Struct from canvasCoverage.
+    %   crop     - [firstRow lastRow firstCol lastCol] of image on the canvas.
+    %   colors   - N-by-3 uint8, one color per image. Later images are on top.
+    %   width    - Line width in pixels.
+    %   useGPU   - true: compute on the current GPU.
     %
     % Outputs
-    %   image - Image with the line.
+    %   image - Panorama with the outlines.
 
     arguments
         image (:, :, 3) uint8
-        points (2, :) double
-        color (1, 3) uint8
-        width (1, 1) double {mustBePositive}
+        canvas (1, 1) struct
+        coverage (1, 1) struct
+        crop (1, 4) double
+        colors (:, 3) uint8
+        width (1, 1) double {mustBeInteger, mustBePositive}
+        useGPU (1, 1) logical
     end
 
-    [H, W, ~] = size(image);
-    reach = width / 2 + 0.5;                        % center of the line to the last pixel
+    tileSize = 1024;
 
-    % Pieces that can touch the image, each at most half a line width long
-    a = points(:, 1:end - 1); b = points(:, 2:end);
-    near = all(max(a, b) >= 1 - reach & min(a, b) <= [W; H] + reach, 1);
-    a = a(:, near); step = b(:, near) - a;
-    count = max(1, ceil(vecnorm(step) / max(4, width / 2)));
-    piece = repelem(1:numel(count), count);
-    order = (1:numel(piece)) - repelem(cumsum(count) - count, count);
-    step = step(:, piece) ./ count(piece);
-    a = a(:, piece) + step .* (order - 1);
+    for top = crop(1):tileSize:crop(2)
 
-    % Pixels around each piece and their distance to it
-    middle = round(a + step / 2);
-    radius = ceil(reach + max(4, width / 2) / 2);
-    [dx, dy] = meshgrid(-radius:radius);
-    x = middle(1, :) + dx(:); y = middle(2, :) + dy(:);
-    along = ((x - a(1, :)) .* step(1, :) + (y - a(2, :)) .* step(2, :)) ./ max(sum(step .^ 2, 1), eps);
-    along = min(max(along, 0), 1);
-    distance = hypot(x - a(1, :) - along .* step(1, :), y - a(2, :) - along .* step(2, :));
-    cover = min(reach - distance, 1);               % 1 inside, below 1 at the edges
-    drawn = cover > 0 & x >= 1 & x <= W & y >= 1 & y <= H;
-    index = y(drawn) + (x(drawn) - 1) * H; cover = cover(drawn);
+        for left = crop(3):tileSize:crop(4)
+            boxes = coveredBoxes(coverage, [top, min(top + tileSize - 1, crop(2))], ...
+                [left, min(left + tileSize - 1, crop(4))]);
 
-    % A pixel can belong to several pieces: the largest value is written last
-    isEdge = cover < 1;
-    inside = index(~isEdge);
-    [cover, order] = sort(cover(isEdge)); index = index(isEdge); index = index(order);
+            for i = find(boxes(:, 1) > 0)'
+                rows = boxes(i, 1):boxes(i, 2); cols = boxes(i, 3):boxes(i, 4);
 
-    for channel = 1:3
-        offset = (channel - 1) * H * W;
-        old = double(image(index + offset));
-        image(index + offset) = old + cover .* (double(color(channel)) - old);
-        image(inside + offset) = color(channel);
+                % The pixels around the box tell where the image really ends
+                [~, weight] = warpToCanvas([], canvas, i, cols(1) - width:cols(end) + width, ...
+                    rows(1) - width:rows(end) + width, 'UseGPU', useGPU, 'Feather', false);
+                inside = gather(weight > 0);
+                if all(inside, 'all'), continue, end % no border here
+                border = inside & bwdist(~inside) <= width; % bwdist is not exact on the GPU
+                border = border(width + 1:end - width, width + 1:end - width);
+                if ~any(border, 'all'), continue, end
+
+                rows = rows - crop(1) + 1; cols = cols - crop(3) + 1;
+
+                for channel = 1:3
+                    layer = image(rows, cols, channel);
+                    layer(border) = colors(i, channel);
+                    image(rows, cols, channel) = layer;
+                end
+
+            end
+
+        end
+
     end
 
 end
@@ -201,94 +194,28 @@ function points = wrapTurn(points, canvas)
 
 end
 
-function [x, y, center] = imageOutline(canvas, i)
-    %IMAGEOUTLINE Project the border and the center of an image to the canvas.
+function center = imageCenter(canvas, i)
+    %IMAGECENTER Project the center of an image to the canvas.
     %
     % Syntax
-    %   [x, y, center] = imageOutline(canvas, i)
+    %   center = imageCenter(canvas, i)
     %
     % Inputs
     %   canvas - Canvas struct (see panoramaCanvas).
     %   i      - Image index.
     %
     % Outputs
-    %   x, y   - Canvas columns and rows of the closed outline; NaN where the
-    %            border is not visible.
-    %   center - [x y] of the image center.
+    %   center - Canvas position [x y], NaN if the projection does not show it.
 
     arguments
         canvas (1, 1) struct
         i (1, 1) double {mustBeInteger, mustBePositive}
     end
 
-    h = canvas.imageSizes(i, 1); w = canvas.imageSizes(i, 2);
-    n = max(256, ceil(max(h, w) / 4)); % points per edge
-    inset = max(1, ceil(0.5 * max(h, w) / n)); % keeps the line inside the image
-    u = linspace(1 + inset, w - inset, n); v = linspace(1 + inset, h - inset, n);
-    one = ones(1, n);
-    u = [u, (w - inset) * one, flip(u), (1 + inset) * one, (1 + w) / 2];
-    v = [(1 + inset) * one, v, (h - inset) * one, flip(v), (1 + h) / 2];
-    ray = canvas.toImage(:, :, i) \ [u; v; ones(1, numel(u))];
-
+    ray = canvas.toImage(:, :, i) \ [(1 + canvas.imageSizes(i, [2 1])') / 2; 1];
     [a, b] = raysToSurface(ray, canvas.surface, canvas.limit);
     if canvas.transposed, [a, b] = deal(b, a); end
-    x = (a - canvas.origin(1)) * canvas.scale(1) + 1;
-    y = (b - canvas.origin(2)) * canvas.scale(2) + 1;
-    center = [x(end), y(end)];
-    x(end) = []; y(end) = [];
-end
-
-function lines = outlineOnCanvas(x, y, period, W)
-    %OUTLINEONCANVAS Copies of a projected outline that are visible on the canvas.
-    %
-    % Syntax
-    %   lines = outlineOnCanvas(x, y, period, W)
-    %
-    % Description
-    %   On a wrap-around canvas the outline is made continuous across the seam and
-    %   repeated every full turn. Each copy that reaches the canvas is returned
-    %   whole; drawLine cuts off the part outside the image, which leaves the
-    %   box open at the seam instead of closing it with a false vertical edge.
-    %
-    % Inputs
-    %   x, y   : 1-by-N outline coordinates in pixels. NaN breaks the line.
-    %   period : width of a full turn in pixels, inf if the canvas does not wrap.
-    %   W      : canvas width in pixels.
-    %
-    % Outputs
-    %   lines  : 1-by-M cell array of 2-by-K points [x; y].
-
-    arguments
-        x (1, :) {mustBeNumeric, mustBeReal}
-        y (1, :) {mustBeNumeric, mustBeReal}
-        period (1, 1) {mustBeNumeric, mustBePositive}
-        W (1, 1) {mustBeNumeric, mustBeFinite, mustBePositive}
-    end
-
-    lines = {};
-
-    % Runs of finite points
-    d = diff([false, isfinite(x) & isfinite(y), false]);
-    runStart = find(d == 1); runEnd = find(d == -1) - 1;
-
-    for r = 1:numel(runStart)
-        if runEnd(r) == runStart(r), continue; end
-
-        xr = x(runStart(r):runEnd(r));
-        yr = y(runStart(r):runEnd(r));
-        shifts = 0;
-
-        if isfinite(period)
-            xr = unwrap(xr * (2 * pi / period)) * (period / (2 * pi));
-            shifts = (ceil((1 - max(xr)) / period):floor((W - min(xr)) / period)) * period;
-        end
-
-        for s = shifts
-            lines{end + 1} = [xr + s; yr]; %#ok<AGROW>
-        end
-
-    end
-
+    center = ([a, b] - canvas.origin) .* canvas.scale + 1;
 end
 
 function colorMat = brightColors(N)
@@ -324,7 +251,7 @@ function colorMat = brightColors(N)
 end
 
 function [lineWidth, fontSize] = annotationSizes(imageSizes, canvasSize, stretched)
-    %ANNOTATIONSIZES Box line width and label font size for the image resolution.
+    %ANNOTATIONSIZES Outline width and label font size for the size of the panorama.
     %
     % Syntax
     %   [lineWidth, fontSize] = annotationSizes(imageSizes, canvasSize, stretched)
@@ -333,12 +260,14 @@ function [lineWidth, fontSize] = annotationSizes(imageSizes, canvasSize, stretch
     %   A line width of 2 and a font size of 24 suit images with an 800 pixel long
     %   side. Both grow in proportion for larger images, so the annotations look
     %   the same with and without input resizing. They never go below 2 and 24.
+    %   The lines also grow with the panorama, so that they stay visible when a
+    %   large one is shown as a whole.
     %
     % Inputs
     %   imageSizes - N-by-3 image sizes.
     %   canvasSize - [height width] of the panorama.
-    %   stretched  - true: use the larger of the image and canvas scales, which
-    %                keeps the annotations readable on strongly stretched canvases.
+    %   stretched  - true: the font grows with the panorama as well, which keeps
+    %                the numbers readable on strongly stretched canvases.
     %
     % Outputs
     %   lineWidth - Line width in pixels (integer, >= 2).
@@ -352,7 +281,8 @@ function [lineWidth, fontSize] = annotationSizes(imageSizes, canvasSize, stretch
 
     % Median, so that one odd-sized image does not set the scale
     scale = max(1, median(max(imageSizes(:, 1:2), [], 2)) / 800);
-    if stretched, scale = max(scale, sqrt(prod(canvasSize)) / 1100); end
-    lineWidth = round(2 * scale);
+    lineScale = max(scale, sqrt(prod(canvasSize)) / 1100);
+    if stretched, scale = lineScale; end
+    lineWidth = round(2 * lineScale);
     fontSize = min(200, round(24 * scale)); % 200 is the limit of insertText
 end

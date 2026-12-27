@@ -66,8 +66,8 @@ input.matching.useGPU = true;                           % true - compare all fea
                                                         % false, no GPU or binary features - method below on the CPU
 input.matching.method = 'Approximate';                  % 'Exhaustive' | 'Approximate'
 input.matching.nearestNeighbor = 'subsetpdist2';        % Nearest neighbor search of matchFeaturesScratch: 'pca2nn' | 'subsetpdist2' | 'kdtree'
-                                                        % Speed: fast | slow | super slow
-                                                        % Accuracy: ordinary | very accurate | very accurate
+                                                        % Speed: fast | slow | fast (super slow without its MEX function, which is compiled for 64-bit Windows)
+                                                        % Accuracy: ordinary | very accurate | accurate (best-bin-first search of Lowe, misses 1-3% of the matches)
 input.matching.threshold = 1.5;                         % Largest distance of a match in percent, in the range (0, 100]
                                                         % Depends on binary and non-binary features.
                                                         % Increase this to >= 10 for binary features

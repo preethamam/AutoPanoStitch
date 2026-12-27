@@ -119,8 +119,12 @@ classdef RansacEstimator < autopanostitch.HomographyEstimator
                         inliers = current;
                         bestCount = counts(b);
                         bestError = meanError;
-                        maxTrials = min(maxTrials, ceil(log(1 - obj.Settings.Confidence / 100) / ...
-                            log(1 - (bestCount / numPoints) ^ minPoints)));
+                        allGood = (bestCount / numPoints) ^ minPoints; % probability of a sample without wrong matches
+
+                        if allGood >= eps % otherwise 1 - allGood is 1, its logarithm 0, and the search would end
+                            maxTrials = min(maxTrials, ceil(log(1 - obj.Settings.Confidence / 100) / log(1 - allGood)));
+                        end
+
                     end
 
                 end
@@ -436,8 +440,10 @@ classdef RansacEstimator < autopanostitch.HomographyEstimator
             H(3, 1:2) = 0;
             H(3, 3) = 1;
         end
+    end
 
-        function H = estimateRigid(obj, pts1, pts2)
+    methods (Static, Access = private)
+        function H = estimateRigid(pts1, pts2)
             %ESTIMATERIGID Estimate rigid transform (rotation + translation).
             %
             % Syntax
@@ -448,56 +454,30 @@ classdef RansacEstimator < autopanostitch.HomographyEstimator
             %   pts2 - N-by-2 destination points.
             %
             % Outputs
-            %   H    - 3-by-3 rigid transform matrix.
+            %   H    - 3-by-3 rigid transform matrix with scale 1; NaN for coincident
+            %          points.
 
             arguments
-                obj (1, 1)
                 pts1 (:, 2) double
                 pts2 (:, 2) double
             end
 
-            % Rigid transform estimation with improved robustness
-            [pts1_norm, T1] = obj.normalizePoints(pts1);
-            [pts2_norm, T2] = obj.normalizePoints(pts2);
-
-            % Center points
-            centroid1 = mean(pts1_norm);
-            centroid2 = mean(pts2_norm);
-
-            pts1_centered = bsxfun(@minus, pts1_norm, centroid1);
-            pts2_centered = bsxfun(@minus, pts2_norm, centroid2);
-
-            % Compute optimal rotation with additional checks
-            [U, S, V] = svd(pts2_centered' * pts1_centered);
+            % No normalization: a separate one for each image would hide a change of scale
+            centroid1 = mean(pts1, 1);
+            centroid2 = mean(pts2, 1);
+            [U, S, V] = svd((pts2 - centroid2)' * (pts1 - centroid1));
 
             % Two points are always on a line (second singular value 0), but they still
             % define the rotation. Only coincident points don't
-            singular_values = diag(S);
-
-            if singular_values(1) < eps
-                R = eye(2);
-            else
-                R = U * [1 0; 0 det(U * V')] * V';
+            if S(1, 1) < eps
+                H = nan(3); % not valid
+                return
             end
 
-            % Ensure exact orthogonality
-            [Ur, ~, Vr] = svd(R);
-            R = Ur * Vr';
-
-            % Compute translation
-            t = centroid2' - R * centroid1';
-
-            % Construct rigid transform
-            H_norm = [R, t; 0 0 1];
-            H = T2 \ H_norm * T1;
-
-            % Ensure exact rigid form
-            H(3, 1:2) = 0;
-            H(3, 3) = 1;
+            R = U * [1 0; 0 det(U * V')] * V'; % no reflection
+            H = [R, centroid2' - R * centroid1'; 0 0 1];
         end
-    end
 
-    methods (Static, Access = private)
         function squared = squaredDistances(H, from, to)
             %SQUAREDDISTANCES Squared distances between transformed and matched points.
             %
