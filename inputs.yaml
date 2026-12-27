@@ -1,0 +1,110 @@
+# Settings of AutoPanoStitch for the C++ and Python versions
+#
+# The file only needs the values that differ from the defaults; this one lists all of
+# them. Relative folders start at the folder of this file. .inf means no limit.
+
+files:
+  imageFolder: ../../../../../Team Work/Team CrackSTITCH/Datasets/Generic  # Folder that holds one subfolder of images per panorama set
+  subfolder: ""                 # Folder inside imageFolder that holds the image sets | "" - imageFolder itself
+  saveFolder: ../../../../../Team Work/Team CrackSTITCH/Results/AutoPanoStitch/C++/Spherical 1 - MyTforms Maxmatches 500 MaxIter 100 Fglobal  # Folder for the panoramas
+  writeLog: true                # Write the messages to log.txt: true | false
+  logFolder: ""                 # Folder for log.txt | "" - saveFolder
+
+parallel:
+  numWorkers: 0                 # Number of threads | 0 - all processors
+  imageSets: auto               # Image sets stitched at the same time: auto | N - up to N sets
+  largeSet: 10                  # Sets with more images are always stitched alone, with all threads
+  maxGPUs: .inf                 # Largest number of GPUs that work together | .inf - all | 0 - CPU only
+
+images:
+  autoOrientation: true         # Turn the images upright with their EXIF data: true | false
+  maxHeight: 800                # Largest image height for the alignment in pixels | .inf - no limit
+  maxWidth: 800                 # Largest image width for the alignment in pixels | .inf - no limit
+
+features:
+  detector: SIFT                # Non-binary: SIFT | SURF | KAZE. Binary: HARRIS | FAST | BRISK | ORB
+  sigma: 1.6                    # Sigma of the Gaussian -- SIFT only
+  layersInOctave: 4             # Number of layers in each octave -- SIFT only
+  contrastThreshold: 0.00133    # Removes weak features in low-contrast regions, 0 - 1 -- SIFT only
+  edgeThreshold: 6              # Removes unstable features on edges, at least 1 -- SIFT only
+
+matching:
+  pairwise: false               # true - match by pairwise images | false - globally
+  maxRatio: 0.6                 # Ratio test, in the range (0,1]
+  useGPU: true                  # Compare all features on the GPUs: pairwise with useOpenCV, globally with bruteForce | false or no GPU - on the CPU
+  # Pairwise matching only
+  useOpenCV: true               # true - OpenCV, set up like MATLAB's matchFeatures | false - own code
+  method: Approximate           # Search on the CPU: Exhaustive | Approximate
+  nearestNeighbor: subsetpdist2 # Approximate search of the own code: pca2nn | subsetpdist2 | kdtree
+                                # kdtree: fast, stops after 200 candidates as in Lowe's paper and misses 1-3% of the matches
+  threshold: 1.5                # Largest distance of a match in percent, (0,100]; at least 10 for binary features
+  # Global matching only
+  k: 10                         # Neighbors per feature. Brown-Lowe use k = 4
+  bruteForce: false             # true - compare all features (exact) | false - FLANN, as in MATLAB
+
+verification:
+  useOpenCV: false              # true - OpenCV's findHomography, set up like MATLAB's estgeotform2d | false - method below
+  method: ransac                # ransac | mlesac
+  maxCandidates: 6              # Potential image matches per image (Brown-Lowe use m = 6)
+  maxTrials: 1000               # Largest number of RANSAC/MLESAC trials
+  maxDistance: 3.5              # Largest distance of an inlier in pixels
+  confidence: 99.9              # Inlier confidence in percent
+  seed: 0                       # Seed of the random numbers; every image pair has its own stream
+  showGraph: false              # Show the image matching graph in the web browser: true | false
+  showMatches: false            # Show the matches of all linked image pairs in the web browser: true | false
+
+adjustment:
+  maxIterations: 100            # Largest number of Levenberg-Marquardt iterations
+  lambda: 0.001                 # Initial damping factor
+  huberSigma: 2                 # Limit of the Huber cost in pixels
+  maxMatches: 500               # Largest number of matches per image pair | .inf - all
+  oneDirection: false           # false - errors in both images | true - in one image
+  focalMethod: shumSzeliskiOneHPaper  # shumSzeliskiOneHPaper (stable) | wConstraint (higher sometimes)
+  verbose: false                # Report the iterations: true | false
+  verboseInit: false            # Report the start values of the cameras: true | false
+
+straightening:
+  enabled: true                 # true - automatic | false - off
+  upAngles: [60, 60, 105]       # Up angle thresholds
+  maxRotation: 90               # Rotation angle threshold
+
+panorama:
+  cameraMotion: auto            # auto | rotating | planar | planarSkew | planarPerspective | translation
+  projection: auto              # One name or a list, for example [planar, spherical]:
+                                # auto | all | planar | cylindrical | spherical | equirectangular | stereographic
+                                # mercator | vedutismo | fisheye | orthographic | transverseCylindrical
+                                # transverseSpherical | transverseMercator | transverseVedutismo | circularFisheye
+                                # stereographicDown | littlePlanet | cubeFace | fullSphere
+  fullSize: false               # true - original images, full size | false - reduced images, small and fast
+  scale: 100                    # Panorama size in percent of the full size (1 - 100)
+  maxWidth: .inf                # Largest panorama width in pixels
+  maxHeight: .inf               # Largest panorama height in pixels
+  canvasColor: black            # black | white
+  planarView: center            # Planar projection: center | minCanvas | reference
+  planarFullHeight: true        # Planar projection: true - full panorama | false - about 1.2x the scene height
+  planarWideAction: cylindrical # Planar projection of 180 deg or more: cylindrical | warn
+
+gains:
+  enabled: true                 # One gain per image and color channel: true | false
+  sigmaN: 10                    # Standard deviation of the intensity error
+  sigmaG: 0.1                   # Standard deviation of the gain
+  perBlock: true                # seamFinder graphcut only: gain per image block, reduces vignetting
+
+blending:
+  method: multiband             # multiband | linear | none
+  seamFinder: graphcut          # Multiband only: graphcut - one image per pixel | none - weighted average
+  seamBands: 7                  # graphcut only: bands (5 - 7)
+  seamBase: seam                # graphcut only: coarsest band near the seams (seam) or over the whole overlap (feather)
+  bands: 3                      # seamFinder none only: bands (2 - 6)
+  sigma: 1                      # seamFinder none only: sigma of the Gaussian
+
+output:
+  save: true                    # Write the panoramas to disk: true | false
+  show: false                   # Show the panoramas in the web browser: true | false
+  format: jpg                   # jpg (fast, small) | png (lossless, slow) | tif (lossless, fast, large)
+  jpegQuality: 95               # jpg only: quality 0 - 100
+  imageNumbers: true            # Draw the image numbers on the annotated panorama: true | false
+  imageOutlines: true           # Draw the image outlines on the annotated panorama: true | false
+  crop: false                   # Save a cropped copy as well: true | false
+  blackRange: 0                 # Largest dark pixel value of the canvas when cropping (black canvas)
+  whiteRange: 250               # Smallest bright pixel value of the canvas when cropping (white canvas)

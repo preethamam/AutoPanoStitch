@@ -1,0 +1,16 @@
+Checks: >
+  bugprone-*, cppcoreguidelines-*, modernize-*, performance-*, readability-identifier-naming,
+  -bugprone-easily-swappable-parameters, -cppcoreguidelines-avoid-magic-numbers,
+  -cppcoreguidelines-pro-bounds-*, -modernize-use-trailing-return-type
+HeaderFilterRegex: 'autopanostitch|src'
+CheckOptions:
+  readability-identifier-naming.ClassCase: CamelCase
+  readability-identifier-naming.StructCase: CamelCase
+  readability-identifier-naming.EnumCase: CamelCase
+  readability-identifier-naming.TypeAliasCase: CamelCase
+  readability-identifier-naming.TemplateParameterCase: CamelCase
+  readability-identifier-naming.FunctionCase: lower_case
+  readability-identifier-naming.VariableCase: lower_case
+  readability-identifier-naming.MemberCase: lower_case
+  readability-identifier-naming.PrivateMemberSuffix: _
+  readability-identifier-naming.NamespaceCase: lower_case

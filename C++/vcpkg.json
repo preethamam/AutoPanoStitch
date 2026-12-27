@@ -1,9 +1,50 @@
 {
   "name": "autopanostitch",
   "version": "0.1.0",
+  "builtin-baseline": "cc45850c99c93a2e423e923cd99a14096f242258",
   "dependencies": [
     "eigen3",
-    "opencv4",
+    {
+      "name": "libjpeg-turbo",
+      "features": [
+        "turbojpeg"
+      ]
+    },
+    "libpng",
+    {
+      "name": "opencv4",
+      "default-features": false,
+      "features": [
+        "contrib",
+        "fs",
+        "intrinsics",
+        "nonfree",
+        "thread"
+      ]
+    },
+    "tbb",
+    {
+      "name": "tiff",
+      "default-features": false,
+      "features": [
+        "jpeg",
+        "zip"
+      ]
+    },
     "yaml-cpp"
-  ]
+  ],
+  "features": {
+    "reference-tests": {
+      "description": "Tests that compare with the saved data of the MATLAB program",
+      "dependencies": [
+        "matio"
+      ]
+    },
+    "tests": {
+      "description": "Automatic tests",
+      "dependencies": [
+        "gtest"
+      ]
+    }
+  }
 }

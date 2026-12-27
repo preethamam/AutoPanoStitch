@@ -1,0 +1,22 @@
+# Compiler options of one target; the GPU compiler does not get them
+function(set_autopanostitch_options target)
+  set_target_properties(${target} PROPERTIES CXX_EXTENSIONS OFF)
+
+  if(MSVC)
+    set(options /W4 /permissive- /utf-8 /external:W0 /external:anglebrackets)
+    set(strict /WX)
+    set(avx2 /arch:AVX2)
+  else()
+    set(options -Wall -Wextra -Wpedantic -Wconversion)
+    set(strict -Werror)
+    set(avx2 -mavx2 -mfma)
+  endif()
+
+  if(AUTOPANOSTITCH_WARNINGS_AS_ERRORS)
+    list(APPEND options ${strict})
+  endif()
+  if(AUTOPANOSTITCH_USE_AVX2 AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|x86_64)$")
+    list(APPEND options ${avx2})
+  endif()
+  target_compile_options(${target} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${options}>")
+endfunction()

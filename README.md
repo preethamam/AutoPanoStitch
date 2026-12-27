@@ -248,11 +248,11 @@ In these examples, AutoPanoStitch is the most reliable of the four. They were ch
 | MATLAB, functional | `MATLAB/functional` | finished          |
 | MATLAB, object-oriented | `MATLAB/oop`   | finished          |
 | Python           | `Python`            | planned           |
-| C++              | `C++`               | planned; the build files are ready |
+| C++              | `C++`               | finished; a command line program and a library |
 
 # Requirements
 
-For both MATLAB versions:
+For both MATLAB versions (for C++, see [C++ version](#c-version)):
 
 * MATLAB (developed and tested with R2025b)
 * Computer Vision Toolbox
@@ -356,8 +356,8 @@ input.matching.useGPU = true;                           % true - compare all fea
                                                         % false, no GPU or binary features - method below on the CPU
 input.matching.method = 'Approximate';                  % 'Exhaustive' | 'Approximate'
 input.matching.nearestNeighbor = 'subsetpdist2';        % Nearest neighbor search of matchFeaturesScratch: 'pca2nn' | 'subsetpdist2' | 'kdtree'
-                                                        % Speed: fast | slow | super slow
-                                                        % Accuracy: ordinary | very accurate | very accurate
+                                                        % Speed: fast | slow | fast (super slow without its MEX function, which is compiled for 64-bit Windows)
+                                                        % Accuracy: ordinary | very accurate | accurate (best-bin-first search of Lowe, misses 1-3% of the matches)
 input.matching.threshold = 1.5;                         % Largest distance of a match in percent, in the range (0, 100]
                                                         % Depends on binary and non-binary features.
                                                         % Increase this to >= 10 for binary features
@@ -542,7 +542,7 @@ Run these commands in the folder `MATLAB/oop`:
 | `buildtool` | check the code and run the tests |
 | `buildtool check` | only check the code |
 | `buildtool package` | check, test and create `release/AutoPanoStitch.mltbx`: classes, MEX functions, OpenCV DLL, license, examples and the demo with default settings. Your own folders and settings in `main.m`, `inputs.m` and `stitchAllImageSets.m` stay out of it, and the finished file is checked for completeness |
-| `buildtool mex` | compile the MEX functions for binary features |
+| `buildtool mex` | compile the MEX functions for binary features and the k-d tree |
 | `buildtool mex(OpenCV="C:\opencv\build")` | compile the MEX function of global matching as well |
 
 The compiled MEX functions for 64-bit Windows are in the repository, so `buildtool mex` is only needed after a change of the C++ code. It needs a C++ compiler that MATLAB supports, and OpenCV 4.12 for global matching. It does not download anything.
@@ -578,10 +578,10 @@ MATLAB should name Microsoft Visual C++ 2022. If it chose another compiler, such
 
 ```matlab
 clear mex                                   % release the old MEX files
-buildtool mex(OpenCV="C:\opencv\build")     % all three MEX functions
+buildtool mex(OpenCV="C:\opencv\build")     % all four MEX functions
 ```
 
-`buildtool mex` without the folder compiles only the two functions for binary features and needs no OpenCV. The new files replace those in `MATLAB/oop/toolbox/derived`.
+`buildtool mex` without the folder compiles only the functions for binary features and the k-d tree and needs no OpenCV. The new files replace those in `MATLAB/oop/toolbox/derived`.
 
 **5. Check the result:**
 
@@ -602,46 +602,133 @@ Then create the toolbox file again with `buildtool package`. The DLL does not ha
 
 `buildtool test` runs all tests in two to three minutes. They need no image sets and write only to temporary folders. Tests of the GPU are skipped on computers without one.
 
-# Compile and run the C++ version
+# C++ version
 
-The C++ version is not finished: `C++` contains only the build files so far. CMake stops with "No source files" until the sources are added. The steps below will then compile and run it.
+The C++ version runs the same steps as the MATLAB version, from the images to the finished panoramas, with the same settings and file names. OpenCV is used for the feature detectors, for the FLANN search and, where the MATLAB version can use functions of a MATLAB toolbox, for matching by pairs and image matching (`useOpenCV`). Everything else is code of this project.
 
-You need CMake 3.21 or later, a C++20 compiler (Visual Studio 2022 or later, GCC 11 or later), and the libraries OpenCV 4, Eigen and yaml-cpp.
+## Requirements and installation
 
-**Windows, with [vcpkg](https://github.com/microsoft/vcpkg).** The libraries in `vcpkg.json` are downloaded and compiled the first time, which takes a while. Run this in PowerShell:
+* CMake 3.25 or later and Ninja
+* A C++20 compiler: Visual Studio 2022 or later, GCC 11 or later, or a recent Clang
+* [vcpkg](https://github.com/microsoft/vcpkg), which downloads and compiles the libraries listed in `vcpkg.json`: OpenCV with its extra modules, Eigen, oneTBB, yaml-cpp, libjpeg-turbo, libpng, libtiff and GoogleTest. The first time, this takes a while.
+* A processor with AVX2 instructions (Intel since 2013, AMD since 2015). For older ones, add `-DAUTOPANOSTITCH_USE_AVX2=OFF` to the first `cmake` command.
+* Optional: an NVIDIA GPU of the Turing generation or later (for example GeForce GTX 16 or RTX 20), a current driver, and the [CUDA Toolkit](https://developer.nvidia.com/cuda-toolkit) 13 to compile the GPU code. Without the toolkit, or with the preset `cpu-only`, the program uses the CPU for everything. macOS always uses the CPU.
 
-```powershell
+The SURF detector is patented, and vcpkg marks its OpenCV module (`nonfree`) as not redistributable. Check this before you pass on a compiled program.
+
+## Build and compile
+
+Tested so far: the Windows commands on a new copy of the project (Windows 11, Visual Studio 2026 Build Tools, CUDA Toolkit 13), and the preset `cpu-only` on Ubuntu 24.04 with GCC 13. Not tested yet: the `apt` line and the GPU code on Ubuntu, and all macOS commands.
+
+**Windows.** In the Visual Studio Installer, select the workload **Desktop development with C++**, which includes CMake and Ninja. Then open the **x64 Native Tools Command Prompt for VS** from the Start menu and go to the folder of this project:
+
+```bat
 git clone https://github.com/microsoft/vcpkg C:\vcpkg
 C:\vcpkg\bootstrap-vcpkg.bat
+set "VCPKG_ROOT=C:\vcpkg"
 
 cd C++
-cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake
-cmake --build build --config Release
-.\build\bin\Release\autopanostitch.exe ..\inputs.yaml
+cmake --preset release
+cmake --build --preset release
+ctest --preset release
 ```
 
-If `cmake` is not found, use the "Developer PowerShell for VS" from the Start menu.
-
-**Linux (Ubuntu, Debian).**
+**Ubuntu:**
 
 ```bash
-sudo apt install build-essential cmake libopencv-dev libeigen3-dev libyaml-cpp-dev
+sudo apt install build-essential cmake ninja-build git curl zip unzip tar pkg-config nasm autoconf automake libtool
+git clone https://github.com/microsoft/vcpkg ~/vcpkg
+~/vcpkg/bootstrap-vcpkg.sh
+export VCPKG_ROOT=~/vcpkg
 
 cd C++
-cmake -S . -B build
-cmake --build build --parallel
-./build/bin/autopanostitch ../inputs.yaml
+cmake --preset release
+cmake --build --preset release
+ctest --preset release
 ```
 
-**Libraries that are already installed.** Give CMake their folders instead of the toolchain file:
+**macOS** (with [Homebrew](https://brew.sh)):
 
-```powershell
-cmake -S . -B build -DOpenCV_DIR=C:/opencv/build -DCMAKE_PREFIX_PATH="C:/libs/eigen;C:/libs/yaml-cpp"
+```bash
+xcode-select --install
+brew install cmake ninja pkg-config nasm autoconf automake libtool
+git clone https://github.com/microsoft/vcpkg ~/vcpkg
+~/vcpkg/bootstrap-vcpkg.sh
+export VCPKG_ROOT=~/vcpkg
+
+cd C++
+cmake --preset cpu-only
+cmake --build --preset cpu-only
+ctest --preset cpu-only
 ```
 
-The OpenCV 4.12 download for Windows does not recognize Visual Studio 2026. Add `-DOpenCV_ARCH=x64 -DOpenCV_RUNTIME=vc16` in that case. To run the program, `C:\opencv\build\x64\vc16\bin` must be in the `PATH`.
+To leave out the GPU code on Windows or Ubuntu, use `cpu-only` instead of `release` in all three commands. The program is in `build/release/bin` or `build/cpu-only/bin`.
 
-The settings are in a YAML file, whose name is the first argument of the program.
+| Problem | Solution |
+| ------- | -------- |
+| `cmake` is not found on Windows | use the x64 Native Tools Command Prompt, and check that the workload is installed |
+| CMake cannot find `vcpkg.cmake` | set `VCPKG_ROOT` in the same window |
+| "CUDA Toolkit not found: the program will use the CPU only" | install the toolkit, open a new window and delete the folder `build`, or ignore the message |
+| The program stops at once, or its first line is an error of a missing library | start it in its own folder, which contains the libraries |
+
+## Usage
+
+`inputs.yaml` lists and describes all settings. Set `files.imageFolder`, the folder with one subfolder per image set, and `files.saveFolder`, the folder for the panoramas. Then start the program with this file:
+
+```bat
+build\release\bin\autopanostitch.exe ..\inputs.yaml
+```
+
+Every setting can also be given on the command line, where it replaces the one of the file:
+
+```bash
+autopanostitch inputs.yaml --list                              # numbers of the image sets
+autopanostitch inputs.yaml --sets 1,5,8-10                     # only these sets
+autopanostitch inputs.yaml --features.detector ORB --images.maxHeight 1000
+autopanostitch --files.imageFolder images --files.saveFolder results --panorama.projection all
+```
+
+The exit code is 0 if all sets were stitched, 1 if some failed, and 2 for wrong settings.
+
+In your own C++ program, link the CMake target `autopanostitch`:
+
+```cpp
+#include <cstdio>
+
+#include "autopanostitch/process_exit.h"
+#include "autopanostitch/settings.h"
+#include "autopanostitch/stitcher.h"
+
+int main() {
+  autopanostitch::Settings settings;
+  settings.files.save_folder = "results";
+  settings.panorama.projection = std::vector<std::string>{"cylindrical"};
+
+  const autopanostitch::Stitcher stitcher{settings};
+  for (const auto& result : stitcher.stitch("images/Church", 1, true))  // true: return the pictures, too
+    std::printf("%zu images, %d pixels wide\n", result.panorama.images.size(), result.pictures.front().panorama.width());
+  autopanostitch::ProcessExit::leave(0);  // instead of return: on Windows, an NVIDIA library can block the normal end
+}
+```
+
+## Differences from the MATLAB version
+
+* **`matching.bruteForce` works for all features**, not only for binary ones. `false` (default) searches with FLANN, as in MATLAB. `true` compares all features and finds the exact neighbors, on the GPUs with `matching.useGPU: true` and otherwise on the CPU. This is slower for large sets, and a few image pairs with little overlap are then linked differently.
+* **Every run gives the same result**, because the random numbers start at `verification.seed`. The number of threads, GPUs and tiles does not change it either. The CPU and the GPU can differ by single gray levels.
+* **`output.show`, `verification.showGraph` and `verification.showMatches`** open the pictures in the web browser. The pages are in the folder `AutoPanoStitch` of the temporary folder (`%TEMP%` on Windows, usually `/tmp` on Ubuntu), one subfolder each; the program prints the path. Showing the same set again replaces its page. The panoramas themselves are saved in `files.saveFolder` as usual.
+* **`useOpenCV` replaces `useMATLAB`**, with the same defaults:
+
+  | Setting | `true` | `false` |
+  | ------- | ------ | ------- |
+  | `matching.useOpenCV` (default `true`, only for `matching.pairwise: true`) | the search functions of OpenCV with the rules of `matchFeatures`; SIFT, SURF and KAZE features are compared on the GPU if there is one and `matching.useGPU` is `true` | own code, as `matchFeaturesScratch` |
+  | `verification.useOpenCV` (default `false`) | `findHomography` of OpenCV, set up like `estgeotform2d` | own code: `verification.method`, RANSAC or MLESAC |
+
+  With `matching.method: Exhaustive`, the matches are those of `matchFeatures`. This is slow on the CPU for large sets. `Approximate` and `findHomography` use random numbers, so they can differ slightly from MATLAB.
+* **Settings that do not exist:** `parallel.poolType`, and the detector `vl_SIFT`.
+
+## Tests
+
+`ctest --preset release` runs all tests in a few seconds. They use synthetic data, need no image sets and write only to temporary folders. Tests of the GPU are skipped on computers without one.
 
 # Speed and GPU memory
 
@@ -666,7 +753,7 @@ The CPU column is the code before GPU matching and the faster bundle adjustment 
 
 Matching starts on one GPU. Starting the others takes about 11 s once per MATLAB session, so they join only when a session has enough matching work. Small sets take about as long as before.
 
-The time to draw the image numbers and outlines depends on the images and hardly on the size of the panorama: 15 s instead of 35 s for 35 images on 470 megapixels.
+The image numbers and outlines of 35 images on a panorama of 308 megapixels take about 14 s with a GPU and 32 s without.
 
 ## Many small image sets
 
@@ -698,6 +785,18 @@ The GPUs are managed automatically:
 * **How much memory:** matching and blending adapt the size of their parts to the free GPU memory, so very large panoramas can use more than the table shows.
 * **Not enough memory:** blending tries smaller tiles and then the CPU, and matching switches to the CPU with a warning.
 * **Limitation:** sets stitched at the same time do not coordinate their memory. If the GPUs fill up, use a smaller `input.parallel.imageSets`.
+
+## Speed of the C++ version
+
+Same PC, default settings, without saving the panoramas, one run or the range of several:
+
+| Image sets | Images | Panorama | Time |
+| ---------- | ------ | -------- | ---- |
+| Rio | 56 | 7530 x 1804 pixels | 6.0-7.6 s |
+| Grand Canyon 1 | 35 | 4001 x 881 pixels | 5.3-5.8 s |
+| All 170 sets, with saving | 2-90 per set | 192 panoramas | 206 s |
+
+About 0.6 s of each run is the start of the four GPUs.
 
 # Note
 
@@ -806,8 +905,12 @@ Below are some samples from the datasets. There are 150+ `panorama` or `image st
 4. **Results depend on the matching functions.** MATLAB's `matchFeatures` and `estgeotform2d` are stricter and usually keep fewer matches than the functions written from scratch, so image pairs can stay weakly connected or unconnected. If a panorama is distorted or incomplete, try the other setting of `input.matching.useMATLAB` (pairwise matching only) and `input.verification.useMATLAB`.
 5. **Results can differ between runs.** RANSAC and MLESAC pick matches at random, and without a GPU the matches of `matchFeatures` with `input.matching.method = 'Approximate'` can vary slightly. Occasionally, a set with weak overlaps is split or loses an image in one run and not in the next. Run it again, or increase `input.verification.maxTrials`.
 6. **Low-contrast scans can lose images** with pairwise matching, because `input.matching.threshold = 1.5` is strict. Try a higher value, e.g. 5 or 100.
-7. **Global matching of binary features** (e.g. BRISK or ORB) can stop with the error "Array indices must be positive". Set `input.matching.bruteForce = true` to avoid it.
-8. **White image borders can leave dark bands** along the seams when `input.blending.seamFinder = 'graphcut'`. Crop the borders from the images, or use `input.blending.seamFinder = 'none'`.
+7. **White image borders can leave dark bands** along the seams when `input.blending.seamFinder = 'graphcut'`. Crop the borders from the images, or use `input.blending.seamFinder = 'none'`.
+
+Only in the C++ version:
+
+1. **It can stop at the start without a usable GPU.** The NVIDIA driver 621.24 crashes in its own start function when it finds no GPU, for example with `CUDA_VISIBLE_DEVICES=-1`. Add `--parallel.maxGPUs 0`, which does not use the driver.
+2. **One wrong link bends a panorama.** In flat scans with a repeated pattern, two images far apart can have enough wrong matches to be linked. The set Cracks - Experiment 4 (dark) shows it with most values of `verification.seed`, but not with the default 0 on the test PC; the MATLAB version in about two of three runs. Try another `verification.seed`.
 
 ## Version history
 
@@ -816,18 +919,23 @@ Below are some samples from the datasets. There are 150+ `panorama` or `image st
   * The folder `MATLAB/Procedural Program` is now `MATLAB/functional`, and `MATLAB/Object-Oriented Program` is `MATLAB/oop`.
   * New object-oriented MATLAB version in `MATLAB/oop`, see [Object-oriented MATLAB version](#object-oriented-matlab-version).
   * `opencv_world4120.dll` is now in the root folder of the project, once for all versions, instead of `MATLAB/functional/mex`.
-  * Build files for the planned C++ version, see [Compile and run the C++ version](#compile-and-run-the-c-version).
+  * New C++ version in `C++`, see [C++ version](#c-version). `inputs.yaml` holds its settings.
+  * Fixed: with more than about 46,000 matches between two images, RANSAC could stop after its first sample and lose the pair.
+  * Fixed: `estimateTransformationRANSAC` with `'rigid'` no longer changes the scale. The stitching uses only `'projective'`, so panoramas do not change.
   * The settings in `inputs.m` are grouped by stage and have clearer names, see the table below. An `inputs.m` from an older release does not work any more. The defaults are the same. On/off settings are `true` or `false` instead of 1 or 0.
   * Faster: RANSAC computes its trials in batches (image matching takes 3-6 times less time on larger sets), images are loaded and searched for features in one step, and the block gains of the seams and the filter of global matching are vectorized. With the same feature matches and random numbers, the panoramas are the same as before.
   * Pairwise matching runs on the GPUs (`input.matching.useGPU = true`). It compares all features, so the matches are the same as those of `matchFeatures` with `'Exhaustive'` and do not change between runs; the approximate search missed about 0.5% of them. The matching of 56 images takes 7 s with four GPUs and 16 s with one, instead of 25 s with 32 CPU workers. Without a GPU and for binary features, nothing changes.
   * Bundle adjustment is about three times as fast on large sets with the same result, and several panoramas of one image set are adjusted at the same time.
   * `input.parallel.imageSets` stitches several small image sets at the same time (`1` by default: one after another).
   * Less memory: the workers read the features from a shared temporary file instead of receiving a copy each, original images are kept only for full-size rendering, and every picture is saved and released before the next one is rendered.
-  * Image outlines are drawn with smooth lines, without the small steps they had before, and much faster on very large panoramas. Panoramas above 715 megapixels are now annotated too.
+  * The image outlines on the annotated panorama follow the border of the warped images pixel by pixel, in all versions. Before, they were smooth lines a little inside of the images. A thicker line grows inwards only, so it never leaves the images. The line width now grows with the panorama in every projection. Panoramas above 715 megapixels are annotated too.
+  * Global matching no longer stops with an error when hashing finds too few neighbors for a binary feature (BRISK, ORB), or when an image set has fewer features than `input.matching.k`.
+  * The orthographic, vedutismo and fisheye projections no longer count hidden points for the size of the canvas. The panoramas can move by a fraction of a pixel.
   * Image sets that are stitched at the same time use much less GPU memory, and on Windows `input.parallel.imageSets = 'auto'` takes the free RAM into account.
   * New folder `tests`: `runAllTests` checks the matching, transforms, bundle adjustment, rendering and whole image sets with synthetic data.
   * The code is simpler: `main.m` calls the new functions `stitchImageSets` and `stitchImageSet`, and the image data, image pairs and panoramas are passed on as struct arrays. `cropNsavePanorama` is now `savePanorama`.
   * `matchFeaturesScratch` no longer stops with an error when an image has no features, or only one with the `'kdtree'` search.
+  * The `'kdtree'` search is much faster in all versions: it visits the most promising candidates first and stops after 200, as in Lowe's SIFT paper, instead of searching until the result is certain. It misses 1-3% of the matches of the exact search. In the C++ version, matching 23 images with 255,000 features takes 8 s instead of 515 s. In MATLAB, it uses a new MEX function for 64-bit Windows; without it, the old, slow search runs.
   * `input.verification.showMatches` shows the matches of the linked image pairs. Before, it had no effect.
   * New names of the settings (all are fields of `input`):
 
@@ -960,6 +1068,20 @@ note = {Condition assessment, Crack localization, Crack change detection, Synthe
 The original implementation of the automatic panaroma stitching by Dr. Matthew Brown was written in C++ and licensed under the University of British Columbia. This is being programmed and made available to public for academic and research purposes only. Please cite the relevant citations as provided in the main file.
 
 Global matching uses [OpenCV](https://opencv.org) 4.12 (Apache License 2.0). The licenses of OpenCV and its components are in the file `OPENCV_LICENSES` next to the compiled MEX functions.
+
+The C++ version uses these libraries, which vcpkg downloads; their licenses are in `share/<library>/copyright` of the folder `vcpkg_installed`:
+
+| Library | License |
+| ------- | ------- |
+| [OpenCV](https://opencv.org) and its extra modules | Apache License 2.0; the SURF module is patented |
+| [Eigen](https://eigen.tuxfamily.org) | MPL 2.0 |
+| [oneTBB](https://github.com/uxlfoundation/oneTBB) | Apache License 2.0 |
+| [yaml-cpp](https://github.com/jbeder/yaml-cpp) | MIT |
+| [libjpeg-turbo](https://libjpeg-turbo.org) | IJG, BSD 3-Clause, zlib |
+| [libpng](http://www.libpng.org) | libpng License 2.0 |
+| [libtiff](https://libtiff.gitlab.io/libtiff) | libtiff license |
+| Libraries that these need: [hwloc](https://www.open-mpi.org/projects/hwloc), [libspng](https://libspng.org), [zlib](https://zlib.net) | BSD 3-Clause, BSD 2-Clause, zlib |
+| [GoogleTest](https://github.com/google/googletest), only for the tests | BSD 3-Clause |
 
 # Acknowledgements
 

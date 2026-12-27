@@ -1,0 +1,31 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "release",
+      "displayName": "Release, with the GPU if the CUDA Toolkit is found",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "toolchainFile": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "VCPKG_MANIFEST_FEATURES": "tests",
+        "AUTOPANOSTITCH_WARNINGS_AS_ERRORS": "ON"
+      }
+    },
+    {
+      "name": "cpu-only",
+      "displayName": "Release without GPU code",
+      "inherits": "release",
+      "cacheVariables": { "AUTOPANOSTITCH_USE_CUDA": "OFF" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "release", "configurePreset": "release" },
+    { "name": "cpu-only", "configurePreset": "cpu-only" }
+  ],
+  "testPresets": [
+    { "name": "release", "configurePreset": "release", "output": { "outputOnFailure": true }, "execution": { "jobs": 8 } },
+    { "name": "cpu-only", "configurePreset": "cpu-only", "output": { "outputOnFailure": true }, "execution": { "jobs": 8 } }
+  ]
+}
