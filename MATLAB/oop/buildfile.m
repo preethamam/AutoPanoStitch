@@ -103,7 +103,7 @@ function packageTask(context)
 
     options = matlab.addons.toolbox.ToolboxOptions(copy, '5d0f3a52-7c1e-4c0b-9b1e-2f6c1f0a8e41');
     options.ToolboxName = 'AutoPanoStitch';
-    options.ToolboxVersion = '1.0.0';
+    options.ToolboxVersion = '4.0.0';
     options.Summary = 'Automatic panorama stitching';
     options.Description = ['Stitches the images of a folder to one or several panoramas, after Brown and Lowe, ', ...
         '"Automatic Panoramic Image Stitching using Invariant Features" (IJCV 2007).'];
