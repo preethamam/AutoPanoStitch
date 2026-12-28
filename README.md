@@ -649,7 +649,7 @@ The SURF detector is patented, and vcpkg marks its OpenCV module (`nonfree`) as 
 
 ## Build and compile
 
-Tested so far: the Windows commands on a new copy of the project (Windows 11, Visual Studio 2026 Build Tools, CUDA Toolkit 13), and the preset `cpu-only` on Ubuntu 24.04 with GCC 13. Not tested yet: the `apt` line and the GPU code on Ubuntu, and all macOS commands.
+Tested so far: the Windows commands on a new copy of the project (Windows 11, Visual Studio 2026 Build Tools, CUDA Toolkit 13), and on Ubuntu 24.04 (in WSL 2) with GCC 13 the presets `release` with CUDA 13.5 and `cpu-only`. Not tested yet: the `apt` line, and all macOS commands.
 
 **Windows.** In the Visual Studio Installer, select the workload **Desktop development with C++**, which includes CMake and Ninja. Then open the **x64 Native Tools Command Prompt for VS** from the Start menu and go to the folder of this project:
 
