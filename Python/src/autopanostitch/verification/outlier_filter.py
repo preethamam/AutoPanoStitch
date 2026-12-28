@@ -16,11 +16,31 @@ class OutlierKernels(Kernels):
 
     @Jit.serial
     def measure(source, target, turn, shift, errors):
+        """Compute the distances between the mapped and the matched points.
+
+        Args:
+            source: Points in the first image as x + iy (complex array).
+            target: The same points in the second image (complex array).
+            turn: Rotation and scale of the similarity (complex).
+            shift: Shift of the similarity (complex).
+            errors: Receives the distances (float array).
+        """
         for k in range(errors.size):
             errors[k] = abs(target[k] - (turn * source[k] + shift))
 
     @Jit.serial
     def find(source, target, long_side, state):
+        """Find the matches far away from the similarity that fits most of them.
+
+        Args:
+            source: Points in the first image as x + iy (complex array).
+            target: The same points in the second image (complex array).
+            long_side: Larger side of the images in pixels (int).
+            state: State of the random numbers, changed in place (uint64 array, 1).
+
+        Returns:
+            One flag per match (bool array).
+        """
         count = source.size
         errors = np.zeros(count)
         best, best_turn, best_shift = np.inf, 0j, 0j
@@ -63,7 +83,16 @@ class OutlierFilter:
 
     @staticmethod
     def find_extreme(source: np.ndarray, target: np.ndarray, long_side: int) -> np.ndarray:
-        """One flag per match; `long_side` is the larger side of the images in pixels."""
+        """Find matches that are clearly wrong.
+
+        Args:
+            source: Points in the first image, rows x, y.
+            target: The same points in the second image, rows x, y.
+            long_side: Larger side of the images in pixels.
+
+        Returns:
+            One flag per match.
+        """
         if len(source) == 0:
             return np.zeros(0, np.bool_)
         a, b = (points[:, 0] + 1j * points[:, 1] for points in (source, target))

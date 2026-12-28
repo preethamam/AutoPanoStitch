@@ -27,12 +27,24 @@ class Straightener:
     """Turns the cameras of a panorama so that its horizon is level."""
 
     def __init__(self, settings: StraighteningSettings) -> None:
+        """Initialize the straightener.
+
+        Args:
+            settings: Settings of the straightening.
+        """
         self._is_enabled = settings.enabled
         self._up_angles = settings.up_angles
         self._max_rotation = settings.max_rotation
 
     def straighten(self, panoramas: Sequence[Panorama], log: MessageLog) -> None:
-        """Flat scenes and views that are tilted on purpose stay as they are."""
+        """Level the horizon of all panoramas.
+
+        Flat scenes and views that are tilted on purpose stay as they are.
+
+        Args:
+            panoramas: Panoramas; their cameras are replaced.
+            log: Receives the messages.
+        """
         if not self._is_enabled:
             return
         for panorama in panoramas:
@@ -58,6 +70,14 @@ class Straightener:
 
     @staticmethod
     def _find_upright(cameras: Sequence[Camera]) -> Upright:
+        """Find the direction "up" and the rotation that makes it vertical.
+
+        Args:
+            cameras: Cameras of a panorama.
+
+        Returns:
+            Rotation, direction and kind of the camera motion.
+        """
         # The rows of a rotation are the axes of the camera in world coordinates
         axes = np.stack([camera.rotation for camera in cameras])
         x_axes, y_axes = axes[:, 0], axes[:, 1]

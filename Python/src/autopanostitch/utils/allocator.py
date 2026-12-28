@@ -36,7 +36,11 @@ class OpenCvAllocator:
 
     @classmethod
     def install(cls) -> bool:
-        """Change the allocator once; returns whether OpenCV uses the one of oneTBB."""
+        """Change the allocator; only the first call does anything.
+
+        Returns:
+            Whether OpenCV uses the allocator of oneTBB.
+        """
         with cls._lock:
             if not cls._is_done:
                 cls._is_done = True
@@ -47,6 +51,10 @@ class OpenCvAllocator:
 
     @classmethod
     def _replace(cls) -> None:
+        """Point the import table of OpenCV to the functions of `_compile`.
+
+        Nothing changes if the library of oneTBB is missing or OpenCV was built differently.
+        """
         library = Path(sys.prefix) / "Library" / "bin" / "tbbmalloc.dll"
         module = next(Path(cv2.__file__).parent.glob("cv2*.pyd"), None)
         if module is None or not library.is_file():
@@ -77,15 +85,38 @@ class OpenCvAllocator:
 
     @staticmethod
     def _add_symbol(name: str, function: Any) -> None:
+        """Make a function available to compiled code.
+
+        Args:
+            name: Name for the compiled code.
+            function: Function of a library loaded with ctypes.
+        """
         llvm.add_symbol(name, ctypes.cast(function, ctypes.c_void_p).value or 0)
 
     @staticmethod
     def _pointer_at(address: int) -> ctypes.c_void_p:
+        """Access a pointer in memory.
+
+        Args:
+            address: Address where the pointer is stored.
+
+        Returns:
+            Pointer; changing its value changes the memory.
+        """
         return ctypes.c_void_p.from_address(address)
 
     @classmethod
     def _write(cls, kernel: Any, address: int, value: int) -> bool:
-        """Change an entry of the import table, which is read-only."""
+        """Change an entry of the import table, which is read-only.
+
+        Args:
+            kernel: Library kernel32 of Windows.
+            address: Address of the entry.
+            value: New value of the entry.
+
+        Returns:
+            False if Windows does not allow the change.
+        """
         read_write, before = 4, ctypes.c_uint32()
         place, size = ctypes.c_void_p(address), ctypes.c_size_t(8)
         if not kernel.VirtualProtect(place, size, read_write, ctypes.byref(before)):
@@ -96,7 +127,14 @@ class OpenCvAllocator:
 
     @staticmethod
     def _imports(base: int) -> Iterator[tuple[str, int]]:
-        """Names of the functions that a loaded library imports, and where their addresses are."""
+        """Find the functions that a loaded library imports.
+
+        Args:
+            base: Address of the library.
+
+        Yields:
+            Name of a function, and the address of its entry in the import table.
+        """
 
         def read(address: int, form: str) -> tuple[int, ...]:
             return struct.unpack(form, ctypes.string_at(address, struct.calcsize(form)))
@@ -117,10 +155,13 @@ class OpenCvAllocator:
 
     @staticmethod
     def _compile() -> dict[str, Any]:
-        """Functions with the parameters of the heap functions of Windows.
+        """Compile functions with the parameters of the heap functions of Windows.
 
-        OpenCV can still return blocks of the heap that it took before; oneTBB does not know
-        their size and answers 0.
+        OpenCV can still return blocks of the heap that it took before; oneTBB does not know their
+        size and answers 0.
+
+        Returns:
+            Compiled function for each of `NAMES`.
         """
         pointer, size, flags = types.voidptr, types.uintp, types.uint32
 

@@ -24,7 +24,13 @@ class PictureViewer:
 
     @classmethod
     def show(cls, title: str, pictures: Sequence[tuple[str, np.ndarray]], log: MessageLog) -> None:
-        """Write the page with pictures and their captions, open it and log its place."""
+        """Write a page with pictures, open it and log its place.
+
+        Args:
+            title: Title of the page.
+            pictures: Caption and RGB picture of each entry.
+            log: Receives the messages.
+        """
         name = re.sub(r"[<>:\"/\\|?*' ]", "_", title)
         folder = Path(tempfile.gettempdir()) / "AutoPanoStitch" / name
         folder.mkdir(parents=True, exist_ok=True)

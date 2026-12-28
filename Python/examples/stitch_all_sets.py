@@ -9,8 +9,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))  # no installation needed
 
-from autopanostitch.stitching.command_line import CommandLine  # noqa: E402
-from autopanostitch.utils.process_exit import ProcessExit  # noqa: E402
+from autopanostitch.stitching.command_line import CommandLine
+from autopanostitch.utils.process_exit import ProcessExit
 
 
 class AllSets:
@@ -24,6 +24,11 @@ class AllSets:
 
     @classmethod
     def main(cls) -> int:
+        """Stitch the image sets.
+
+        Returns:
+            Exit code: 0, or 1 if an image set failed.
+        """
         arguments = [str(cls.PROJECT / "inputs.yaml")]
         arguments += ["--files.saveFolder", str(cls.SAVE_FOLDER)]
         arguments += ["--files.logFolder", str(cls.LOG_FOLDER)]

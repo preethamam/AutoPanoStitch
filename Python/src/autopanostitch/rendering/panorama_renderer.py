@@ -41,6 +41,12 @@ class PanoramaRenderer:
     """Draws the images of one panorama."""
 
     def __init__(self, options: RenderOptions, devices: DevicePool) -> None:
+        """Initialize the renderer.
+
+        Args:
+            options: Settings of the rendering.
+            devices: GPUs that can be used.
+        """
         self._options = options
         self._devices = devices
 
@@ -52,7 +58,18 @@ class PanoramaRenderer:
         projection: str,
         log: MessageLog,
     ) -> RenderedPanorama:
-        """Draw images; `projection` is a value of the setting ``panorama.projection``."""
+        """Draw a panorama.
+
+        Args:
+            images: Colors of each image (height x width x 3, uint8).
+            cameras: Camera of each image.
+            reference: Index of the reference image.
+            projection: Value of the setting ``panorama.projection``.
+            log: Receives the messages.
+
+        Returns:
+            Panorama without its empty border.
+        """
         options = self._options
         time = Stopwatch()
         rig = CameraRig(cameras, self._sizes(images))
@@ -96,9 +113,27 @@ class PanoramaRenderer:
 
     @staticmethod
     def _sizes(images: Sequence[np.ndarray]) -> list[Size]:
+        """Collect the sizes of the images.
+
+        Args:
+            images: Colors of each image.
+
+        Returns:
+            Height and width of each image in pixels.
+        """
         return [(image.shape[0], image.shape[1]) for image in images]
 
     def _choose_projection(self, rig: CameraRig, name: str, log: MessageLog) -> Projection:
+        """Create the projection, or another one if it cannot show the images.
+
+        Args:
+            rig: Cameras of the panorama.
+            name: Value of the setting ``panorama.projection``.
+            log: Receives the messages.
+
+        Returns:
+            Projection.
+        """
         if rig.is_planar:
             return Projection.create_flat()
         projection = Projection.choose(rig, log) if name == "auto" else Projection.create(name)
@@ -117,6 +152,15 @@ class PanoramaRenderer:
         return Projection.create("cylindrical") if changes else projection
 
     def _output_scale(self, canvas: Canvas, coverage: Coverage) -> float:
+        """Compute the factor that brings the panorama below all size limits.
+
+        Args:
+            canvas: Canvas at the full size.
+            coverage: Parts of the canvas that the images cover.
+
+        Returns:
+            Factor, at most 1.
+        """
         settings = self._options.panorama
         scale = min(1.0, settings.scale / 100)
         if canvas.projection.is_stretched:

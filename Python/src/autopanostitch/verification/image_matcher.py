@@ -37,16 +37,37 @@ class Similarity:
     BLOCK = 4
 
     def __init__(self, images: Sequence[Image]) -> None:
+        """Initialize the comparison.
+
+        Args:
+            images: Images that can be compared.
+        """
         self._images = images
         self._small: dict[int, np.ndarray] = {}
 
     def correlation(self, i: int, j: int) -> float:
-        """Correlation of the brightness of two images of the same size."""
+        """Compute the correlation of the brightness of two images of the same size.
+
+        Args:
+            i: Index of the first image.
+            j: Index of the second image.
+
+        Returns:
+            Number from -1 to 1, NaN if an image has only one brightness.
+        """
         a, b = (small - small.mean() for small in (self._copy(i), self._copy(j)))
         with np.errstate(divide="ignore", invalid="ignore"):
             return float((a * b).sum() / np.sqrt((a * a).sum() * (b * b).sum()))
 
     def _copy(self, image: int) -> np.ndarray:
+        """Make a small gray copy of an image, once.
+
+        Args:
+            image: Index of the image.
+
+        Returns:
+            Mean brightness of each block.
+        """
         if image not in self._small:
             gray = ImageResizer.gray(self._images[image].pixels).astype(np.float64)
             rows, columns = (np.arange(0, side, self.BLOCK) for side in gray.shape)
@@ -79,6 +100,11 @@ class ImageMatcher:
     MIN_LINKS = 4  # between two images that a weak pair may connect
 
     def __init__(self, settings: VerificationSettings) -> None:
+        """Initialize the matcher.
+
+        Args:
+            settings: Settings of the verification.
+        """
         self._max_candidates = settings.max_candidates
         self._seed = settings.seed
         self._estimator = HomographyEstimator.create(settings)
@@ -86,7 +112,16 @@ class ImageMatcher:
     def match(
         self, images: Sequence[Image], pairs: Sequence[ImagePair], log: MessageLog
     ) -> MatchingResult:
-        """Check the pairs that share the most matches."""
+        """Check the pairs that share the most matches.
+
+        Args:
+            images: Images with their features.
+            pairs: All image pairs with their matches.
+            log: Receives the messages.
+
+        Returns:
+            Linked images.
+        """
         # Captions and logos printed on the images must not align them
         pairs = self._drop_static_matches(images, pairs, log)
         candidates = self._select_candidates(pairs, len(images))
@@ -102,7 +137,15 @@ class ImageMatcher:
 
     @staticmethod
     def points(images: Sequence[Image], pair: ImagePair) -> tuple[np.ndarray, np.ndarray]:
-        """Matched points of the images i and j, rows x, y."""
+        """Get the matched points of a pair.
+
+        Args:
+            images: Images with their features.
+            pair: Image pair with its matches.
+
+        Returns:
+            Points in the images i and j, rows x, y.
+        """
         first, second = images[pair.i].features.keypoints, images[pair.j].features.keypoints
         return (
             first[pair.matches[:, 0]].astype(np.float64),
@@ -113,6 +156,18 @@ class ImageMatcher:
     def _drop_static_matches(
         cls, images: Sequence[Image], pairs: Sequence[ImagePair], log: MessageLog
     ) -> list[ImagePair]:
+        """Remove matches at the same position in both images, such as captions and logos.
+
+        They stay if the two images look alike.
+
+        Args:
+            images: Images with their features.
+            pairs: Image pairs with their matches.
+            log: Receives a message if matches were removed.
+
+        Returns:
+            Image pairs in the same order.
+        """
         similarity = Similarity(images)
         result, changed, dropped = [], 0, 0
         for pair in pairs:
@@ -138,7 +193,15 @@ class ImageMatcher:
         return result
 
     def _select_candidates(self, pairs: Sequence[ImagePair], count: int) -> list[ImagePair]:
-        """Pairs that are among the best of one of their images."""
+        """Choose the pairs that are among the best of one of their images.
+
+        Args:
+            pairs: Image pairs with their matches.
+            count: Number of images.
+
+        Returns:
+            Chosen pairs in the same order.
+        """
         matches = np.zeros((count, count), np.int64)
         for pair in pairs:
             matches[pair.i, pair.j] = matches[pair.j, pair.i] = len(pair.matches)
@@ -151,7 +214,15 @@ class ImageMatcher:
         return [pair for pair in pairs if is_candidate[pair.i, pair.j]]
 
     def _verify(self, pair: ImagePair, images: Sequence[Image]) -> Verified | None:
-        """Check one pair; None if it is not accepted."""
+        """Check one pair.
+
+        Args:
+            pair: Image pair with its matches.
+            images: Images with their features.
+
+        Returns:
+            Pair with its correct matches and homography, or None if it is not accepted.
+        """
         random = RandomStream.for_pair(self._seed, pair.i, pair.j)
         target, source = self.points(images, pair)
         found = self._estimator.estimate(source, target, random)
@@ -184,7 +255,16 @@ class ImageMatcher:
     def _close_loops(
         cls, verified: Sequence[Verified], count: int, log: MessageLog
     ) -> list[ImagePair]:
-        """Keep all strong pairs, and the weak ones that connect two distant ends of a chain."""
+        """Keep all strong pairs, and the weak ones that connect two distant ends of a chain.
+
+        Args:
+            verified: Pairs that passed the check.
+            count: Number of images.
+            log: Receives a message for each weak pair that is kept.
+
+        Returns:
+            Links between the images.
+        """
         neighbors: list[list[int]] = [[] for _ in range(count)]
         for entry in verified:
             if not entry.is_weak:
@@ -205,7 +285,16 @@ class ImageMatcher:
 
     @staticmethod
     def _count_links(neighbors: Sequence[Sequence[int]], start: int, end: int) -> int:
-        """Number of links between two images; -1 if they are not connected."""
+        """Count the links between two images.
+
+        Args:
+            neighbors: Linked images of each image.
+            start: Index of the first image.
+            end: Index of the second image.
+
+        Returns:
+            Length of the shortest chain, -1 if they are not connected.
+        """
         distance = {start: 0}
         waiting = deque([start])
         while waiting:
@@ -218,7 +307,15 @@ class ImageMatcher:
 
     @staticmethod
     def connected_components(links: Sequence[ImagePair], count: int) -> list[int]:
-        """Number of the group of each image, in the order of their first images."""
+        """Find the groups of images that are connected by links.
+
+        Args:
+            links: Links between the images.
+            count: Number of images.
+
+        Returns:
+            Number of the group of each image, in the order of their first images.
+        """
         parent = list(range(count))
 
         def root(image: int) -> int:

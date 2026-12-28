@@ -37,6 +37,15 @@ class Kernels(metaclass=KernelMeta):
 
 @typeof_impl.register(KernelMeta)  # type: ignore[untyped-decorator]
 def _type_of_kernels(cls: KernelMeta, _context: Any) -> Any:
+    """Tell Numba how to treat a class derived from `Kernels`.
+
+    Args:
+        cls: The class.
+        _context: Not used.
+
+    Returns:
+        Type of a module.
+    """
     # Numba looks names up in a module; a class of static methods works in the same way
     return types.Module(cls)  # type: ignore[attr-defined]
 
@@ -52,26 +61,63 @@ class Jit:
 
     @staticmethod
     def serial(function: Callable[..., Any]) -> Any:
-        """Compile a function that runs in the thread of the caller."""
+        """Compile a function that runs in the thread of the caller.
+
+        Args:
+            function: Function without `self`.
+
+        Returns:
+            Compiled static method.
+        """
         return Jit._compile(function)
 
     @staticmethod
     def inlined(function: Callable[..., Any]) -> Any:
-        """Compile a small function that becomes a part of its callers."""
+        """Compile a small function that becomes a part of its callers.
+
+        Args:
+            function: Function without `self`.
+
+        Returns:
+            Compiled static method.
+        """
         return Jit._compile(function, forceinline=True)
 
     @staticmethod
     def vectorized(function: Callable[..., Any]) -> Any:
-        """Compile a function whose sums may be reordered."""
+        """Compile a function whose sums may be reordered.
+
+        Args:
+            function: Function without `self`.
+
+        Returns:
+            Compiled static method.
+        """
         return Jit._compile(function, fastmath=Jit.REORDER)
 
     @staticmethod
     def parallel(function: Callable[..., Any]) -> Any:
-        """Compile a function whose `prange` loops run on all threads."""
+        """Compile a function whose `prange` loops run on all threads.
+
+        Args:
+            function: Function without `self`.
+
+        Returns:
+            Compiled static method.
+        """
         return Jit._compile(function, parallel=True)
 
     @staticmethod
     def _compile(function: Callable[..., Any], **options: Any) -> Any:
+        """Compile a function without the interpreter lock and store it in the cache.
+
+        Args:
+            function: Function without `self`.
+            **options: More options of `numba.njit`.
+
+        Returns:
+            Compiled static method.
+        """
         compiled = numba.njit(nogil=True, cache=True, error_model="numpy", **options)(function)
         return staticmethod(compiled)
 
@@ -107,10 +153,13 @@ class Runtime:
 
     @classmethod
     def cache_folder(cls) -> Path:
-        """Folder for the compiled functions of this version of the program.
+        """Find the folder for the compiled functions of this version of the program.
 
         Numba compiles a function again only if its own file changes, but not if the file of a
         function that it calls does. So every version of the source files gets its own folder.
+
+        Returns:
+            Path of the folder, which may not exist.
         """
         if cls._cache is None:
             key = hashlib.sha256(f"{platform.python_version()} {numba.__version__}".encode())
@@ -123,14 +172,24 @@ class Runtime:
 
     @staticmethod
     def cache_prefix() -> str:
-        """Start of the folder names for this version of Python.
+        """Build the start of the folder names for this version of Python.
 
         It is short because paths on Windows are limited to 260 characters.
+
+        Returns:
+            Prefix such as ``py313-``.
         """
         return f"py{sys.version_info.major}{sys.version_info.minor}-"
 
     @staticmethod
     def _cache_base() -> Path:
+        """Find the folder that holds the caches of all versions of the program.
+
+        The environment variable NUMBA_CACHE_DIR replaces the usual place of the system.
+
+        Returns:
+            Path of the folder, which may not exist.
+        """
         if folder := os.environ.get("NUMBA_CACHE_DIR"):
             return Path(folder)
         if sys.platform == "win32":
@@ -143,18 +202,25 @@ class Runtime:
 
     @classmethod
     def threads(cls) -> int:
-        """Number of threads for one parallel step."""
+        """Return the number of threads for one parallel step."""
         return cls._threads or cls.processors()
 
     @staticmethod
     def processors() -> int:
-        """Largest number of threads that Numba can use."""
+        """Return the largest number of threads that Numba can use."""
         return int(numba.config.NUMBA_NUM_THREADS)
 
     @classmethod
     @contextlib.contextmanager
     def limited(cls, threads: int = 0) -> Iterator[None]:
-        """Use at most `threads` threads (0: all processors) inside of the ``with`` block."""
+        """Limit the number of threads inside of the ``with`` block.
+
+        Args:
+            threads: Largest number of threads, 0 for all processors.
+
+        Yields:
+            Nothing.
+        """
         before = cls._threads
         count = min(threads, cls.processors()) if threads > 0 else cls.processors()
         opencv = cv2.getNumThreads()
@@ -174,7 +240,15 @@ class Runtime:
 
     @classmethod
     def map(cls, function: Callable[[Item], Result], items: Iterable[Item]) -> list[Result]:
-        """Apply a function that releases the interpreter lock to all items, in threads."""
+        """Apply a function that releases the interpreter lock to all items, in threads.
+
+        Args:
+            function: Function of one item.
+            items: Items to work on.
+
+        Returns:
+            Results in the order of the items.
+        """
         work = list(items)
         count = min(cls.threads(), len(work))
         if count <= 1:

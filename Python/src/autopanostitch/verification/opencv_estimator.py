@@ -17,6 +17,7 @@ class OpenCvEstimator(HomographyEstimator):
     def _estimate(
         self, source: np.ndarray, target: np.ndarray, random: RandomStream
     ) -> Homography | None:
+        """See the base class."""
         trials = min(self._max_trials, 2**31 - 1)
         limit = self._max_distance
         # OpenCV fails for several points at the same place instead of finding nothing
@@ -51,7 +52,17 @@ class OpenCvEstimator(HomographyEstimator):
         return result
 
     def _options(self, trials: int, random: RandomStream) -> cv2.UsacParams:
-        """USAC_DEFAULT with our random numbers. It scores with MSAC, as estgeotform2d does."""
+        """Set up USAC_DEFAULT with our random numbers.
+
+        It scores with MSAC, as estgeotform2d does.
+
+        Args:
+            trials: Largest number of trials.
+            random: Random numbers of this pair.
+
+        Returns:
+            Options for the functions of OpenCV.
+        """
         options = cv2.UsacParams()
         options.confidence = self._confidence
         options.maxIterations = trials
@@ -63,7 +74,15 @@ class OpenCvEstimator(HomographyEstimator):
         return options
 
     def _make_rigid(self, source: np.ndarray, target: np.ndarray, result: Homography) -> None:
-        """OpenCV has no robust fit without scale: fit it to the inliers of a similarity."""
+        """Fit a transform without scale to the inliers of a similarity.
+
+        OpenCV has no robust fit without scale.
+
+        Args:
+            source: Points in the first image, rows x, y.
+            target: The same points in the second image, rows x, y.
+            result: Similarity, which is replaced by the rigid transform and its inliers.
+        """
         used = result.is_inlier
         result.matrix = RansacKernels.fit_rigid(source[used], target[used])
         mapped = source @ result.matrix[:2, :2].T + result.matrix[:2, 2]

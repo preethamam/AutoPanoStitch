@@ -42,7 +42,20 @@ class Rays(NamedTuple):
         depth: np.ndarray | None = None,
         visible: np.ndarray | None = None,
     ) -> Rays:
-        """Rays with numbers of single precision; single numbers count for all pixels."""
+        """Convert the parts to single precision; single numbers count for all pixels.
+
+        Args:
+            sx: Sine-like part of the first coordinate.
+            cx: Cosine-like part of the first coordinate.
+            cy: Cosine-like part of the second coordinate.
+            sy: Sine-like part of the second coordinate.
+            cz: Depth that is added, for the second coordinate.
+            depth: Depth of every pixel instead of `cz` (height x width), or None.
+            visible: Pixels that the projection shows (height x width), or None for all.
+
+        Returns:
+            Rays that are not transposed.
+        """
         a, b = len(sx), len(sy)
         parts = ((sx, a), (cx, a), (cy, b), (sy, b), (cz, b))
         x, z, down, up, back = (
@@ -72,9 +85,17 @@ class PixelKernels(Kernels):
 
     @Jit.inlined
     def project(rays, frame, x, y):
-        """Position u, v of the canvas pixel (x, y) in an image, and its weight.
+        """Project a canvas pixel into an image.
 
-        The weight is 0 outside of the image.
+        Args:
+            rays: Rays through a part of the canvas (Rays).
+            frame: Mapping to the image (Frame).
+            x: Column in this part (int).
+            y: Row in this part (int).
+
+        Returns:
+            Column u and row v in the image, and the weight, which is 0 outside of the image
+            (float32).
         """
         one, two = np.float32(1), np.float32(2)
         smallest_depth, smallest_weight = np.float32(1e-6), np.float32(1e-4)
@@ -106,9 +127,16 @@ class PixelKernels(Kernels):
 
     @Jit.serial
     def mark_inside(rays, frame, y, left, inside):
-        """Whether the pixels of a row from `left` on belong to the image, as in `project`.
+        """Mark the pixels of a row that belong to the image, as in `project`.
 
         There are no branches in the loop, so that the compiler can use vector instructions.
+
+        Args:
+            rays: Rays through a part of the canvas (Rays).
+            frame: Mapping to the image (Frame).
+            y: Row in this part (int).
+            left: First column in this part (int).
+            inside: Receives the marks (bool array).
         """
         if rays.is_transposed or rays.depth.size > 0 or rays.visible.size > 0:
             for x in range(inside.size):
@@ -130,7 +158,18 @@ class PixelKernels(Kernels):
 
     @Jit.inlined
     def sample(image, frame, u, v, to_unit):
-        """Bilinear color at a position of the image `frame`; `image` can be smaller."""
+        """Interpolate the color at a position of an image.
+
+        Args:
+            image: Colors, which can have a smaller size than `frame` (array, height x width x 3).
+            frame: Mapping to the image, which has its size (Frame).
+            u: Column in the image (float32).
+            v: Row in the image (float32).
+            to_unit: Factor for the values (float32).
+
+        Returns:
+            Red, green and blue (float32).
+        """
         one, half, zero = np.float32(1), np.float32(0.5), np.float32(0)
         height, width = image.shape[0], image.shape[1]
         u = (u + half) * (np.float32(width) / frame.width) - half
@@ -153,7 +192,20 @@ class PixelKernels(Kernels):
 
     @Jit.inlined
     def corners(height, width, step_x, step_y, x, y):
-        """The four values of a coarse grid around a canvas pixel, and their weights."""
+        """Find the four values of a coarse grid around a canvas pixel.
+
+        Args:
+            height: Number of rows of the grid (int).
+            width: Number of columns of the grid (int).
+            step_x: Canvas columns per cell (float32).
+            step_y: Canvas rows per cell (float32).
+            x: Column on the canvas (int).
+            y: Row on the canvas (int).
+
+        Returns:
+            Row, column, next row and next column in the grid, and the shares of the next column and
+            of the next row.
+        """
         half, zero = np.float32(0.5), np.float32(0)
         u = (np.float32(x) + half) / step_x - half
         v = (np.float32(y) + half) / step_y - half
@@ -164,7 +216,18 @@ class PixelKernels(Kernels):
 
     @Jit.inlined
     def grid_value(grid, step_x, step_y, x, y):
-        """Interpolated value of a grid whose cells have step_x times step_y canvas pixels."""
+        """Interpolate a value of a coarse grid.
+
+        Args:
+            grid: Values (float32 array, rows x columns).
+            step_x: Canvas columns per cell (float32).
+            step_y: Canvas rows per cell (float32).
+            x: Column on the canvas (int).
+            y: Row on the canvas (int).
+
+        Returns:
+            Value (float32).
+        """
         one = np.float32(1)
         i, j, below, right, u, v = PixelKernels.corners(*grid.shape, step_x, step_y, x, y)
         u, v = np.float32(u), np.float32(v)
@@ -174,7 +237,19 @@ class PixelKernels(Kernels):
 
     @Jit.inlined
     def grid_share(labels, label, step_x, step_y, x, y):
-        """Share of a label around a canvas pixel."""
+        """Compute the share of a label around a canvas pixel.
+
+        Args:
+            labels: Labels of a coarse grid (int array, rows x columns).
+            label: Label (int).
+            step_x: Canvas columns per cell (float32).
+            step_y: Canvas rows per cell (float32).
+            x: Column on the canvas (int).
+            y: Row on the canvas (int).
+
+        Returns:
+            Share from 0 to 1 (float32).
+        """
         one, zero = np.float32(1), np.float32(0)
         i, j, below, right, u, v = PixelKernels.corners(*labels.shape, step_x, step_y, x, y)
         u, v = np.float32(u), np.float32(v)
@@ -186,7 +261,17 @@ class PixelKernels(Kernels):
 
     @Jit.parallel
     def cover(rays, frame, height, width):
-        """Mask of the canvas pixels that show the image."""
+        """Mark the canvas pixels that show the image.
+
+        Args:
+            rays: Rays through a part of the canvas (Rays).
+            frame: Mapping to the image (Frame).
+            height: Number of rows of this part (int).
+            width: Number of columns of this part (int).
+
+        Returns:
+            Mask (bool array, height x width).
+        """
         mask = np.empty((height, width), np.bool_)
         for y in prange(height):
             for x in range(width):
@@ -195,7 +280,21 @@ class PixelKernels(Kernels):
 
     @Jit.parallel
     def draw(image, rays, frame, height, width, gains, to_unit, extends):
-        """Colors and mask of the canvas pixels."""
+        """Draw an image on a part of the canvas.
+
+        Args:
+            image: Colors, which can have a smaller size than `frame` (array, rows x columns x 3).
+            rays: Rays through a part of the canvas (Rays).
+            frame: Mapping to the image (Frame).
+            height: Number of rows of this part (int).
+            width: Number of columns of this part (int).
+            gains: Factor for each color (float32 array, 3).
+            to_unit: Factor for the values (float32).
+            extends: Whether the colors continue outside of the image (bool).
+
+        Returns:
+            Colors (float32 array, height x width x 3) and mask (bool array, height x width).
+        """
         colors = np.zeros((height, width, 3), np.float32)
         mask = np.zeros((height, width), np.bool_)
         for y in prange(height):

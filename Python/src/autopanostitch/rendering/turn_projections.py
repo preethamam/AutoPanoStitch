@@ -21,16 +21,31 @@ class TurnProjection(Projection):
     SWAPPED_AXES = np.array([[0.0, 1, 0], [1, 0, 0], [0, 0, 1]])
 
     def __init__(self, name: str, is_transverse: bool) -> None:
+        """Initialize the projection.
+
+        Args:
+            name: Name of the surface with a capital letter.
+            is_transverse: Whether the axis of the surface is horizontal.
+        """
         full_name = f"transverse{name}" if is_transverse else name.lower()
         super().__init__(full_name, is_transposed=is_transverse, is_stretched=False)
 
     @abstractmethod
     def _turn_bounds(self, rig: CameraRig, log: MessageLog) -> Bounds:
-        """Azimuth range and the range of the second surface coordinate."""
+        """Compute the range of both surface coordinates.
+
+        Args:
+            rig: Cameras of the panorama.
+            log: Receives the messages.
+
+        Returns:
+            Range of the azimuth and of the second coordinate.
+        """
 
     def _arrange(
         self, rig: CameraRig, reference: int, options: RenderOptions, log: MessageLog
     ) -> Layout:
+        """See the base class."""
         if self.is_transposed:
             rig = rig.turned(self.SWAPPED_AXES @ rig.view_toward(0))
         # Cut a full turn inside an empty gap, not through an image
@@ -49,7 +64,17 @@ class TurnProjection(Projection):
         )
 
     def _limited(self, bounds: Bounds, largest: float, degrees: int, log: MessageLog) -> Bounds:
-        """Cut a range at the largest useful coordinate, with a warning."""
+        """Cut a range at the largest useful coordinate, with a warning.
+
+        Args:
+            bounds: Range of the azimuth and of the second coordinate.
+            largest: Largest absolute second coordinate.
+            degrees: The same as an angle, for the warning.
+            log: Receives the messages.
+
+        Returns:
+            Limited range.
+        """
         if max(abs(bounds.low), abs(bounds.high)) <= largest:
             return bounds
         side = "left or right" if self.is_transposed else "above or below the horizon"
@@ -64,16 +89,24 @@ class Cylindrical(TurnProjection):
     """A cylinder: the second coordinate is the height."""
 
     def __init__(self, is_transverse: bool = False) -> None:
+        """Initialize the projection.
+
+        Args:
+            is_transverse: Whether the axis of the cylinder is horizontal.
+        """
         super().__init__("Cylindrical", is_transverse)
 
     def to_surface(self, rays: np.ndarray) -> np.ndarray:
+        """See the base class."""
         x, y, z = np.moveaxis(rays, -1, 0)
         return np.stack([np.arctan2(x, z), y / np.hypot(x, z)], axis=-1)
 
     def rays(self, a: np.ndarray, b: np.ndarray) -> Rays:
+        """See the base class."""
         return Rays.of(np.sin(a), np.cos(a), 1, b)
 
     def _turn_bounds(self, rig: CameraRig, log: MessageLog) -> Bounds:
+        """See the base class."""
         bounds = rig.bounds(as_height=True)
         if self.is_transposed:
             return self._limited(bounds, math.tan(math.radians(80)), 80, log)
@@ -84,16 +117,24 @@ class Spherical(TurnProjection):
     """A sphere: the second coordinate is the elevation."""
 
     def __init__(self, is_transverse: bool = False) -> None:
+        """Initialize the projection.
+
+        Args:
+            is_transverse: Whether the axis of the sphere is horizontal.
+        """
         super().__init__("Spherical", is_transverse)
 
     def to_surface(self, rays: np.ndarray) -> np.ndarray:
+        """See the base class."""
         x, y, z = np.moveaxis(rays, -1, 0)
         return np.stack([np.arctan2(x, z), np.arctan2(y, np.hypot(x, z))], axis=-1)
 
     def rays(self, a: np.ndarray, b: np.ndarray) -> Rays:
+        """See the base class."""
         return Rays.of(np.sin(a), np.cos(a), np.cos(b), np.sin(b))
 
     def _turn_bounds(self, rig: CameraRig, log: MessageLog) -> Bounds:
+        """See the base class."""
         return rig.bounds()
 
 
@@ -101,16 +142,24 @@ class Mercator(TurnProjection):
     """A cylinder on which angles stay the same."""
 
     def __init__(self, is_transverse: bool = False) -> None:
+        """Initialize the projection.
+
+        Args:
+            is_transverse: Whether the axis of the cylinder is horizontal.
+        """
         super().__init__("Mercator", is_transverse)
 
     def to_surface(self, rays: np.ndarray) -> np.ndarray:
+        """See the base class."""
         x, y, z = np.moveaxis(rays, -1, 0)
         return np.stack([np.arctan2(x, z), np.arcsinh(y / np.hypot(x, z))], axis=-1)
 
     def rays(self, a: np.ndarray, b: np.ndarray) -> Rays:
+        """See the base class."""
         return Rays.of(np.sin(a), np.cos(a), 1 / np.cosh(b), np.tanh(b))
 
     def _turn_bounds(self, rig: CameraRig, log: MessageLog) -> Bounds:
+        """See the base class."""
         bounds = rig.bounds()
         low, high = (math.asinh(math.tan(limit)) for limit in (bounds.low, bounds.high))
         largest = math.asinh(math.tan(math.radians(85)))
@@ -121,10 +170,16 @@ class Vedutismo(Projection):
     """A cylinder seen from its back ("Panini"): wide views with straight vertical lines."""
 
     def __init__(self, is_transverse: bool = False) -> None:
+        """Initialize the projection.
+
+        Args:
+            is_transverse: Whether the axis of the cylinder is horizontal.
+        """
         name = "transverseVedutismo" if is_transverse else "vedutismo"
         super().__init__(name, is_transposed=is_transverse, is_stretched=True)
 
     def to_surface(self, rays: np.ndarray) -> np.ndarray:
+        """See the base class."""
         x, y, z = np.moveaxis(rays, -1, 0)
         level = np.hypot(x, z)  # length in the horizontal plane
         depth = (level + z) / 2
@@ -132,11 +187,13 @@ class Vedutismo(Projection):
         return np.stack([x / depth, y / depth], axis=-1)
 
     def rays(self, a: np.ndarray, b: np.ndarray) -> Rays:
+        """See the base class."""
         return Rays.of(a, 1 - a * a / 4, 1, b)
 
     def _arrange(
         self, rig: CameraRig, reference: int, options: RenderOptions, log: MessageLog
     ) -> Layout:
+        """See the base class."""
         view = rig.view_toward(0)  # level, so that vertical lines stay vertical
         if self.is_transposed:
             view = TurnProjection.SWAPPED_AXES @ rig.view_toward()

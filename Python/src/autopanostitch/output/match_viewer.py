@@ -27,7 +27,15 @@ class MatchViewer:
         links: Sequence[ImagePair],
         log: MessageLog,
     ) -> None:
-        """Show all matches and the inliers of each linked pair."""
+        """Show all matches and the inliers of each linked pair.
+
+        Args:
+            name: Name of the image set.
+            images: Images of the set.
+            candidates: Image pairs with all their matches.
+            links: Accepted image pairs with their inliers.
+            log: Receives the messages.
+        """
         pairs = {(pair.i, pair.j): pair for pair in candidates}
         pictures = []
         for link in links:
@@ -47,7 +55,14 @@ class MatchViewer:
     def show_graph(
         cls, name: str, links: Sequence[ImagePair], image_count: int, log: MessageLog
     ) -> None:
-        """Show the number of matches of all pairs, and the linked images as a graph."""
+        """Show the number of matches of all pairs, and the linked images as a graph.
+
+        Args:
+            name: Name of the image set.
+            links: Accepted image pairs with their inliers.
+            image_count: Number of images.
+            log: Receives the messages.
+        """
         table = "Matches of images i (rows) and j (columns): blue few, red many"
         pictures = [
             (table, cls.draw_table(links, image_count)),
@@ -57,7 +72,16 @@ class MatchViewer:
 
     @staticmethod
     def draw_matches(first: Image, second: Image, matches: np.ndarray) -> np.ndarray:
-        """Both images side by side, with a line for each match."""
+        """Draw both images side by side, with a line for each match.
+
+        Args:
+            first: First image with its features.
+            second: Second image with its features.
+            matches: One match per row: feature of the first and of the second image.
+
+        Returns:
+            RGB picture.
+        """
         (height, width), (other_height, other_width) = first.size, second.size
         picture = np.zeros((max(height, other_height), width + other_width, 3), np.uint8)
         picture[:height, :width] = first.pixels
@@ -72,7 +96,15 @@ class MatchViewer:
 
     @classmethod
     def draw_table(cls, links: Sequence[ImagePair], image_count: int) -> np.ndarray:
-        """Table of the numbers of matches."""
+        """Draw a table of the numbers of matches.
+
+        Args:
+            links: Accepted image pairs with their inliers.
+            image_count: Number of images.
+
+        Returns:
+            RGB picture.
+        """
         cell = min(max(900 // max(image_count, 1), 12), 40)
         border = 2 * cell
         side = image_count * cell + border
@@ -92,7 +124,15 @@ class MatchViewer:
 
     @staticmethod
     def draw_graph(links: Sequence[ImagePair], image_count: int) -> np.ndarray:
-        """The images on a circle, with a line for each link."""
+        """Draw the images on a circle, with a line for each link.
+
+        Args:
+            links: Accepted image pairs with their inliers.
+            image_count: Number of images.
+
+        Returns:
+            RGB picture.
+        """
         side, font_size = 1000, 18
         picture = np.full((side, side, 3), 255, np.uint8)
         painter = Painter(picture)
@@ -106,7 +146,14 @@ class MatchViewer:
 
     @staticmethod
     def _heat(value: float) -> Ink:
-        """Color between blue (0) and red (1)."""
+        """Mix a color between blue and red.
+
+        Args:
+            value: Number from 0 (blue) to 1 (red).
+
+        Returns:
+            Color.
+        """
         red, green, blue = (
             int(255 * min(max(1.5 - abs(4 * value - center), 0), 1)) for center in (3, 2, 1)
         )

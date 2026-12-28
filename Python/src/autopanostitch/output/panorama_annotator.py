@@ -21,8 +21,17 @@ class OutlineKernels(Kernels):
     def find_border(rays, frame, top, left, height, width, reach, border):
         """Mark the pixels of a box that belong to the outline of an image.
 
-        `top` and `left` are the first pixel around the box in the rays; `reach` is the number
-        of pixels around it. They tell where the image really ends.
+        The pixels around the box tell where the image really ends.
+
+        Args:
+            rays: Rays of the box and of the pixels around it (Rays).
+            frame: Position of the image in the projection (Frame).
+            top: First row around the box in the rays (int).
+            left: First column around the box in the rays (int).
+            height: Number of rows of the box (int).
+            width: Number of columns of the box (int).
+            reach: Width of the line, and of the ring of pixels around the box (int).
+            border: Receives the marks (bool array, height x width).
         """
         far = reach + 1
         around = width + 2 * reach
@@ -63,6 +72,13 @@ class OutlineKernels(Kernels):
 
     @Jit.serial
     def color_pixels(part, mask, ink):
+        """Color the marked pixels.
+
+        Args:
+            part: Pixels, changed in place (uint8 array, height x width x 3).
+            mask: Marked pixels (bool array, height x width).
+            ink: Red, green and blue from 0 to 255.
+        """
         for y in range(mask.shape[0]):
             for x in range(mask.shape[1]):
                 if mask[y, x]:
@@ -79,11 +95,24 @@ class PanoramaAnnotator:
     TILE = 512
 
     def __init__(self, *, shows_outlines: bool, shows_numbers: bool) -> None:
+        """Initialize the annotator.
+
+        Args:
+            shows_outlines: Whether to draw the outlines.
+            shows_numbers: Whether to draw the numbers.
+        """
         self._shows_outlines = shows_outlines
         self._shows_numbers = shows_numbers
 
     def annotate(self, panorama: RenderedPanorama) -> np.ndarray:
-        """Annotated copy of the picture."""
+        """Draw the outlines and numbers on a copy of the picture.
+
+        Args:
+            panorama: Panorama, which is not changed.
+
+        Returns:
+            Annotated copy.
+        """
         canvas = panorama.canvas
         picture = panorama.picture.copy()
         height, width = picture.shape[:2]
@@ -106,7 +135,14 @@ class PanoramaAnnotator:
 
     @staticmethod
     def bright_colors(count: int) -> list[Ink]:
-        """Different bright colors, the same in every run."""
+        """Choose different bright colors, the same in every run.
+
+        Args:
+            count: Number of colors.
+
+        Returns:
+            Colors.
+        """
         # The random numbers of MATLAB for the seed 0, so that all versions use the same colors
         values = np.random.RandomState(5489).random_sample(3 * count).reshape(3, count)
         shares = 255 * values / np.maximum(values.max(axis=0, initial=0), 1e-9)
@@ -118,8 +154,14 @@ class PanoramaAnnotator:
     ) -> None:
         """Color the pixels of an image that are near a pixel outside of it.
 
-        The line starts at the outermost pixels and grows inwards only. Where the canvas cuts
-        an image, it has no border.
+        The line starts at the outermost pixels and grows inwards only. Where the canvas cuts an
+        image, it has no border.
+
+        Args:
+            panorama: Panorama with its canvas.
+            coverage: Parts of the canvas that the images cover.
+            reach: Width of the line in pixels.
+            picture: Pixels of the panorama, changed in place.
         """
         canvas = panorama.canvas
         colors = self.bright_colors(len(canvas.to_image))
@@ -160,7 +202,14 @@ class PanoramaAnnotator:
     def _draw_numbers(
         self, panorama: RenderedPanorama, coverage: Coverage, font_size: int, picture: np.ndarray
     ) -> None:
-        """Numbers at the projected image centers, kept on the picture."""
+        """Draw numbers at the projected image centers, kept on the picture.
+
+        Args:
+            panorama: Panorama with its canvas.
+            coverage: Parts of the canvas that the images cover.
+            font_size: Font size in pixels.
+            picture: Pixels of the panorama, changed in place.
+        """
         canvas = panorama.canvas
         height, width = picture.shape[:2]
         painter = Painter(picture)
@@ -183,7 +232,15 @@ class PanoramaAnnotator:
 
     @staticmethod
     def _first_turn(point: np.ndarray, canvas: Canvas) -> np.ndarray:
-        """Position after full turns that lies in the first one."""
+        """Move a position by full turns into the first one.
+
+        Args:
+            point: Position x, y in pixels, changed in place.
+            canvas: Canvas of the panorama.
+
+        Returns:
+            The same position in the first turn.
+        """
         if math.isfinite(canvas.period):
             point[1 if canvas.projection.is_transposed else 0] %= canvas.period
         return point

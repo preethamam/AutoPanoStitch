@@ -28,10 +28,21 @@ class CameraKernels(Kernels):
 
     @Jit.vectorized
     def add_errors(points, m, turn, fo, cx, cy, huber, products):
-        """Sums over the points of one direction.
+        """Sum up the errors and their derivatives over the points of one direction.
 
-        The first 20 sums are the products of five derivatives and of the errors; `m` maps
-        pixels of the source to rays of the observer.
+        Args:
+            points: Points of the direction, one row per coordinate (float array, 4 x points).
+            m: Matrix from pixels of the source to rays of the observer (float array, 3 x 3).
+            turn: Rotation from the source to the observer (float array, 3 x 3).
+            fo: Focal length of the observer in pixels (float).
+            cx: Column of the principal point of the observer (float).
+            cy: Row of the principal point of the observer (float).
+            huber: Error in pixels at which the Huber cost becomes linear (float).
+            products: Receives the weighted products of the five derivatives, with the products with
+                the errors in the last column (float array, 5 x 6).
+
+        Returns:
+            Huber cost, sum of the squared errors, and number of points behind the observer.
         """
         m00, m01, m02 = m[0, 0], m[0, 1], m[0, 2]
         m10, m11, m12 = m[1, 0], m[1, 1], m[1, 2]
@@ -100,9 +111,22 @@ class CameraKernels(Kernels):
 
     @Jit.serial
     def sum_up(points, observer, source, rotation, focal, centers, huber, system, sums):
-        """Normal equations of one direction: the matrix, and the gradient in column 8.
+        """Compute the normal equations of one direction.
 
-        Parameters: rotation and f of the observer, rotation and f of the source.
+        The parameters are the rotation and f of the observer, then the rotation and f of the
+        source.
+
+        Args:
+            points: Points of the direction, one row per coordinate (float array, 4 x points).
+            observer: Index of the camera in which the error is measured (int).
+            source: Index of the other camera (int).
+            rotation: Rotations of all cameras (float array, cameras x 3 x 3).
+            focal: Focal lengths of all cameras in pixels (float array).
+            centers: Principal points of all cameras as x, y (float array, cameras x 2).
+            huber: Error in pixels at which the Huber cost becomes linear (float).
+            system: Receives the matrix, with the gradient in the last column (float array, 8 x 9).
+            sums: Receives the Huber cost, the sum of the squared errors and the number of points
+                behind the observer (float array, 3).
         """
         fo, fs = focal[observer], focal[source]
         turn = Algebra.product(rotation[observer], rotation[source].T)
@@ -138,6 +162,20 @@ class CameraKernels(Kernels):
 
     @Jit.parallel
     def sum_up_parallel(points, limits, pairs, rotation, focal, centers, huber, systems, sums):
+        """Compute the normal equations of all directions on all threads.
+
+        Args:
+            points: Points of all directions, one row per coordinate (float array, 4 x points).
+            limits: First point of each direction and the one after its last (int array, directions
+                x 2).
+            pairs: Observer and source of each direction (int array, directions x 2).
+            rotation: Rotations of all cameras (float array, cameras x 3 x 3).
+            focal: Focal lengths of all cameras in pixels (float array).
+            centers: Principal points of all cameras as x, y (float array, cameras x 2).
+            huber: Error in pixels at which the Huber cost becomes linear (float).
+            systems: Receives the systems of `sum_up` (float array, directions x 8 x 9).
+            sums: Receives the sums of `sum_up` (float array, directions x 3).
+        """
         for d in prange(pairs.shape[0]):
             CameraKernels.sum_up(
                 points[:, limits[d, 0] : limits[d, 1]],
@@ -146,6 +184,20 @@ class CameraKernels(Kernels):
 
     @Jit.serial
     def sum_up_serial(points, limits, pairs, rotation, focal, centers, huber, systems, sums):
+        """Compute the normal equations of all directions in one thread.
+
+        Args:
+            points: Points of all directions, one row per coordinate (float array, 4 x points).
+            limits: First point of each direction and the one after its last (int array, directions
+                x 2).
+            pairs: Observer and source of each direction (int array, directions x 2).
+            rotation: Rotations of all cameras (float array, cameras x 3 x 3).
+            focal: Focal lengths of all cameras in pixels (float array).
+            centers: Principal points of all cameras as x, y (float array, cameras x 2).
+            huber: Error in pixels at which the Huber cost becomes linear (float).
+            systems: Receives the systems of `sum_up` (float array, directions x 8 x 9).
+            sums: Receives the sums of `sum_up` (float array, directions x 3).
+        """
         for d in range(pairs.shape[0]):
             CameraKernels.sum_up(
                 points[:, limits[d, 0] : limits[d, 1]],
@@ -157,6 +209,14 @@ class CameraKernels(Kernels):
         """Add the systems of all directions in a fixed order.
 
         The result is the same with any number of threads.
+
+        Args:
+            pairs: Observer and source of each direction (int array, directions x 2).
+            systems: Systems of `sum_up` (float array, directions x 8 x 9).
+            first: First parameter of each camera, -1 if it is not used (int array).
+            seed: Index of the camera whose rotation is fixed (int).
+            normal: Receives the matrix (float array, parameters x parameters).
+            gradient: Receives the gradient (float array, parameters).
         """
         normal[:] = 0
         gradient[:] = 0
@@ -174,7 +234,15 @@ class CameraKernels(Kernels):
 
     @Jit.serial
     def turn(vector, rotation):
-        """Rotate by the length of a vector in radians about its direction."""
+        """Rotate by the length of a vector in radians about its direction.
+
+        Args:
+            vector: Rotation vector (float array, 3).
+            rotation: Rotation that is turned (float array, 3 x 3).
+
+        Returns:
+            Turned rotation (float array, 3 x 3).
+        """
         angle = np.sqrt(vector[0] ** 2 + vector[1] ** 2 + vector[2] ** 2)
         if angle == 0:
             return rotation.copy()
@@ -193,7 +261,26 @@ class CameraKernels(Kernels):
     @Jit.serial
     def refine(points, limits, pairs, rotation, focal, centers, first, seed, huber, damping,
                max_iterations, in_parallel):  # fmt: skip
-        """Change `rotation` and `focal`; returns the RMSE in pixels and the iterations."""
+        """Adjust the cameras with the Levenberg-Marquardt method.
+
+        Args:
+            points: Points of all directions, one row per coordinate (float array, 4 x points).
+            limits: First point of each used direction and the one after its last (int array,
+                directions x 2).
+            pairs: Observer and source of each used direction (int array, directions x 2).
+            rotation: Rotations of all cameras, changed in place (float array, cameras x 3 x 3).
+            focal: Focal lengths of all cameras in pixels, changed in place (float array).
+            centers: Principal points of all cameras as x, y (float array, cameras x 2).
+            first: First parameter of each camera, -1 if it is not used (int array).
+            seed: Index of the camera whose rotation is fixed (int).
+            huber: Error in pixels at which the Huber cost becomes linear (float).
+            damping: Damping factor at the start (float).
+            max_iterations: Largest number of iterations (int).
+            in_parallel: Whether the directions are shared between the threads (bool).
+
+        Returns:
+            Root mean square error in pixels, and the number of iterations.
+        """
         directions, cameras = pairs.shape[0], focal.size
         # The scale of the cameras is not known well: as in the paper, their expected change is
         # pi / 16, and a tenth of the mean f
@@ -295,6 +382,12 @@ class CameraOptimizer:
     PARALLEL_DIRECTIONS = 48
 
     def __init__(self, links: Sequence[LinkedPoints], settings: AdjustmentSettings) -> None:
+        """Collect the points of all links.
+
+        Args:
+            links: Matched points of the linked image pairs.
+            settings: Settings of the adjustment.
+        """
         self._lambda = float(settings.lambda_)
         self._huber = float(settings.huber_sigma)
         chosen = [link.spread(settings.max_matches) for link in links]
@@ -316,7 +409,17 @@ class CameraOptimizer:
     def refine(
         self, cameras: list[Camera], is_active: np.ndarray, seed: int, max_iterations: int
     ) -> AdjustmentReport:
-        """Adjust the marked cameras in place. The rotation of the camera `seed` stays."""
+        """Adjust the marked cameras in place.
+
+        Args:
+            cameras: Cameras of all images; the marked ones are replaced.
+            is_active: Whether each camera is adjusted.
+            seed: Index of the camera whose rotation stays.
+            max_iterations: Largest number of iterations.
+
+        Returns:
+            Error and number of iterations; both are 0 if no link connects two marked cameras.
+        """
         used = np.flatnonzero(is_active[self._pairs].all(axis=1))
         if len(used) == 0:
             return AdjustmentReport()

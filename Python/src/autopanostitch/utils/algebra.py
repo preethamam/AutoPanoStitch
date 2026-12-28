@@ -14,6 +14,14 @@ class Algebra(Kernels):
 
     @Jit.serial
     def determinant(m):
+        """Compute the determinant.
+
+        Args:
+            m: Matrix (float array, 3 x 3).
+
+        Returns:
+            Determinant (float).
+        """
         return (
             m[0, 0] * (m[1, 1] * m[2, 2] - m[1, 2] * m[2, 1])
             - m[0, 1] * (m[1, 0] * m[2, 2] - m[1, 2] * m[2, 0])
@@ -22,7 +30,14 @@ class Algebra(Kernels):
 
     @Jit.serial
     def inverse(m):
-        """Inverse from the cofactors; not finite if there is none."""
+        """Compute the inverse from the cofactors.
+
+        Args:
+            m: Matrix (float array, 3 x 3).
+
+        Returns:
+            Inverse, not finite if there is none (float array, 3 x 3).
+        """
         result = np.empty((3, 3))
         for r in range(3):
             for c in range(3):
@@ -34,6 +49,15 @@ class Algebra(Kernels):
 
     @Jit.serial
     def product(a, b):
+        """Multiply two matrices.
+
+        Args:
+            a: Left matrix (float array, 3 x 3).
+            b: Right matrix (float array, 3 x 3).
+
+        Returns:
+            Product (float array, 3 x 3).
+        """
         result = np.empty((3, 3))
         for r in range(3):
             for c in range(3):
@@ -42,6 +66,14 @@ class Algebra(Kernels):
 
     @Jit.serial
     def is_finite(m):
+        """Check whether all entries are finite.
+
+        Args:
+            m: Matrix of any size (float array).
+
+        Returns:
+            True if no entry is infinite or NaN.
+        """
         for value in m.flat:  # noqa: SIM110 - compiled
             if not np.isfinite(value):
                 return False
@@ -53,7 +85,14 @@ class Rotation:
 
     @staticmethod
     def nearest(matrix: np.ndarray) -> np.ndarray:
-        """Rotation that is closest to a matrix."""
+        """Find the rotation that is closest to a matrix.
+
+        Args:
+            matrix: Any matrix (3 x 3).
+
+        Returns:
+            Rotation matrix (3 x 3).
+        """
         u, _, v = np.linalg.svd(matrix)
         sign = -1.0 if np.linalg.det(u @ v) < 0 else 1.0
         result: np.ndarray = (u * np.array([1.0, 1.0, sign])) @ v
@@ -61,13 +100,27 @@ class Rotation:
 
     @staticmethod
     def angle(rotation: np.ndarray) -> float:
-        """Angle of a rotation in degrees."""
+        """Compute the angle of a rotation.
+
+        Args:
+            rotation: Rotation matrix (3 x 3).
+
+        Returns:
+            Angle in degrees, from 0 to 180.
+        """
         cosine = (float(np.trace(rotation)) - 1) / 2
         return math.degrees(math.acos(min(max(cosine, -1.0), 1.0)))
 
     @staticmethod
     def from_vector(vector: np.ndarray) -> np.ndarray:
-        """Rotation about an axis by the length of the vector in radians."""
+        """Create the rotation about an axis.
+
+        Args:
+            vector: Direction of the axis; its length is the angle in radians.
+
+        Returns:
+            Rotation matrix (3 x 3).
+        """
         x, y, z = map(float, vector)
         angle = math.sqrt(x * x + y * y + z * z)
         cross = np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]])
@@ -85,7 +138,15 @@ class Plane:
 
     @staticmethod
     def map(homography: np.ndarray, points: np.ndarray) -> np.ndarray:
-        """Map points, given as rows x, y."""
+        """Map points with a homography.
+
+        Args:
+            homography: Homography (3 x 3).
+            points: Points, rows x, y.
+
+        Returns:
+            Mapped points, rows x, y; not finite where they are at infinity.
+        """
         mapped = points @ homography[:, :2].T + homography[:, 2]
         with np.errstate(divide="ignore", invalid="ignore"):
             result: np.ndarray = mapped[:, :2] / mapped[:, 2:]
@@ -93,7 +154,14 @@ class Plane:
 
     @staticmethod
     def corners(size: tuple[int, int]) -> np.ndarray:
-        """Centers of the corner pixels of an image: four rows x, y."""
+        """Find the centers of the corner pixels of an image.
+
+        Args:
+            size: Height and width of the image in pixels.
+
+        Returns:
+            Four rows x, y, clockwise from the upper left corner.
+        """
         bottom, right = size[0] - 1, size[1] - 1
         return np.array([[0, 0], [right, 0], [right, bottom], [0, bottom]], np.float64)
 
@@ -103,6 +171,16 @@ class LinearKernels(Kernels):
 
     @Jit.vectorized
     def dot(a, b, count):
+        """Compute the scalar product of the first entries of two vectors.
+
+        Args:
+            a: First vector (float array).
+            b: Second vector (float array).
+            count: Number of entries (int).
+
+        Returns:
+            Scalar product (float).
+        """
         total = 0.0
         for k in range(count):
             total += a[k] * b[k]
@@ -112,7 +190,12 @@ class LinearKernels(Kernels):
     def solve(matrix, right):
         """Solve a symmetric system in place by Cholesky decomposition.
 
-        The result is False if the matrix is not positive definite.
+        Args:
+            matrix: Matrix; its lower triangle is replaced (float array, n x n).
+            right: Right side; the solution replaces it (float array, n).
+
+        Returns:
+            False if the matrix is not positive definite.
         """
         count = right.size
         for r in range(count):

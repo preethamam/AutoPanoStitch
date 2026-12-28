@@ -31,13 +31,28 @@ class CameraInitializer:
     """One focal length for all cameras, and rotations chained along the strongest links."""
 
     def __init__(self, settings: AdjustmentSettings) -> None:
+        """Initialize the estimator of the focal length.
+
+        Args:
+            settings: Settings of the adjustment.
+        """
         self._estimator = FocalEstimator.create(settings.focal_method)
         self._is_verbose = settings.verbose_init
 
     def initialize(
         self, links: Sequence[LinkedPoints], sizes: Sequence[Size], seed: int, log: MessageLog
     ) -> StartValues:
-        """Start values; the camera of the image `seed` is not rotated."""
+        """Compute the start values of all cameras.
+
+        Args:
+            links: Matched points of the linked image pairs.
+            sizes: Height and width of each image in pixels.
+            seed: Index of the reference image, whose camera is not rotated.
+            log: Receives the messages.
+
+        Returns:
+            Cameras, and the homographies to the image `seed`.
+        """
         focal = self._estimator.estimate(links, sizes)
         if focal is not None:
             log.add(f"{self._estimator.label}: {focal:.4f} pixels")
@@ -70,7 +85,15 @@ class CameraInitializer:
 
     @staticmethod
     def _strongest_tree(links: Sequence[LinkedPoints], images: int) -> list[list[int]]:
-        """Linked images of each image in the tree with the most matches."""
+        """Find the spanning tree with the most matches.
+
+        Args:
+            links: Matched points of the linked image pairs.
+            images: Number of images.
+
+        Returns:
+            Sorted indices of the neighbors of each image in the tree.
+        """
         # Strongest links first; equal ones in the order of the pairs
         order = sorted(links, key=lambda link: (-len(link), ImagePair.number(link.i, link.j)))
         group = list(range(images))
@@ -88,7 +111,17 @@ class CameraInitializer:
     def _relative_rotation(
         homography: np.ndarray, size_i: Size, size_j: Size, focal: float
     ) -> np.ndarray:
-        """Rotation from camera j to camera i that explains a homography best."""
+        """Find the rotation between two cameras that explains a homography best.
+
+        Args:
+            homography: Homography from image j to image i (3 x 3).
+            size_i: Height and width of image i in pixels.
+            size_j: Height and width of image j in pixels.
+            focal: Focal length of both cameras in pixels.
+
+        Returns:
+            Rotation from camera j to camera i (3 x 3).
+        """
         centered = FocalEstimator.centered(homography, size_i, size_j)
         scale = np.array([focal, focal, 1])
         turn = centered * scale / scale[:, None]
@@ -102,6 +135,14 @@ class CameraInitializer:
         sizes: Sequence[Size],
         log: MessageLog,
     ) -> None:
+        """Report how well the start rotations agree with the measured homographies.
+
+        Args:
+            cameras: Start values of the cameras.
+            links: Matched points of the linked image pairs.
+            sizes: Height and width of each image in pixels.
+            log: Receives the messages.
+        """
         errors = []
         for link in links:
             chained = cameras[link.i].rotation @ cameras[link.j].rotation.T

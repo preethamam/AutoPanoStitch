@@ -42,7 +42,19 @@ class TileKernels(Kernels):
 
     @Jit.inlined
     def color(frame, image, u, v, x, y):
-        """Color with all gains at the tile pixel (x, y)."""
+        """Sample the color of an image and apply all gains.
+
+        Args:
+            frame: Position of the image in the projection (Frame).
+            image: Pixels and place of the image (Placed).
+            u: Column in the image (float32).
+            v: Row in the image (float32).
+            x: Column in the tile (int).
+            y: Row in the tile (int).
+
+        Returns:
+            Red, green and blue from 0 to 1, or a little more after the gains (float32).
+        """
         to_unit = np.float32(1) / np.float32(255)
         r, g, b = PixelKernels.sample(image.pixels, frame, u, v, to_unit)
         gain = np.float32(1)
@@ -59,12 +71,34 @@ class TileKernels(Kernels):
 
     @Jit.parallel
     def add_weight(rays, frame, image, total):
+        """Add the smooth weights of an image.
+
+        Args:
+            rays: Rays of the tile (Rays).
+            frame: Position of the image in the projection (Frame).
+            image: Pixels and place of the image (Placed).
+            total: Sum of the weights, changed in place (float32 array, height x width).
+        """
         for y in prange(image.top, image.top + image.height):
             for x in range(image.left, image.left + image.width):
                 total[y, x] += PixelKernels.project(rays, frame, x, y)[2]
 
     @Jit.parallel
     def choose_label(rays, frame, image, wanted, step_x, step_y, number, label, best, labels):
+        """Set the label where the image has the largest share so far.
+
+        Args:
+            rays: Rays of the tile (Rays).
+            frame: Position of the image in the projection (Frame).
+            image: Pixels and place of the image (Placed).
+            wanted: Image number + 1 on the reduced canvas (uint16 array).
+            step_x: Canvas columns per reduced pixel (float32).
+            step_y: Canvas rows per reduced pixel (float32).
+            number: Number of the image in `wanted` (int).
+            label: Label of the image in the tile (int).
+            best: Largest share so far, changed in place (float32 array, height x width).
+            labels: Labels, changed in place (uint16 array, height x width).
+        """
         for y in prange(image.top, image.top + image.height):
             for x in range(image.left, image.left + image.width):
                 weight = PixelKernels.project(rays, frame, x, y)[2]
@@ -80,6 +114,13 @@ class TileKernels(Kernels):
 
     @Jit.serial
     def mark_labels(labels, rows, columns):
+        """Mark the rows and columns that each label uses.
+
+        Args:
+            labels: Labels of the tile, 0 for none (uint16 array, height x width).
+            rows: Set to 1 for the used rows (uint8 array, labels x height).
+            columns: Set to 1 for the used columns (uint8 array, labels x width).
+        """
         for y in range(labels.shape[0]):
             for x in range(labels.shape[1]):
                 label = labels[y, x]
@@ -89,6 +130,22 @@ class TileKernels(Kernels):
 
     @Jit.parallel
     def warp(rays, frame, image, top, left, labels, label, total, target):
+        """Draw a part of an image, with its share at each pixel in the last channel.
+
+        With labels the share is 1 where the image is shown, otherwise it is the weight divided by
+        the sum of all weights.
+
+        Args:
+            rays: Rays of the tile (Rays).
+            frame: Position of the image in the projection (Frame).
+            image: Pixels and place of the image (Placed).
+            top: First row of the part in the tile (int).
+            left: First column of the part in the tile (int).
+            labels: Labels of the tile, or an empty array (uint16 array, height x width).
+            label: Label of the image (int).
+            total: Sum of the weights of all images (float32 array, height x width).
+            target: Receives the colors and shares (float32 array, rows x columns x 4).
+        """
         by_seams = labels.size > 0
         for j in prange(target.shape[0]):
             y = top + np.int64(j)  # the counter of a parallel loop has no sign
@@ -109,12 +166,33 @@ class TileKernels(Kernels):
 
     @Jit.parallel
     def warp_weight(rays, frame, image, top, left, target):
+        """Write the smooth weights of an image to the last channel.
+
+        Args:
+            rays: Rays of the tile (Rays).
+            frame: Position of the image in the projection (Frame).
+            image: Pixels and place of the image (Placed).
+            top: First row of the part in the tile (int).
+            left: First column of the part in the tile (int).
+            target: Receives the weights (float32 array, rows x columns x 4).
+        """
         for j in prange(target.shape[0]):
             for i in range(target.shape[1]):
                 target[j, i, 3] = PixelKernels.project(rays, frame, left + i, top + np.int64(j))[2]
 
     @Jit.parallel
     def overlay(rays, frame, image, is_sum, is_heaviest, target):
+        """Put an image on top of the others, or add it.
+
+        Args:
+            rays: Rays of the tile (Rays).
+            frame: Position of the image in the projection (Frame).
+            image: Pixels and place of the image (Placed).
+            is_sum: Whether to add the colors, multiplied by the weight (bool).
+            is_heaviest: Whether to write only where the weight is the largest so far (bool).
+            target: Colors and weights of the tile, changed in place (float32 array, height x width
+                x 4).
+        """
         for y in prange(image.top, image.top + image.height):
             for x in range(image.left, image.left + image.width):
                 u, v, weight = PixelKernels.project(rays, frame, x, y)
@@ -132,6 +210,14 @@ class TileKernels(Kernels):
 
     @Jit.serial
     def add_line(line, factor, weight_factor, target):
+        """Add a multiple of one row to another.
+
+        Args:
+            line: Row with four numbers per pixel (float32 array).
+            factor: Factor of the colors (float32).
+            weight_factor: Factor of the weight, the last of the four numbers (float32).
+            target: Row that is changed in place (float32 array).
+        """
         for x in range(0, line.size, 4):
             target[x] += factor * line[x]
             target[x + 1] += factor * line[x + 1]
@@ -140,7 +226,19 @@ class TileKernels(Kernels):
 
     @Jit.parallel
     def halve(image, taps, first, extends_weight):
-        """`image` has the four channels of a row next to each other."""
+        """Smooth an image and keep every second row and column.
+
+        Args:
+            image: Image, with the four channels of a row next to each other (float32 array, height
+                x 4 width).
+            taps: Weights of the kernel (float32 array).
+            first: Position of the first tap relative to twice the output position (int).
+            extends_weight: Whether the weights continue outside of the image; otherwise they are 0
+                there (bool).
+
+        Returns:
+            Smaller image in the same layout (float32 array).
+        """
         height, length = image.shape
         width = length // 4
         zero = np.float32(0)
@@ -168,7 +266,16 @@ class TileKernels(Kernels):
 
     @Jit.serial
     def double_line(image, y, even, odd, between, line):
-        """One row of an image that is enlarged by 2."""
+        """Compute one row of an image that is enlarged by 2.
+
+        Args:
+            image: Image, with the four channels of a row next to each other (float32 array).
+            y: Row of the enlarged image (int).
+            even: Kernel for even positions (float32 array, 3).
+            odd: Kernel for odd positions (float32 array, 3).
+            between: Memory for one row of `image`, overwritten (float32 array).
+            line: Receives the row (float32 array).
+        """
         height, width = image.shape[0], image.shape[1] // 4
         factors = even if y % 2 == 0 else odd
         i = y // 2
@@ -186,6 +293,19 @@ class TileKernels(Kernels):
 
     @Jit.parallel
     def add_band(image, smaller, base, even, odd, target):
+        """Add a band of an image to that of the tile.
+
+        The band is the difference to the next smaller image, or the image itself without one.
+
+        Args:
+            image: Image, with the four channels of a row next to each other (float32 array, height
+                x 4 width).
+            smaller: Next smaller image in the same layout, or an empty array (float32 array).
+            base: Image whose weights are used instead, or an empty array (float32 array).
+            even: Kernel for even positions (float32 array, 3).
+            odd: Kernel for odd positions (float32 array, 3).
+            target: Weighted sums of the tile, changed in place (float32 array, height x width x 4).
+        """
         height, length = image.shape
         one = np.float32(1)
         for y in prange(height):
@@ -202,6 +322,16 @@ class TileKernels(Kernels):
 
     @Jit.parallel
     def collapse(band, smaller, even, odd, divides):
+        """Add the enlarged sum of the smaller bands to a band.
+
+        Args:
+            band: Band that is changed in place, with the four channels of a row next to each other
+                (float32 array, height x 4 width).
+            smaller: Sum of the smaller bands in the same layout, or an empty array (float32 array).
+            even: Kernel for even positions (float32 array, 3).
+            odd: Kernel for odd positions (float32 array, 3).
+            divides: Whether to divide the band by the sum of its weights first (bool).
+        """
         height, length = band.shape
         for y in prange(height):
             line, between = np.zeros(length, np.float32), np.empty(length // 2, np.float32)
@@ -217,11 +347,32 @@ class TileKernels(Kernels):
 
     @Jit.inlined
     def to_byte(value):
+        """Convert a color to a byte.
+
+        Args:
+            value: Color; numbers outside of 0 to 1 are clipped (float32).
+
+        Returns:
+            Rounded number from 0 to 255 (uint8).
+        """
         value = min(max(np.float32(255) * value, np.float32(0)), np.float32(255))
         return np.uint8(value + np.float32(0.5))
 
     @Jit.parallel
     def finish(image, total, divides, background):
+        """Convert the colors to bytes and find the image pixels.
+
+        Args:
+            image: Colors and weights (float32 array, height x width x 4).
+            total: Positive where an image is, or an empty array to use the weights of `image`
+                (float32 array, height x width).
+            divides: Whether to divide the colors by that number (bool).
+            background: Value of the pixels without an image (int).
+
+        Returns:
+            Colors (uint8 array, height x width x 3), and flags for the rows and the columns with
+            image pixels (bool arrays).
+        """
         height, width = image.shape[0], image.shape[1]
         result = np.empty((height, width, 3), np.uint8)
         rows, any_column = np.zeros(height, np.bool_), np.zeros((height, width), np.bool_)
@@ -249,6 +400,7 @@ class CpuBackend(Backend):
     _NO_LABELS = np.zeros((0, 0), np.uint16)
 
     def start_tile(self, job: TileJob) -> list[Any]:
+        """See the base class."""
         self._job = job
         return [
             (
@@ -272,62 +424,81 @@ class CpuBackend(Backend):
         ]
 
     def zeros(self, shape: tuple[int, ...], kind: type) -> Any:
+        """See the base class."""
         return np.zeros(shape, kind)
 
     def to_host(self, values: Any) -> np.ndarray:
+        """See the base class."""
         return np.asarray(values)
 
     def add_weight(self, image: Any, total: Any) -> None:
+        """See the base class."""
         TileKernels.add_weight(*image, total)
 
     def choose_label(self, image: Any, number: int, label: int, best: Any, labels: Any) -> None:
+        """See the base class."""
         step_x, step_y = map(np.float32, self._job.label_step)
         TileKernels.choose_label(
             *image, self._job.labels, step_x, step_y, number, label, best, labels
         )
 
     def mark_labels(self, labels: Any, count: int) -> tuple[Any, Any]:
+        """See the base class."""
         rows, columns = (np.zeros((count, side), np.uint8) for side in labels.shape)
         TileKernels.mark_labels(labels, rows, columns)
         return rows, columns
 
     def warp(self, image: Any, box: Box, labels: Any, label: int, total: Any) -> Any:
+        """See the base class."""
         target = np.empty((box.height, box.width, 4), np.float32)
         labels = self._NO_LABELS if labels is None else labels
         TileKernels.warp(*image, box.top, box.left, labels, label, total, target)
         return target
 
     def warp_weight(self, image: Any, box: Box) -> Any:
+        """See the base class."""
         target = np.zeros((box.height, box.width, 4), np.float32)
         TileKernels.warp_weight(*image, box.top, box.left, target)
         return target
 
     def overlay(self, image: Any, mode: BlendMode, target: Any) -> None:
+        """See the base class."""
         TileKernels.overlay(*image, mode == BlendMode.LINEAR, mode == BlendMode.HEAVIEST, target)
 
     def halve(self, image: Any, kernel: HalfKernel) -> Any:
+        """See the base class."""
         result = TileKernels.halve(self._lines(image), *kernel)
         return result.reshape(len(result), -1, 4)
 
     def add_band(
         self, image: Any, smaller: Any, base: Any, kernel: DoubleKernel, target: Any
     ) -> None:
+        """See the base class."""
         images = map(self._lines, (image, smaller, base))
         TileKernels.add_band(*images, *kernel, target)
 
     def collapse(self, band: Any, smaller: Any, kernel: DoubleKernel, divides: bool) -> None:
+        """See the base class."""
         TileKernels.collapse(self._lines(band), self._lines(smaller), *kernel, divides)
 
     def finish_tile(
         self, image: Any, total: Any, divides: bool, background: int
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """See the base class."""
         total = self._NO_IMAGE if total is None else total
         pixels, rows, columns = TileKernels.finish(image, total, divides, background)
         return pixels, rows, columns
 
     @classmethod
     def _lines(cls, image: Any) -> np.ndarray:
-        """The same memory with one row per image row; no image: an empty array."""
+        """Arrange an image for the compiled functions without copying it.
+
+        Args:
+            image: Image with four channels, or None.
+
+        Returns:
+            The same memory with the channels of a row next to each other, or an empty array.
+        """
         if image is None:
             return cls._NO_IMAGE
         result: np.ndarray = image.reshape(len(image), -1)

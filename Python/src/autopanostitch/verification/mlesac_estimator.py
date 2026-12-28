@@ -19,7 +19,14 @@ class MlesacKernels(Kernels):
 
     @Jit.serial
     def normalization(points):
-        """Matrix that moves the points to center 0 and mean distance sqrt(2)."""
+        """Compute the matrix that moves points to center 0 and mean distance sqrt(2).
+
+        Args:
+            points: Rows x, y (float array, points x 2).
+
+        Returns:
+            Matrix (float array, 3 x 3).
+        """
         x, y = np.mean(points[:, 0]), np.mean(points[:, 1])
         distance = 0.0
         for k in range(points.shape[0]):
@@ -30,7 +37,18 @@ class MlesacKernels(Kernels):
 
     @Jit.serial
     def fit_linear(kind, source, target):
-        """Projective, affine and similarity: the last singular vector of a linear system."""
+        """Fit a projective, affine or similarity transform.
+
+        The solution is the last singular vector of a linear system.
+
+        Args:
+            kind: Type of the transform (int).
+            source: Points in the first image, rows x, y (float array).
+            target: The same points in the second image (float array).
+
+        Returns:
+            Transform, NaN if there is none (float array, 3 x 3).
+        """
         first, second = MlesacKernels.normalization(source), MlesacKernels.normalization(target)
         a, b = RansacKernels.move(first, source), RansacKernels.move(second, target)
         unknowns = 9 - 2 * kind
@@ -71,7 +89,16 @@ class MlesacKernels(Kernels):
 
     @Jit.serial
     def fit(kind, source, target):
-        """Least-squares fit."""
+        """Fit a transform to all pairs by least squares.
+
+        Args:
+            kind: Type of the transform (int).
+            source: Points in the first image, rows x, y (float array).
+            target: The same points in the second image (float array).
+
+        Returns:
+            Transform (float array, 3 x 3).
+        """
         if kind <= RansacKernels.SIMILARITY:
             return MlesacKernels.fit_linear(kind, source, target)
         if kind == RansacKernels.RIGID:
@@ -83,7 +110,17 @@ class MlesacKernels(Kernels):
 
     @Jit.serial
     def measure(matrix, source, target, distance):
-        """Distances between the mapped and the matched points; returns whether all are numbers."""
+        """Compute the distances between the mapped and the matched points.
+
+        Args:
+            matrix: Transform (float array, 3 x 3).
+            source: Points in the first image, rows x, y (float array).
+            target: The same points in the second image (float array).
+            distance: Receives the distances (float array, points).
+
+        Returns:
+            False if a distance is NaN.
+        """
         distance[:] = 0
         RansacKernels.add_errors(matrix, source, target, distance)
         are_numbers = True
@@ -95,6 +132,22 @@ class MlesacKernels(Kernels):
 
     @Jit.serial
     def estimate(kind, size, source, target, state, max_trials, limit, confidence):
+        """Estimate a transform robustly.
+
+        Args:
+            kind: Type of the transform (int).
+            size: Point pairs of a sample (int).
+            source: Points in the first image, rows x, y (float array).
+            target: The same points in the second image (float array).
+            state: State of the random numbers, changed in place (uint64 array, 1).
+            max_trials: Largest number of trials (int).
+            limit: Largest distance of an inlier in pixels (float).
+            confidence: Wanted probability of a sample without outliers, from 0 to 1 (float).
+
+        Returns:
+            Transform (float array, 3 x 3), inliers (bool array, points), and whether a transform
+            was found.
+        """
         count = source.shape[0]
         trial, skipped = 0, 0
         best_loss = limit * count
@@ -140,6 +193,7 @@ class MlesacEstimator(HomographyEstimator):
     def _estimate(
         self, source: np.ndarray, target: np.ndarray, random: RandomStream
     ) -> Homography | None:
+        """See the base class."""
         matrix, is_inlier, is_found = MlesacKernels.estimate(
             self._number,
             self.sample_size,

@@ -27,6 +27,11 @@ class WarmUp:
     """
 
     def __init__(self, settings: Settings) -> None:
+        """Copy the settings, but switch off saving and showing.
+
+        Args:
+            settings: Settings of the program.
+        """
         self._settings = copy.deepcopy(settings)
         self._settings.output.save = self._settings.output.show = False
         self._settings.verification.show_graph = False
@@ -42,7 +47,12 @@ class WarmUp:
         return Runtime.cache_folder() / f"{key.hexdigest()[:24]}.ready"
 
     def run_once(self, devices: DevicePool, log: MessageLog) -> None:
-        """Compile the functions if this did not happen before."""
+        """Compile the functions if this did not happen before.
+
+        Args:
+            devices: GPUs that can be used.
+            log: Receives the messages.
+        """
         marker = self._marker
         if marker.exists():
             return
@@ -63,6 +73,11 @@ class WarmUp:
                 shutil.rmtree(folder, ignore_errors=True)
 
     def _stitch(self, devices: DevicePool) -> None:
+        """Stitch a scene around the camera and a flat one, with and without the GPUs.
+
+        Args:
+            devices: GPUs that can be used.
+        """
         scene = SyntheticScene(height=1000)
         rotating = [scene.photo(camera) for camera in SyntheticScene.cameras([-24, 0, 24])]
         flat = [

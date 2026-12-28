@@ -32,6 +32,12 @@ class RotatingAdjuster(BundleAdjuster):
     FLAT_SPAN = 60
 
     def __init__(self, settings: AdjustmentSettings, detect_flat: bool) -> None:
+        """Initialize the adjuster.
+
+        Args:
+            settings: Settings of the adjustment.
+            detect_flat: Whether to look for flat scenes.
+        """
         self._settings = settings
         self._detect_flat = detect_flat
         self._flat = FlatAdjuster(settings, "auto")
@@ -39,6 +45,7 @@ class RotatingAdjuster(BundleAdjuster):
     def adjust(
         self, links: Sequence[LinkedPoints], sizes: Sequence[Size], log: MessageLog
     ) -> tuple[list[Camera], int]:
+        """See the base class."""
         count = len(sizes)
         counts = LinkedPoints.match_counts(links, count)
         seed = self.best_connected(counts)
@@ -116,10 +123,20 @@ class RotatingAdjuster(BundleAdjuster):
         is_added: np.ndarray,
         links: Sequence[LinkedPoints],
     ) -> Camera:
-        """Start value of an image.
+        """Compute the start value of an image that is added.
 
-        It is the rotation that fits all matches with the images that already have a camera,
-        and the focal length of the best match.
+        It is the rotation that fits all matches with the images that already have a camera, and the
+        focal length of the best match.
+
+        Args:
+            cameras: Cameras of all images.
+            added: Index of the new image.
+            best_match: Index of the added image with the most matches to the new one.
+            is_added: Whether each image already has a camera.
+            links: Matched points of the linked image pairs.
+
+        Returns:
+            Camera of the new image.
         """
         # The new camera keeps its own focal length here; that of the best match is copied only
         # afterwards. Copying it first changes how the focal length of flat scenes drifts, and
@@ -152,7 +169,15 @@ class RotatingAdjuster(BundleAdjuster):
 
     @staticmethod
     def _rays(camera: Camera, points: np.ndarray) -> np.ndarray:
-        """Directions of points in the camera, with unit length."""
+        """Compute the directions of points in a camera.
+
+        Args:
+            camera: Camera of the image.
+            points: Points in the image, rows x, y in pixels.
+
+        Returns:
+            Directions with unit length, rows x, y, z.
+        """
         rays = np.ones((len(points), 3))
         rays[:, :2] = (points - camera.intrinsics[:2, 2]) / camera.focal
         rays /= np.linalg.norm(rays, axis=1, keepdims=True)
@@ -160,6 +185,15 @@ class RotatingAdjuster(BundleAdjuster):
 
     @staticmethod
     def _focal_lengths(cameras: Sequence[Camera], is_added: np.ndarray) -> list[float]:
+        """Collect the focal lengths of the added images.
+
+        Args:
+            cameras: Cameras of all images.
+            is_added: Whether each image already has a camera.
+
+        Returns:
+            Focal lengths in pixels.
+        """
         return [camera.focal for camera, added in zip(cameras, is_added, strict=True) if added]
 
     def _try_flat(
@@ -172,7 +206,20 @@ class RotatingAdjuster(BundleAdjuster):
         text: str,
         log: MessageLog,
     ) -> tuple[bool, list[Camera] | None]:
-        """Whether the scene looks flat, and its flat cameras if they are plausible."""
+        """Adjust the scene as a flat one if it looks flat.
+
+        Args:
+            cameras: Cameras of all images.
+            is_added: Whether each image already has a camera.
+            links: Matched points of the linked image pairs.
+            sizes: Height and width of each image in pixels.
+            seed: Index of the reference image.
+            text: Start of the message about a flat scene.
+            log: Receives the messages.
+
+        Returns:
+            Whether the scene looks flat, and its flat cameras if they are plausible.
+        """
         added = np.flatnonzero(is_added).tolist()
         side = np.median([max(sizes[k]) for k in added])
         ratio = float(np.median(self._focal_lengths(cameras, is_added)) / side)

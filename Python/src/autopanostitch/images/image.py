@@ -17,6 +17,7 @@ class Features:
     descriptors: np.ndarray = field(default_factory=lambda: np.zeros((0, 0), np.float32))
 
     def __len__(self) -> int:
+        """Return the number of features."""
         return len(self.keypoints)
 
 
@@ -51,10 +52,25 @@ class ImagePair:
 
     @staticmethod
     def number(i: int, j: int) -> int:
-        """Position of a pair in the list of all pairs, which is sorted by j, then i."""
+        """Compute the position of a pair in the list of all pairs, which is sorted by j, then i.
+
+        Args:
+            i: Index of the first image.
+            j: Index of the second image, larger than `i`.
+
+        Returns:
+            Position from 0.
+        """
         return i + j * (j - 1) // 2
 
     @staticmethod
     def all(count: int) -> list[ImagePair]:
-        """All pairs of `count` images, without matches."""
+        """List all pairs of images.
+
+        Args:
+            count: Number of images.
+
+        Returns:
+            Pairs without matches, sorted by j, then i.
+        """
         return [ImagePair(i, j) for j in range(1, count) for i in range(j)]

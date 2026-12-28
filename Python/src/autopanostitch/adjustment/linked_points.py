@@ -21,10 +21,18 @@ class LinkedPoints:
     points_j: np.ndarray
 
     def __len__(self) -> int:
+        """Return the number of matches."""
         return len(self.points_i)
 
     def spread(self, most: float) -> np.ndarray:
-        """Indices of at most `most` matches, spread out over the list, the same in every run."""
+        """Choose matches that are spread out over the list, the same in every run.
+
+        Args:
+            most: Largest number of matches.
+
+        Returns:
+            Sorted indices of the matches.
+        """
         count = len(self)
         if count <= most:
             return np.arange(count)
@@ -35,7 +43,15 @@ class LinkedPoints:
 
     @staticmethod
     def match_counts(links: Sequence[LinkedPoints], images: int) -> np.ndarray:
-        """Number of matches between every two images."""
+        """Count the matches between every two images.
+
+        Args:
+            links: Matched points of the linked image pairs.
+            images: Number of images.
+
+        Returns:
+            Symmetric matrix with the number of matches (images x images).
+        """
         counts = np.zeros((images, images), np.int64)
         for link in links:
             counts[link.i, link.j] += len(link)
@@ -44,7 +60,16 @@ class LinkedPoints:
 
     @staticmethod
     def homography_between(links: Sequence[LinkedPoints], to: int, start: int) -> np.ndarray:
-        """Homography from image `start` to image `to`; not finite if they are not linked."""
+        """Find the homography between two images.
+
+        Args:
+            links: Matched points of the linked image pairs.
+            to: Index of the target image.
+            start: Index of the start image.
+
+        Returns:
+            Homography from image `start` to image `to` (3 x 3), NaN if they are not linked.
+        """
         for link in links:
             if (link.i, link.j) == (to, start):
                 return link.homography

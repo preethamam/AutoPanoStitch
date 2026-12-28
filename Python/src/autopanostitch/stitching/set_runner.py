@@ -30,7 +30,13 @@ class SetWorker:
 
     @classmethod
     def start(cls, settings: Settings, turn: Any, users: int) -> None:
-        """Prepare the process; every process prefers another GPU."""
+        """Prepare the process; every process prefers another GPU.
+
+        Args:
+            settings: Settings of the program.
+            turn: Shared counter of the processes that have started.
+            users: Number of processes that share each GPU.
+        """
         atexit.register(ProcessExit.leave)
         with turn.get_lock():
             first = turn.value
@@ -40,7 +46,16 @@ class SetWorker:
 
     @classmethod
     def stitch(cls, folder: Path, number: int, threads: int) -> tuple[bool, str]:
-        """Stitch an image set; returns whether it worked, and the messages."""
+        """Stitch an image set.
+
+        Args:
+            folder: Folder of the images.
+            number: Number of the image set.
+            threads: Largest number of threads.
+
+        Returns:
+            Whether it worked, and the messages.
+        """
         assert cls._stitcher is not None
         log = MessageLog()
         with Runtime.limited(threads):
@@ -59,11 +74,25 @@ class SetRunner:
     GIGABYTES_PER_SET = 5
 
     def __init__(self, stitcher: Stitcher) -> None:
+        """Initialize the runner.
+
+        Args:
+            stitcher: Stitcher for sets that run in this process; the other processes use its
+                settings.
+        """
         self._stitcher = stitcher
         self._settings = stitcher.settings
 
     def run(self, folders: Sequence[Path], numbers: Sequence[int] | None = None) -> list[int]:
-        """Stitch the sets with these numbers, which count from 1; returns the failed ones."""
+        """Stitch some image sets.
+
+        Args:
+            folders: Folders of all image sets.
+            numbers: Numbers of the sets to stitch, which count from 1; None: all.
+
+        Returns:
+            Numbers of the sets that failed.
+        """
         selected = list(range(1, len(folders) + 1)) if numbers is None else list(numbers)
         with Runtime.limited(self._settings.parallel.num_workers):
             file = self._open_log()
@@ -79,6 +108,11 @@ class SetRunner:
                 return self._run(folders, selected, MessageLog(write))
 
     def _open_log(self) -> TextIO | None:
+        """Open the log file.
+
+        Returns:
+            Empty file, or None if the settings ask for no log.
+        """
         files = self._settings.files
         folder = files.log_folder or files.save_folder
         if not files.write_log or not folder:
@@ -87,6 +121,16 @@ class SetRunner:
         return (Path(folder) / "log.txt").open("w", encoding="utf-8")
 
     def _run(self, folders: Sequence[Path], selected: list[int], log: MessageLog) -> list[int]:
+        """Stitch the selected sets in several processes, or in this one.
+
+        Args:
+            folders: Folders of all image sets.
+            selected: Numbers of the sets to stitch.
+            log: Receives the messages.
+
+        Returns:
+            Numbers of the sets that failed.
+        """
         WarmUp(self._settings).run_once(self._stitcher.devices, log)
         counts = {number: len(ImageSet.image_files(folders[number - 1])) for number in selected}
         largest = self._settings.parallel.large_set
@@ -130,7 +174,16 @@ class SetRunner:
         numbers: Sequence[int],
         log: MessageLog,
     ) -> list[int]:
-        """Stitch sets one after the other; returns the failed ones."""
+        """Stitch sets one after the other in this process.
+
+        Args:
+            folders: Folders of all image sets.
+            numbers: Numbers of the sets to stitch.
+            log: Receives the messages.
+
+        Returns:
+            Numbers of the sets that failed.
+        """
         failed = []
         for number in numbers:
             folder = folders[number - 1]
@@ -140,6 +193,14 @@ class SetRunner:
         return failed
 
     def _sets_at_once(self, log: MessageLog) -> int:
+        """Choose how many sets are stitched at the same time.
+
+        Args:
+            log: Receives a message if the free memory limits the number.
+
+        Returns:
+            Number of processes.
+        """
         setting = self._settings.parallel.image_sets
         if setting != "auto":
             return int(setting)

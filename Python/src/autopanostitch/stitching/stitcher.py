@@ -55,7 +55,16 @@ class Stitcher:
         sink: Callable[[str], None] | None = None,
         devices: DevicePool | None = None,
     ) -> None:
-        """Prepare all steps with a copy of the settings; `sink` receives the messages."""
+        """Prepare all steps with a copy of the settings.
+
+        Args:
+            settings: Settings of the program.
+            sink: Receives the messages; None: they are dropped.
+            devices: GPUs that can be used; None: those that the settings allow.
+
+        Raises:
+            SettingsError: The panoramas should be saved, but no folder is set.
+        """
         OpenCvAllocator.install()
         self.settings = settings = copy.deepcopy(settings)
         self.sink = sink if sink is not None else lambda _: None
@@ -69,7 +78,16 @@ class Stitcher:
     def stitch(
         self, folder: str | Path, number: int = 1, *, keeps_pictures: bool = True
     ) -> list[StitchedPanorama]:
-        """Stitch the images of a folder; `number` becomes a part of the file names."""
+        """Stitch the images of a folder.
+
+        Args:
+            folder: Folder of the images.
+            number: Number of the image set, which becomes a part of the file names.
+            keeps_pictures: Whether the result contains the pictures.
+
+        Returns:
+            Panoramas that were found.
+        """
         with Runtime.limited(self.settings.parallel.num_workers):
             return self.run(
                 Path(folder), number, MessageLog(self.sink), keeps_pictures=keeps_pictures
@@ -81,7 +99,16 @@ class Stitcher:
         number: int,
         log: MessageLog,
     ) -> bool:
-        """Stitch and save an image set; an error becomes a message."""
+        """Stitch and save an image set; an error becomes a message.
+
+        Args:
+            folder: Folder of the images.
+            number: Number of the image set.
+            log: Receives the messages.
+
+        Returns:
+            False if an error occurred.
+        """
         try:
             self.run(folder, number, log)
         except Exception as error:  # the other sets must go on
@@ -97,7 +124,17 @@ class Stitcher:
         *,
         keeps_pictures: bool = False,
     ) -> list[StitchedPanorama]:
-        """Do all steps with the current number of threads."""
+        """Do all steps with the current number of threads.
+
+        Args:
+            folder: Folder of the images.
+            number: Number of the image set, which becomes a part of the file names.
+            log: Receives the messages.
+            keeps_pictures: Whether the result contains the pictures.
+
+        Returns:
+            Panoramas that were found.
+        """
         settings = self.settings
         total = Stopwatch()
         log.add(f"Image set {number}: {folder.name}")
@@ -149,10 +186,19 @@ class Stitcher:
         return results
 
     def _start_background(self) -> None:
+        """Load the compiled functions and start the GPUs in the background."""
         KernelLoader.start()
         self.devices.start()
 
     def _projections(self, *, is_planar: bool) -> Sequence[str]:
+        """List the projections that the settings ask for.
+
+        Args:
+            is_planar: Whether the scene is flat.
+
+        Returns:
+            Names as in the setting ``panorama.projection``.
+        """
         wanted = self.settings.panorama.projection
         if "all" not in wanted:
             return wanted
@@ -168,7 +214,19 @@ class Stitcher:
         *,
         keeps_pictures: bool,
     ) -> StitchedPanorama:
-        """Render, save and show a panorama in all projections."""
+        """Render, save and show a panorama in all projections.
+
+        Args:
+            name: Name of the image set.
+            images: All images of the set.
+            panorama: Panorama with its cameras.
+            number: Number of the image set.
+            log: Receives the messages.
+            keeps_pictures: Whether the result contains the pictures.
+
+        Returns:
+            Panorama, with its pictures if they are kept.
+        """
         settings = self.settings
         # Aligned on the reduced images; rendered from the original ones if wanted
         used = [images[i] for i in panorama.images]
@@ -223,12 +281,28 @@ class Stitcher:
 
     @staticmethod
     def _first_name(projection: str, *, is_planar: bool) -> str:
+        """Find the main name of a projection that can have several names.
+
+        Args:
+            projection: Name as in the setting ``panorama.projection``.
+            is_planar: Whether the scene is flat.
+
+        Returns:
+            Name that is the same for equal projections.
+        """
         if is_planar:
             return "planar"
         return projection if projection == "auto" else Projection.create(projection).name
 
     @staticmethod
     def _show(pictures: Pictures, title: str, log: MessageLog) -> None:
+        """Show a panorama and its copies in the web browser.
+
+        Args:
+            pictures: Panorama and its copies.
+            title: Title of the page.
+            log: Receives the messages.
+        """
         shown: list[tuple[str, np.ndarray]] = [("Panorama", pictures.panorama)]
         if pictures.cropped is not None:
             shown.append(("Cropped", pictures.cropped))

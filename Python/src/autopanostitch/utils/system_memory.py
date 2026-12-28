@@ -25,7 +25,11 @@ class SystemMemory:
 
     @classmethod
     def free_gigabytes(cls) -> float:
-        """Memory that programs can still use; 0 if it is unknown."""
+        """Find out how much memory programs can still use.
+
+        Returns:
+            Memory in gigabytes, 0 if it is unknown.
+        """
         if sys.platform == "win32":
             status = MemoryStatus()
             status.length = ctypes.sizeof(status)

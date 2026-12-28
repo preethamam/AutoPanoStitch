@@ -57,7 +57,12 @@ class GpuBackend(Backend):
     )
 
     def __init__(self, device: Device, devices: DevicePool) -> None:
-        """Measure the free memory of the current GPU `device`."""
+        """Measure the free memory of a GPU.
+
+        Args:
+            device: GPU, which must be the current one.
+            devices: Pool of the GPU.
+        """
         self._program = GpuProgram.on(device.index, "blending")
         self._free = devices.free_memory(device)
         self._kept = device.total_memory // (4 * devices.users)
@@ -70,7 +75,15 @@ class GpuBackend(Backend):
         return 0.7 * self._free / self.BYTES_PER_PIXEL
 
     def blend(self, job: TileJob) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
-        """Blend a tile; None if the memory is too small."""
+        """Blend a tile if the memory is large enough.
+
+        Args:
+            job: Work for the tile.
+
+        Returns:
+            Colors of the inner part, and flags for its rows and columns with image pixels; None if
+            the memory is too small.
+        """
         try:
             return TileBlender(self).blend(job)
         except cupy.cuda.memory.OutOfMemoryError:
@@ -79,7 +92,11 @@ class GpuBackend(Backend):
         return None
 
     def finish(self, *, everything: bool = False) -> None:
-        """Forget the images, and return the memory if it is too much to keep it."""
+        """Forget the images, and return the memory if it is too much to keep it.
+
+        Args:
+            everything: Whether to return the memory in any case.
+        """
         self._images.clear()
         self._used.clear()
         memory = cupy.get_default_memory_pool()
@@ -87,6 +104,7 @@ class GpuBackend(Backend):
             memory.free_all_blocks()
 
     def start_tile(self, job: TileJob) -> list[Any]:
+        """See the base class."""
         if sum(image.nbytes for image in self._images.values()) > self._free / 5:
             self._images.clear()
         self._job = job
@@ -119,17 +137,21 @@ class GpuBackend(Backend):
         return images
 
     def zeros(self, shape: tuple[int, ...], kind: type) -> Any:
+        """See the base class."""
         return cupy.zeros(shape, kind)
 
     def to_host(self, values: Any) -> np.ndarray:
+        """See the base class."""
         result: np.ndarray = cupy.asnumpy(values)
         return result
 
     def add_weight(self, image: Any, total: Any) -> None:
+        """See the base class."""
         entry, area = image
         self._run("add_weight", area[2:], entry, *area, total, self._pitch(total))
 
     def choose_label(self, image: Any, number: int, label: int, best: Any, labels: Any) -> None:
+        """See the base class."""
         entry, area = image
         step = map(np.float32, self._job.label_step)
         wanted = self._labels
@@ -140,11 +162,13 @@ class GpuBackend(Backend):
         )  # fmt: skip
 
     def mark_labels(self, labels: Any, count: int) -> tuple[Any, Any]:
+        """See the base class."""
         rows, columns = (cupy.zeros((count, side), cupy.uint8) for side in labels.shape)
         self._run("mark_labels", labels.shape, labels, *labels.shape, rows, columns)
         return rows, columns
 
     def warp(self, image: Any, box: Box, labels: Any, label: int, total: Any) -> Any:
+        """See the base class."""
         target = cupy.empty((box.height, box.width, 4), cupy.float32)
         self._run(
             "warp", target.shape, image[0], box.top, box.left, *target.shape[:2], labels, label,
@@ -153,12 +177,14 @@ class GpuBackend(Backend):
         return target
 
     def warp_weight(self, image: Any, box: Box) -> Any:
+        """See the base class."""
         target = cupy.empty((box.height, box.width, 4), cupy.float32)
         area = box.top, box.left, *target.shape[:2]
         self._run("warp_weight", target.shape, image[0], *area, target)
         return target
 
     def overlay(self, image: Any, mode: BlendMode, target: Any) -> None:
+        """See the base class."""
         entry, area = image
         self._run(
             "overlay", area[2:], entry, *area, int(mode == BlendMode.LINEAR),
@@ -166,6 +192,7 @@ class GpuBackend(Backend):
         )  # fmt: skip
 
     def halve(self, image: Any, kernel: HalfKernel) -> Any:
+        """See the base class."""
         height, width = image.shape[:2]
         options = self._taps, len(kernel.taps), kernel.first, int(kernel.extends_weight)
         between = cupy.empty((height // 2, width, 4), cupy.float32)
@@ -177,17 +204,20 @@ class GpuBackend(Backend):
     def add_band(
         self, image: Any, smaller: Any, base: Any, kernel: DoubleKernel, target: Any
     ) -> None:
+        """See the base class."""
         size = image.shape[:2]
         doubler = self._doubler(smaller, kernel)
         self._run("add_band", size, image, *size, doubler, base, target, self._pitch(target))
 
     def collapse(self, band: Any, smaller: Any, kernel: DoubleKernel, divides: bool) -> None:
+        """See the base class."""
         size = band.shape[:2]
         self._run("collapse", size, band, *size, self._doubler(smaller, kernel), int(divides))
 
     def finish_tile(
         self, image: Any, total: Any, divides: bool, background: int
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """See the base class."""
         height, width = image.shape[:2]
         pixels = cupy.empty((height, width, 3), cupy.uint8)
         rows, columns = cupy.zeros(height, cupy.uint8), cupy.zeros(width, cupy.uint8)
@@ -198,7 +228,13 @@ class GpuBackend(Backend):
         return cupy.asnumpy(pixels), cupy.asnumpy(rows), cupy.asnumpy(columns)
 
     def _run(self, name: str, size: tuple[int, ...], *values: Any) -> None:
-        """Run a kernel for an area with so many rows and columns."""
+        """Run a kernel with one thread per pixel of an area.
+
+        Args:
+            name: Name of the kernel in blending.cu.
+            size: Number of rows and columns; further entries are ignored.
+            *values: Arguments of the kernel; None becomes a null pointer.
+        """
         if size[0] <= 0 or size[1] <= 0:
             return
         across, down = self.BLOCK
@@ -211,15 +247,38 @@ class GpuBackend(Backend):
 
     @staticmethod
     def _pitch(values: Any) -> np.int64:
-        """Pixels from one row to the next, also for a part of an array."""
+        """Compute the pixels from one row to the next, also for a part of an array.
+
+        Args:
+            values: Array with at least two axes.
+
+        Returns:
+            Number of pixels.
+        """
         return np.int64(values.strides[0] // values.strides[1])
 
     def _upload(self, values: np.ndarray) -> Any:
+        """Copy an array to the GPU and keep it as long as the tile needs it.
+
+        Args:
+            values: Array of NumPy.
+
+        Returns:
+            Array on the GPU.
+        """
         result = cupy.asarray(values)
         self._used.append(result)
         return result
 
     def _place(self, rays: Rays) -> dict[str, Any]:
+        """Copy the rays of a tile to the GPU.
+
+        Args:
+            rays: Rays of the tile.
+
+        Returns:
+            Values for the fields of the structure `IMAGE`.
+        """
         entry: dict[str, Any] = {
             name: self._upload(getattr(rays, name)).data.ptr
             for name in ("sx", "cx", "cy", "sy", "cz", "depth", "visible")
@@ -230,6 +289,15 @@ class GpuBackend(Backend):
         return entry
 
     def _doubler(self, image: Any, kernel: DoubleKernel) -> Any:
+        """Fill the structure for an image that is enlarged.
+
+        Args:
+            image: Image on the GPU, or None.
+            kernel: Kernel that enlarges it.
+
+        Returns:
+            Structure `DOUBLER`.
+        """
         entry = np.zeros((), self.DOUBLER)
         if image is not None:
             entry["source"] = image.data.ptr

@@ -34,6 +34,14 @@ class PanoramaWriter:
     """Crops, annotates and saves panoramas."""
 
     def __init__(self, settings: Settings) -> None:
+        """Initialize the writer.
+
+        Args:
+            settings: Settings of the program.
+
+        Raises:
+            SettingsError: The panoramas should be saved, but no folder is set.
+        """
         self._output = settings.output
         self._folder = Path(settings.files.save_folder)
         self._is_white = settings.panorama.canvas_color == "white"
@@ -41,7 +49,15 @@ class PanoramaWriter:
             raise SettingsError("Set the setting files.saveFolder, or output.save to false.")
 
     def finish(self, panorama: RenderedPanorama, log: MessageLog) -> Pictures:
-        """Add the annotated and the cropped copy to a panorama."""
+        """Add the annotated and the cropped copy to a panorama.
+
+        Args:
+            panorama: Rendered panorama.
+            log: Receives the messages.
+
+        Returns:
+            Panorama with the copies that the settings ask for.
+        """
         output = self._output
         result = Pictures(panorama.projection, panorama.picture)
         if output.image_outlines or output.image_numbers:
@@ -61,7 +77,16 @@ class PanoramaWriter:
         return result
 
     def save(self, pictures: Pictures, ending: str, log: MessageLog) -> list[Path]:
-        """Save the pictures as ``<projection>[_cropped|_annotated]<ending>.<format>``."""
+        """Save the pictures as ``<projection>[_cropped|_annotated]<ending>.<format>``.
+
+        Args:
+            pictures: Panorama and its copies.
+            ending: End of the file names without the extension.
+            log: Receives the messages.
+
+        Returns:
+            Files that were written.
+        """
         time = Stopwatch()
         self._folder.mkdir(parents=True, exist_ok=True)
         items: list[tuple[np.ndarray, Path]] = []
@@ -88,6 +113,12 @@ class PanoramaWriter:
 
     @staticmethod
     def copy(files: Sequence[Path], projection: str, name: str) -> None:
-        """Copy files of a projection under its second name."""
+        """Copy files of a projection under its second name.
+
+        Args:
+            files: Files whose names start with `projection`.
+            projection: Name of the projection.
+            name: Second name, which replaces the first one.
+        """
         for file in files:
             shutil.copyfile(file, file.with_name(name + file.name.removeprefix(projection)))

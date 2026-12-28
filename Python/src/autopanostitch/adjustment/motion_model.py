@@ -21,10 +21,14 @@ class MotionModel(ABC):
     directions: ClassVar[Sequence[Sequence[tuple[int, int, int]]]]
 
     def basis(self, sigma: float, size: float) -> np.ndarray:
-        """Directions, scaled to their expected size.
+        """Scale the directions to their expected size.
 
-        `sigma` is the expected change of the numbers without unit and `size` a typical image
-        size in pixels.
+        Args:
+            sigma: Expected change of the numbers without unit.
+            size: Typical image size in pixels.
+
+        Returns:
+            One matrix per parameter (parameters x 3 x 3).
         """
         result = np.zeros((len(self.directions), 3, 3))
         for matrix, entries in zip(result, self.directions, strict=True):
@@ -35,16 +39,28 @@ class MotionModel(ABC):
 
     @abstractmethod
     def fit(self, source: np.ndarray, target: np.ndarray) -> np.ndarray | None:
-        """Least-squares fit from `source` to `target` (rows x, y).
+        """Fit the motion between matched points by least squares.
 
-        The result is None if the measured homographies already belong to the model.
+        Args:
+            source: Points in the first image, rows x, y.
+            target: The same points in the second image, rows x, y.
+
+        Returns:
+            Homography from `source` to `target` (3 x 3), or None if the measured homographies
+            already belong to the model.
         """
 
     @staticmethod
     def simpler_than(motion: str, with_translation: bool) -> list[MotionModel]:
-        """The model of a setting and all simpler ones, simplest last.
+        """List the model of a setting and all simpler ones.
 
-        The pure translation is only included with `with_translation`, or if it is the motion.
+        Args:
+            motion: Flat motion as in the setting ``panorama.cameraMotion``.
+            with_translation: Whether to include the pure translation if it is not the motion
+                itself.
+
+        Returns:
+            Models from general to simple.
         """
         models = [ProjectiveMotion(), AffineMotion(), SimilarityMotion()]
         if with_translation or motion == TranslationMotion.setting:
@@ -61,6 +77,7 @@ class TranslationMotion(MotionModel):
     directions = (((0, 2, 1),), ((1, 2, 1),))
 
     def fit(self, source: np.ndarray, target: np.ndarray) -> np.ndarray | None:
+        """See the base class."""
         matrix = np.eye(3)
         matrix[:2, 2] = (target - source).mean(axis=0)
         return matrix
@@ -74,6 +91,7 @@ class SimilarityMotion(MotionModel):
     directions = (((0, 0, 1), (1, 1, 1)), ((1, 0, 1), (0, 1, -1)), ((0, 2, 1),), ((1, 2, 1),))
 
     def fit(self, source: np.ndarray, target: np.ndarray) -> np.ndarray | None:
+        """See the base class."""
         # Closed solution around the centers of the points
         center, target_center = source.mean(axis=0), target.mean(axis=0)
         a, b = source - center, target - target_center
@@ -93,6 +111,7 @@ class AffineMotion(MotionModel):
     directions = tuple(((r, c, 1),) for r in range(2) for c in range(3))
 
     def fit(self, source: np.ndarray, target: np.ndarray) -> np.ndarray | None:
+        """See the base class."""
         system = np.column_stack([source, np.ones(len(source))])
         matrix = np.eye(3)
         matrix[:2] = np.linalg.lstsq(system, target, rcond=None)[0].T
@@ -107,4 +126,5 @@ class ProjectiveMotion(MotionModel):
     directions = tuple(((r, c, 1),) for r in range(3) for c in range(3))[:8]
 
     def fit(self, source: np.ndarray, target: np.ndarray) -> np.ndarray | None:
+        """See the base class."""
         return None

@@ -16,16 +16,35 @@ class ImageWriter:
     LZW, HORIZONTAL = 5, 2  # values of the TIFF tags Compression and Predictor
 
     def __init__(self, quality: int) -> None:
-        """Set the quality of JPEG files, 1 to 100."""
+        """Set the quality of JPEG files.
+
+        Args:
+            quality: Quality from 1 to 100; other numbers are limited to this range.
+        """
         self._quality = min(max(quality, 1), 100)
 
     @classmethod
     def fits_jpeg(cls, image: np.ndarray) -> bool:
-        """Whether an image is small enough for a JPEG file."""
+        """Check whether an image is small enough for a JPEG file.
+
+        Args:
+            image: Image.
+
+        Returns:
+            True if no side is too long.
+        """
         return bool(max(image.shape[:2]) <= cls.MOST_JPEG)
 
     def write(self, image: np.ndarray, file: Path) -> None:
-        """Write an image; the extension decides the format: .jpg, .png or .tif."""
+        """Write an image; the extension decides the format.
+
+        Args:
+            image: RGB image (height x width x 3, uint8).
+            file: Path that ends with .jpg, .png or .tif.
+
+        Raises:
+            RuntimeError: OpenCV cannot encode the image.
+        """
         options = {
             ".jpg": [
                 cv2.IMWRITE_JPEG_QUALITY,

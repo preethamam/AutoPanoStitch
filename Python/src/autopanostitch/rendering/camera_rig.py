@@ -30,6 +30,12 @@ class CameraRig:
     BINS = 3600  # of 0.1 degrees, for the search of a gap
 
     def __init__(self, cameras: Sequence[Camera], sizes: Sequence[Size]) -> None:
+        """Initialize the rig.
+
+        Args:
+            cameras: Camera of each image.
+            sizes: Height and width of each image in pixels.
+        """
         self.cameras = list(cameras)
         self.sizes = list(sizes)
 
@@ -39,9 +45,13 @@ class CameraRig:
         return self.cameras[0].is_planar
 
     def rays(self, edge_points: int = 0) -> np.ndarray:
-        """World rays through a grid of each image, and through some pixels of each edge.
+        """Compute world rays through a grid of each image.
 
-        The dimensions are the images, the rays and x, y, z.
+        Args:
+            edge_points: Number of further rays through each edge of an image.
+
+        Returns:
+            Rays that are not normalized (images x rays x 3).
         """
         x, y = np.meshgrid(np.linspace(0, 1, self.COLUMNS), np.linspace(0, 1, self.ROWS))
         parts = [np.column_stack([x.ravel(), y.ravel()])]
@@ -59,9 +69,14 @@ class CameraRig:
         return result
 
     def bounds(self, *, as_height: bool = False) -> Bounds:
-        """Bounds of all rays.
+        """Compute the bounds of all rays.
 
-        The elevation is an angle, or with `as_height` the height on a cylinder of radius 1.
+        Args:
+            as_height: Whether to give the height on a cylinder of radius 1 instead of the elevation
+                in radians.
+
+        Returns:
+            Bounds.
         """
         x, y, z = np.moveaxis(self.rays(), -1, 0)
         azimuth, radius = np.arctan2(x, z), np.hypot(x, z)
@@ -69,14 +84,24 @@ class CameraRig:
         return Bounds(*(float(f(v)) for v in (azimuth, elevation) for f in (np.min, np.max)))
 
     def turned(self, view: np.ndarray) -> CameraRig:
-        """The rig in a turned world."""
+        """Turn the world.
+
+        Args:
+            view: Rotation from the old to the new world (3 x 3).
+
+        Returns:
+            New rig.
+        """
         cameras = [replace(camera, rotation=camera.rotation @ view.T) for camera in self.cameras]
         return CameraRig(cameras, self.sizes)
 
     def with_seam_in_gap(self) -> CameraRig:
-        """Turned about the vertical axis so that no image is cut at 180 degrees.
+        """Turn the world about the vertical axis so that no image is cut at 180 degrees.
 
         The cut then lies in the widest gap between the images.
+
+        Returns:
+            Turned rig, or the rig itself if there is no gap or no image at the cut.
         """
         width = 2 * math.pi / self.BINS
         is_covered = np.zeros(self.BINS, np.bool_)
@@ -100,7 +125,14 @@ class CameraRig:
         return self.turned(np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]]))
 
     def view_toward(self, pitch: float | None = None) -> np.ndarray:
-        """View toward the middle of all images, or with a given pitch in radians."""
+        """Compute a view toward the middle of all images.
+
+        Args:
+            pitch: Elevation of the view in radians; None: the middle of the images.
+
+        Returns:
+            Rotation from the world to the view (3 x 3).
+        """
         # The bounds must not wrap around at 180 degrees
         shifted = self.with_seam_in_gap()
         bounds = shifted.bounds()
@@ -113,12 +145,20 @@ class CameraRig:
         return result
 
     def span(self) -> float:
-        """Horizontal angle that all images cover, in radians."""
+        """Compute the horizontal angle that all images cover.
+
+        Returns:
+            Angle in radians.
+        """
         bounds = self.with_seam_in_gap().bounds()
         return bounds.azimuth_high - bounds.azimuth_low
 
     def exceeds_plane(self) -> bool:
-        """Whether some images cannot be shown on a plane."""
+        """Check whether some images cannot be shown on a plane.
+
+        Returns:
+            True if the images cover at least 180 degrees and one is not in front of the plane.
+        """
         if self.span() < math.pi:
             return False
         axis = np.sum([camera.rotation[2] for camera in self.cameras], axis=0)

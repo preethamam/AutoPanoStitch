@@ -37,19 +37,41 @@ class TilePlan:
     """
 
     def __init__(self, canvas: Canvas, coverage: Coverage, bands: int, sigma: float) -> None:
+        """Compute the margin from the number of bands.
+
+        Args:
+            canvas: Canvas that is divided.
+            coverage: Parts of the canvas that the images cover.
+            bands: Number of bands.
+            sigma: Standard deviation of the smoothing between two bands, 0 for the binomial kernel.
+        """
         self._size = canvas.size
         self._coverage = coverage
         self._unit = 1 << (bands - 1)
         self.margin = (2 * math.ceil(2 * sigma) + 4 if sigma > 0 else 4) * self._unit
 
     def split(self, side: int) -> list[Box]:
-        """Tiles with an image that are not larger than `side`."""
+        """Divide the canvas into tiles and leave out those without an image.
+
+        Args:
+            side: Largest height and width of a tile in pixels.
+
+        Returns:
+            Tiles without their margins.
+        """
         rows, columns = (self._parts(length, side) for length in self._size)
         tiles = [Box(*row, *column) for row in rows for column in columns]
         return [tile for tile in tiles if any(not b.is_empty for b in self._coverage.boxes(tile))]
 
     def with_margin(self, tile: Box) -> Box:
-        """The tile with its margin; it can be a little larger than the canvas."""
+        """Add the margin to a tile.
+
+        Args:
+            tile: Tile without its margin.
+
+        Returns:
+            Tile with its margin; it can be a little larger than the canvas.
+        """
         unit = self._unit
         height, width = self._size
         return Box(
@@ -60,6 +82,15 @@ class TilePlan:
         )
 
     def _parts(self, length: int, side: int) -> list[tuple[int, int]]:
+        """Divide one side of the canvas.
+
+        Args:
+            length: Length of the side in pixels.
+            side: Largest length of a part in pixels.
+
+        Returns:
+            First and last pixel of each part.
+        """
         unit = self._unit
         most = max(max(side, 64) // unit * unit, unit)
         count = math.ceil(length / most)
@@ -74,6 +105,12 @@ class Blender:
     SMALLEST, LARGEST = 512, 8192  # sides of the tiles on a GPU
 
     def __init__(self, options: RenderOptions, devices: DevicePool) -> None:
+        """Initialize the blender.
+
+        Args:
+            options: Settings of the rendering.
+            devices: GPUs that can be used.
+        """
         self._options = options
         self._devices = devices
 
@@ -85,7 +122,18 @@ class Blender:
         gains: np.ndarray,
         log: MessageLog,
     ) -> BlendedCanvas:
-        """Blend images; `gains` has one row per image and one column per color."""
+        """Blend the images of a panorama.
+
+        Args:
+            images: Colors of each image (height x width x 3, uint8).
+            canvas: Canvas of the panorama.
+            coverage: Parts of the canvas that the images cover.
+            gains: One row per image and one column per color.
+            log: Receives the messages.
+
+        Returns:
+            Colors of the canvas.
+        """
         job = BlendingJob(self._options, images, canvas, coverage, gains, log)
         if not self._blend_on_gpus(job):
             backend = CpuBackend()
@@ -95,7 +143,14 @@ class Blender:
         return job.result()
 
     def _blend_on_gpus(self, job: BlendingJob) -> bool:
-        """False if there is no GPU or one of them fails."""
+        """Blend all tiles on the GPUs.
+
+        Args:
+            job: Data of the panorama.
+
+        Returns:
+            False if there is no GPU or one of them fails.
+        """
         most = min(len(self._devices), 1 + int(job.coverage.work() / self.WORK_PER_GPU))
         if most == 0:
             return False
@@ -153,6 +208,16 @@ class Blender:
         return True
 
     def _gpu_side(self, job: BlendingJob, most_pixels: float, gpus: int) -> int:
+        """Choose the size of the tiles for the GPUs.
+
+        Args:
+            job: Data of the panorama.
+            most_pixels: Largest number of pixels, with margins, that fits into the memory of a GPU.
+            gpus: Number of GPUs that share the tiles.
+
+        Returns:
+            Largest height and width of a tile in pixels.
+        """
         if self._options.tile_size > 0:
             return self._options.tile_size
         side = int(math.sqrt(most_pixels)) - 2 * job.plan.margin
@@ -177,6 +242,16 @@ class BlendingJob:
         gains: np.ndarray,
         log: MessageLog,
     ) -> None:
+        """Choose the method, and find the seams if it needs them.
+
+        Args:
+            options: Settings of the rendering.
+            images: Colors of each image (height x width x 3, uint8).
+            canvas: Canvas of the panorama.
+            coverage: Parts of the canvas that the images cover.
+            gains: One row per image and one column per color.
+            log: Receives the messages.
+        """
         self.canvas = canvas
         self.coverage = coverage
         self.log = log
@@ -209,7 +284,14 @@ class BlendingJob:
         self._covered: list[Box] = []
 
     def tile(self, tile: Box) -> TileJob:
-        """The work for one tile."""
+        """Collect the data for one tile.
+
+        Args:
+            tile: Tile without its margin.
+
+        Returns:
+            Work for a `TileBlender`.
+        """
         area = self.plan.with_margin(tile)
         job = TileJob(
             area.top,
@@ -255,7 +337,12 @@ class BlendingJob:
         return job
 
     def store(self, tile: Box, blended: tuple[np.ndarray, np.ndarray, np.ndarray]) -> None:
-        """Keep the colors of a tile and the limits of its image pixels."""
+        """Keep the colors of a tile and the limits of its image pixels.
+
+        Args:
+            tile: Tile without its margin.
+            blended: Colors of the tile, and flags for its rows and columns with image pixels.
+        """
         pixels, *covered = blended
         self._pixels[tile.top : tile.bottom + 1, tile.left : tile.right + 1] = pixels
         rows, columns = map(np.flatnonzero, covered)
@@ -270,7 +357,7 @@ class BlendingJob:
             )
 
     def result(self) -> BlendedCanvas:
-        """The canvas, when all tiles are done."""
+        """Return the canvas when all tiles are done."""
         if not self._covered:
             return BlendedCanvas(self._pixels, Box())
         tops, bottoms, lefts, rights = zip(*self._covered, strict=True)

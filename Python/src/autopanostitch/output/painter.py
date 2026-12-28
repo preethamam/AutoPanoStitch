@@ -19,9 +19,14 @@ class PaintKernels(Kernels):
 
     @Jit.serial
     def cover_line(points, width, cover, left, top):
-        """Largest share of each pixel that one of the pieces of a line covers.
+        """Compute the largest share of each pixel that one of the pieces of a line covers.
 
-        `cover` belongs to a part of the image that starts at `left` and `top`.
+        Args:
+            points: Points of the line, rows x, y in pixels (float array, points x 2).
+            width: Width of the line in pixels (float).
+            cover: Shares for a part of the image, changed in place (float32 array, height x width).
+            left: First column of this part (int).
+            top: First row of this part (int).
         """
         height, columns = cover.shape
         reach = width / 2 + 0.5  # center of the line to the last pixel
@@ -48,6 +53,13 @@ class PaintKernels(Kernels):
 
     @Jit.serial
     def blend(part, cover, ink):
+        """Mix a color into a part of an image.
+
+        Args:
+            part: Pixels, changed in place (uint8 array, height x width x 3).
+            cover: Share of the color at each pixel (float32 array, height x width).
+            ink: Red, green and blue from 0 to 255.
+        """
         for y in range(cover.shape[0]):
             for x in range(cover.shape[1]):
                 if cover[y, x] > 0:
@@ -66,11 +78,21 @@ class Painter:
     BLACK: ClassVar[Ink] = (0, 0, 0)
 
     def __init__(self, image: np.ndarray) -> None:
-        """Draw on `image` itself, not on a copy."""
+        """Initialize the painter.
+
+        Args:
+            image: RGB image that is changed itself, not a copy.
+        """
         self._image = image
 
     def draw_line(self, points: np.ndarray, width: float, ink: Ink) -> None:
-        """Line through some points x, y, one per row."""
+        """Draw a line through some points.
+
+        Args:
+            points: Rows x, y in pixels.
+            width: Width of the line in pixels.
+            ink: Color of the line.
+        """
         reach = width / 2 + 1
         height, columns = self._image.shape[:2]
         left, top = (max(0, math.floor(low - reach)) for low in points.min(axis=0))
@@ -83,7 +105,15 @@ class Painter:
         PaintKernels.blend(self._image[top:bottom, left:right], cover, ink)
 
     def fill(self, left: float, top: float, width: float, height: float, ink: Ink) -> None:
-        """Fill a box."""
+        """Fill a box.
+
+        Args:
+            left: Left side in pixels.
+            top: Upper side in pixels.
+            width: Width in pixels.
+            height: Height in pixels.
+            ink: Color of the box.
+        """
         x0, x1, y0, y1 = (
             max(0, math.floor(value + 0.5)) for value in (left, left + width, top, top + height)
         )
@@ -92,7 +122,15 @@ class Painter:
     def draw_number(
         self, digits: str, corner: tuple[float, float], font_size: float, ink: Ink, box: Ink
     ) -> None:
-        """Digits in a box; `corner` is the upper left one."""
+        """Draw digits in a box.
+
+        Args:
+            digits: Digits from 0 to 9; other characters stay empty.
+            corner: Upper left corner x, y of the box in pixels.
+            font_size: Font size in pixels; a digit has three quarters of this height.
+            ink: Color of the digits.
+            box: Color of the box.
+        """
         height = 0.75 * font_size  # of a digit
         advance = 0.62 * font_size
         border = 0.25 * font_size
@@ -107,13 +145,32 @@ class Painter:
     def _arc(
         x: float, y: float, radius_x: float, radius_y: float, start: float, end: float
     ) -> np.ndarray:
-        """Part of an ellipse; the angles in degrees run clockwise from the right."""
+        """Compute points on a part of an ellipse.
+
+        Args:
+            x: Horizontal position of the center.
+            y: Vertical position of the center.
+            radius_x: Horizontal radius.
+            radius_y: Vertical radius.
+            start: Start angle in degrees, clockwise from the right.
+            end: End angle in degrees.
+
+        Returns:
+            Rows x, y.
+        """
         angle = np.radians(np.linspace(start, end, 25))
         return np.column_stack([x + radius_x * np.cos(angle), y + radius_y * np.sin(angle)])
 
     @classmethod
     def _strokes(cls, digit: str) -> list[np.ndarray]:
-        """Lines of a digit in a box of width 0.6 and height 1."""
+        """Describe a digit by lines in a box of width 0.6 and height 1.
+
+        Args:
+            digit: One character.
+
+        Returns:
+            Points x, y of each line; empty for other characters.
+        """
 
         def line(*parts: Sequence[tuple[float, float]] | np.ndarray) -> np.ndarray:
             return np.concatenate([np.array(part, np.float64) for part in parts])

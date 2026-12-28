@@ -31,7 +31,16 @@ class MotionChoice:
 
     @classmethod
     def choose(cls, models: Sequence[MotionModel], fits: Sequence[FlatFit], log: MessageLog) -> int:
-        """Index of the chosen model; the models are sorted from general to simple."""
+        """Choose the simplest motion whose score is close to the best one.
+
+        Args:
+            models: Motion models, sorted from general to simple.
+            fits: Fit of each model.
+            log: Receives the messages.
+
+        Returns:
+            Index of the chosen model.
+        """
         numbers = 2 * fits[0].observations
         sigma = max(cls.MIN_SIGMA, math.sqrt(fits[0].cost / numbers))
         score = np.array(
@@ -55,20 +64,36 @@ class FlatAdjuster(BundleAdjuster):
     """Images of a flat scene: one homography per image instead of a rotating camera."""
 
     def __init__(self, settings: AdjustmentSettings, motion: str) -> None:
-        """`motion` is a flat motion, or ``auto`` for the simplest one that explains the matches."""
+        """Initialize the adjuster for one motion.
+
+        Args:
+            settings: Settings of the adjustment.
+            motion: Flat motion, or ``auto`` for the simplest one that explains the matches.
+        """
         self._settings = settings
         self._motion = motion
 
     def adjust(
         self, links: Sequence[LinkedPoints], sizes: Sequence[Size], log: MessageLog
     ) -> tuple[list[Camera], int]:
+        """See the base class."""
         seed = self.best_connected(LinkedPoints.match_counts(links, len(sizes)))
         return self.adjust_from(links, sizes, seed, log)[0], seed
 
     def adjust_from(
         self, links: Sequence[LinkedPoints], sizes: Sequence[Size], seed: int, log: MessageLog
     ) -> tuple[list[Camera], bool]:
-        """Cameras for a given reference image, and whether all images have a plausible shape."""
+        """Find the cameras for a given reference image.
+
+        Args:
+            links: Matched points of the linked image pairs.
+            sizes: Height and width of each image in pixels.
+            seed: Index of the reference image.
+            log: Receives the messages.
+
+        Returns:
+            One camera per image, and whether all images have a plausible shape.
+        """
         start = CameraInitializer(self._settings).initialize(links, sizes, seed, log)
 
         def fit(model: MotionModel) -> FlatFit:
@@ -115,7 +140,16 @@ class FlatAdjuster(BundleAdjuster):
 
     @classmethod
     def _is_sane(cls, cameras: Sequence[Camera], sizes: Sequence[Size], log: MessageLog) -> bool:
-        """Whether all images keep their orientation and roughly their size."""
+        """Check whether all images keep their orientation and roughly their size.
+
+        Args:
+            cameras: Cameras with their homographies.
+            sizes: Height and width of each image in pixels.
+            log: Receives a message about the implausible images.
+
+        Returns:
+            True if all images are plausible.
+        """
         bad = [
             str(number)
             for number, (camera, size) in enumerate(zip(cameras, sizes, strict=True), 1)
@@ -130,6 +164,15 @@ class FlatAdjuster(BundleAdjuster):
 
     @staticmethod
     def _is_plausible(homography: np.ndarray, size: Size) -> bool:
+        """Check whether a homography keeps an image convex and its area within a factor of 5.
+
+        Args:
+            homography: Homography of the image (3 x 3).
+            size: Height and width of the image in pixels.
+
+        Returns:
+            True if the mapped image is plausible.
+        """
         corners = Plane.corners(size)
         depth = corners @ homography[2, :2] + homography[2, 2]
         if not np.isfinite(homography).all() or not (depth * depth[0] > 0).all():

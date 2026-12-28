@@ -20,10 +20,20 @@ class SharedWork:
     """Hands out the items of a list to several threads."""
 
     def __init__(self, items: Sequence[Any]) -> None:
+        """Initialize the work.
+
+        Args:
+            items: Items to hand out.
+        """
         self._items = iter(items)
         self._lock = threading.Lock()
 
     def __iter__(self) -> Iterator[Any]:
+        """Hand out the items that no other thread has taken.
+
+        Yields:
+            Next item.
+        """
         while True:
             with self._lock:
                 try:
@@ -39,6 +49,13 @@ class BestLists:
     NOTHING = np.iinfo(np.int32).max
 
     def __init__(self, program: GpuProgram, k: int, queries: int) -> None:
+        """Reserve the memory of the lists.
+
+        Args:
+            program: Program neighbors.cu for the current GPU.
+            k: Length of each list.
+            queries: Number of lists.
+        """
         self._program = program
         self._value = cupy.empty((k, queries), cupy.float32)
         self._index = cupy.empty((k, queries), cupy.int32)
@@ -55,7 +72,14 @@ class BestLists:
         queries: tuple[int, int],
         rows: tuple[int, int],
     ) -> None:
-        """Merge similarities; `queries` and `rows` are the first ones and their numbers."""
+        """Merge similarities into the lists.
+
+        Args:
+            similarity: Similarities on the GPU.
+            steps: Steps in `similarity` to the next query and to the next row.
+            queries: First query and number of queries.
+            rows: First row and number of rows.
+        """
         k, all_queries = self._value.shape
         self._program.run(
             "select_best",
@@ -74,7 +98,11 @@ class BestLists:
         )
 
     def download(self) -> tuple[np.ndarray, np.ndarray]:
-        """Similarities and rows, one row per neighbor."""
+        """Copy the lists to the memory of the computer.
+
+        Returns:
+            Similarities and rows, both k x queries.
+        """
         return cupy.asnumpy(self._value), cupy.asnumpy(self._index)
 
 
@@ -84,6 +112,12 @@ class Comparison:
     TILE = 128
 
     def __init__(self, program: GpuProgram, rows: np.ndarray) -> None:
+        """Copy the descriptors to the GPU.
+
+        Args:
+            program: Program neighbors.cu for the current GPU.
+            rows: One descriptor per row, as numbers (float32) or as bits in words (uint32).
+        """
         self._program = program
         self._rows = cupy.asarray(rows)
         self._kernel = "compare_numbers" if rows.dtype == np.float32 else "compare_bits"
@@ -91,11 +125,26 @@ class Comparison:
 
     @classmethod
     def pitch(cls, count: int) -> int:
-        """Length of a row of the result of `compare`."""
+        """Compute the length of a row of the result of `compare`.
+
+        Args:
+            count: Number of descriptors in the second range.
+
+        Returns:
+            Next multiple of `TILE`.
+        """
         return -(-count // cls.TILE) * cls.TILE
 
     def compare(self, a: tuple[int, int], b: tuple[int, int]) -> Any:
-        """Similarities of two ranges of rows: the first ones and their numbers."""
+        """Compare two ranges of descriptors.
+
+        Args:
+            a: First descriptor and number of descriptors of the first range.
+            b: First descriptor and number of descriptors of the second range.
+
+        Returns:
+            Similarities on the GPU, one line per descriptor of `a`; the next call overwrites them.
+        """
         size = self.pitch(a[1]) * self.pitch(b[1])
         if self._result.size < size:
             self._result = cupy.empty(0, cupy.float32)
@@ -128,10 +177,23 @@ class GpuNeighbors:
     BITS = 32  # the same in bytes
 
     def __init__(self, devices: DevicePool) -> None:
+        """Wait for the GPUs.
+
+        Args:
+            devices: GPUs that can be used.
+        """
         self._devices = devices.devices
 
     def search(self, pool: DescriptorPool, k: int) -> Neighbors | None:
-        """The k nearest descriptors of every descriptor of the pool, including itself."""
+        """Find the nearest descriptors of every descriptor, including itself.
+
+        Args:
+            pool: Descriptors of all images.
+            k: Number of neighbors.
+
+        Returns:
+            Neighbors, or None if the GPUs cannot do it.
+        """
         count = len(pool)
         if count == 0 or k > self.MOST_NEIGHBORS:
             return None
@@ -174,10 +236,16 @@ class GpuNeighbors:
     def compare(
         self, pool: DescriptorPool, pairs: Sequence[tuple[int, int]]
     ) -> list[tuple[NearestPair, np.ndarray]] | None:
-        """The nearest features of each pair of images in both directions.
+        """Find the nearest features of each pair of images in both directions.
 
-        The second array of a pair is the nearest feature of the first image for each feature
-        of the second one.
+        Args:
+            pool: Descriptors of all images.
+            pairs: Indices of both images of each pair.
+
+        Returns:
+            For each pair, the two nearest features of the second image for each feature of the
+            first one, and the nearest feature of the first image for each feature of the second
+            one. None if the GPUs cannot do it.
         """
         if pool.is_binary or len(pool) == 0 or pool.rows.shape[1] % self.NUMBERS != 0:
             return None
@@ -219,7 +287,15 @@ class GpuNeighbors:
         return results
 
     def _run(self, gpus: int, job: Callable[[GpuProgram], Any]) -> list[Any] | None:
-        """Run a job on several GPUs, one thread each; None if one of them fails."""
+        """Run a job on several GPUs, one thread each.
+
+        Args:
+            gpus: Number of GPUs.
+            job: Function that takes the program of its GPU.
+
+        Returns:
+            Result of each GPU, or None if one of them fails.
+        """
 
         def run(index: int) -> Any:
             with cupy.cuda.Device(index):

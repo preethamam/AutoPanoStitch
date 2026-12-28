@@ -15,11 +15,26 @@ class ResizeKernels(Kernels):
 
     @Jit.inlined
     def to_byte(value):
+        """Round a number to a byte.
+
+        Args:
+            value: Number; it is limited to 0 to 255 (float32).
+
+        Returns:
+            Rounded number (uint8).
+        """
         return np.uint8(min(max(value, np.float32(0)), np.float32(255)) + np.float32(0.5))
 
     @Jit.serial
     def add_rows(image, index, weight, line):
-        """Weighted sum of whole rows."""
+        """Compute the weighted sum of whole rows.
+
+        Args:
+            image: Image, with the channels of a row next to each other (uint8 array).
+            index: Rows of the image (int array, taps).
+            weight: Weights of the rows (float32 array, taps).
+            line: Receives the sum (float32 array).
+        """
         line[:] = 0
         for t in range(index.size):
             factor = weight[t]
@@ -31,6 +46,18 @@ class ResizeKernels(Kernels):
 
     @Jit.vectorized
     def add_columns(line, index, weight, channels, channel):
+        """Compute the weighted sum of some pixels of a row.
+
+        Args:
+            line: Row, with the channels next to each other (float32 array).
+            index: Columns of the pixels (int array, taps).
+            weight: Weights of the pixels (float32 array, taps).
+            channels: Number of channels (int).
+            channel: Channel that is summed up (int).
+
+        Returns:
+            Sum (float32).
+        """
         total = np.float32(0)
         for t in range(index.size):
             total += weight[t] * line[index[t] * channels + channel]
@@ -38,7 +65,19 @@ class ResizeKernels(Kernels):
 
     @Jit.parallel
     def resize(image, index_y, weight_y, index_x, weight_x, channels):
-        """`image` has one row per image row, with the channels next to each other."""
+        """Resize an image and round the result after both passes, as MATLAB does.
+
+        Args:
+            image: Image, with the channels of a row next to each other (uint8 array).
+            index_y: Input rows of each output row (int array, height x taps).
+            weight_y: Weights of these rows (float32 array, height x taps).
+            index_x: Input columns of each output column (int array, width x taps).
+            weight_x: Weights of these columns (float32 array, width x taps).
+            channels: Number of channels (int).
+
+        Returns:
+            Resized image in the same layout (uint8 array).
+        """
         height, width = index_y.shape[0], index_x.shape[0]
         result = np.empty((height, width * channels), np.uint8)
         blocks = (height + 31) // 32
@@ -58,7 +97,19 @@ class ResizeKernels(Kernels):
 
     @Jit.parallel
     def reduce(image, index_y, weight_y, index_x, weight_x, channels):
-        """The same without rounding, with values from 0 to 1."""
+        """Resize an image without rounding.
+
+        Args:
+            image: Image, with the channels of a row next to each other (uint8 array).
+            index_y: Input rows of each output row (int array, height x taps).
+            weight_y: Weights of these rows (float32 array, height x taps).
+            index_x: Input columns of each output column (int array, width x taps).
+            weight_x: Weights of these columns (float32 array, width x taps).
+            channels: Number of channels (int).
+
+        Returns:
+            Resized image in the same layout, from 0 to 1 (float32 array).
+        """
         height, width = index_y.shape[0], index_x.shape[0]
         result = np.empty((height, width * channels), np.float32)
         for y in prange(height):
@@ -73,6 +124,14 @@ class ResizeKernels(Kernels):
 
     @Jit.parallel
     def gray(image):
+        """Compute the brightness with the weights of MATLAB.
+
+        Args:
+            image: RGB image (uint8 array, height x width x 3).
+
+        Returns:
+            Gray image (uint8 array, height x width).
+        """
         height, width = image.shape[0], image.shape[1]
         result = np.empty((height, width), np.uint8)
         for y in prange(height):
@@ -91,7 +150,16 @@ class ImageResizer:
 
     @classmethod
     def reduce_to_limits(cls, image: np.ndarray, max_height: float, max_width: float) -> np.ndarray:
-        """Reduce an image that is too large with one factor for both sides."""
+        """Reduce an image that is too large with one factor for both sides.
+
+        Args:
+            image: Image (height x width x channels, uint8).
+            max_height: Largest height in pixels.
+            max_width: Largest width in pixels.
+
+        Returns:
+            Reduced image, or the image itself if it is small enough.
+        """
         height, width = image.shape[:2]
         scale = min(max_height / height, max_width / width)
         if scale >= 1:
@@ -101,13 +169,31 @@ class ImageResizer:
 
     @classmethod
     def resize_to(cls, image: np.ndarray, height: int, width: int) -> np.ndarray:
-        """Resize an image to a given size."""
+        """Resize an image to a given size.
+
+        Args:
+            image: Image (height x width x channels, uint8).
+            height: New height in pixels.
+            width: New width in pixels.
+
+        Returns:
+            Resized image.
+        """
         scales = height / image.shape[0], width / image.shape[1]
         return cls._resize(image, (height, width), scales)
 
     @classmethod
     def reduce_smoothly(cls, image: np.ndarray, height: int, width: int) -> np.ndarray:
-        """Small copy with float values from 0 to 1, made with a triangular kernel."""
+        """Make a small copy with a triangular kernel.
+
+        Args:
+            image: Image (height x width x channels, uint8).
+            height: New height in pixels.
+            width: New width in pixels.
+
+        Returns:
+            Small image with values from 0 to 1 (float32).
+        """
         rows, columns, channels = image.shape
         vertical = cls._weights(rows, height, height / rows, cubic=False)
         horizontal = cls._weights(columns, width, width / columns, cubic=False)
@@ -117,7 +203,14 @@ class ImageResizer:
 
     @staticmethod
     def gray(image: np.ndarray) -> np.ndarray:
-        """Brightness with the weights of rgb2gray of MATLAB."""
+        """Compute the brightness with the weights of rgb2gray of MATLAB.
+
+        Args:
+            image: RGB image (height x width x 3, uint8).
+
+        Returns:
+            Gray image (height x width, uint8).
+        """
         result: np.ndarray = ResizeKernels.gray(image)
         return result
 
@@ -125,6 +218,16 @@ class ImageResizer:
     def _resize(
         cls, image: np.ndarray, size: tuple[int, int], scales: tuple[float, float]
     ) -> np.ndarray:
+        """Resize an image with a cubic kernel.
+
+        Args:
+            image: Image (height x width x channels, uint8).
+            size: New height and width in pixels.
+            scales: Factors along y and x, which decide the positions of the pixels.
+
+        Returns:
+            Resized image.
+        """
         rows, columns, channels = image.shape
         vertical = cls._weights(rows, size[0], scales[0], cubic=True)
         horizontal = cls._weights(columns, size[1], scales[1], cubic=True)
@@ -136,7 +239,17 @@ class ImageResizer:
     def _weights(
         length: int, count: int, scale: float, *, cubic: bool
     ) -> tuple[np.ndarray, np.ndarray]:
-        """Input pixels of each output pixel, and their weights."""
+        """Compute the input pixels of each output pixel, and their weights.
+
+        Args:
+            length: Number of input pixels along this axis.
+            count: Number of output pixels along this axis.
+            scale: Factor between both.
+            cubic: Whether the kernel is cubic; otherwise it is triangular.
+
+        Returns:
+            Indices and weights, both output pixels x taps.
+        """
         shrink = min(scale, 1.0)  # a wider kernel avoids aliasing
         width = (4 if cubic else 2) / shrink
         taps = math.ceil(width) + 2

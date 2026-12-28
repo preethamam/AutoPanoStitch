@@ -38,7 +38,15 @@ class SeamFinder(ABC):
 
     @staticmethod
     def create(name: str, settings: GainsSettings) -> SeamFinder:
-        """Finder chosen by the setting ``blending.seamFinder``."""
+        """Create the finder chosen by the setting ``blending.seamFinder``.
+
+        Args:
+            name: Value of the setting.
+            settings: Settings of the gains.
+
+        Returns:
+            Finder of the seams.
+        """
         return GraphCutSeamFinder(settings) if name == "graphcut" else NoSeamFinder()
 
     @abstractmethod
@@ -49,7 +57,17 @@ class SeamFinder(ABC):
         coverage: Coverage,
         gains: np.ndarray,
     ) -> Seams | None:
-        """Seams, or None if the images are averaged instead."""
+        """Find the seams between all images.
+
+        Args:
+            images: Colors of each image (height x width x 3, uint8).
+            canvas: Canvas of the panorama.
+            coverage: Parts of the canvas that the images cover.
+            gains: One row per image and one column per color.
+
+        Returns:
+            Seams, or None if the images are averaged instead.
+        """
 
 
 class NoSeamFinder(SeamFinder):
@@ -62,6 +80,7 @@ class NoSeamFinder(SeamFinder):
         coverage: Coverage,
         gains: np.ndarray,
     ) -> Seams | None:
+        """See the base class."""
         return None
 
 
@@ -76,10 +95,23 @@ class SeamKernels(Kernels):
 
     @Jit.serial
     def compare_blocks(colors_a, mask_a, box_a, colors_b, mask_b, box_b, common, blocks_x):
-        """Common pixels and brightness of each block for two images.
+        """Compare the brightness of two images in each block.
 
-        The boxes are the positions of the images and of their common part on the reduced
-        canvas. The rows of the result are the block, the number of pixels and both mean values.
+        The boxes are the positions of the images and of their common part on the reduced canvas.
+
+        Args:
+            colors_a: Colors of the first image (float32 array, height x width x 3).
+            mask_a: Pixels that the first image covers (bool array, height x width).
+            box_a: Position of the first image (Box).
+            colors_b: Colors of the second image (float32 array, height x width x 3).
+            mask_b: Pixels that the second image covers (bool array, height x width).
+            box_b: Position of the second image (Box).
+            common: Common part of both boxes (Box).
+            blocks_x: Number of blocks along x on the canvas (int).
+
+        Returns:
+            One row per block with common pixels: the block, the number of pixels, and the mean
+            brightness in both images (float array, blocks x 4).
         """
         side = SeamKernels.BLOCK
         top, left = common.top, common.left
@@ -113,7 +145,11 @@ class SeamKernels(Kernels):
 
     @Jit.serial
     def smooth(values):
-        """[1 2 1] / 4 in both directions."""
+        """Smooth an array in place with [1 2 1] / 4 in both directions.
+
+        Args:
+            values: Array; the numbers outside of it count as 0 (float array, height x width).
+        """
         height, width = values.shape
         between = np.empty_like(values)
         for y in range(height):
@@ -129,7 +165,17 @@ class SeamKernels(Kernels):
 
     @Jit.serial
     def smooth_gains(mask, top, left, solution):
-        """Gains of one image, smooth over the blocks that it covers, and 1 elsewhere."""
+        """Smooth the gains of one image over the blocks that it covers.
+
+        Args:
+            mask: Pixels that the image covers (bool array, height x width).
+            top: First row of the image on the reduced canvas (int).
+            left: First column of the image on the reduced canvas (int).
+            solution: Gain of each block (float array).
+
+        Returns:
+            Smooth gains, and 1 far from the image (float32 array).
+        """
         side = SeamKernels.BLOCK
         known = np.zeros(solution.shape)
         for y in range(mask.shape[0]):
@@ -149,6 +195,14 @@ class SeamKernels(Kernels):
 
     @Jit.serial
     def apply_gains(colors, top, left, gains):
+        """Multiply the colors of an image by its block gains.
+
+        Args:
+            colors: Colors, changed in place (float32 array, height x width x 3).
+            top: First row of the image on the reduced canvas (int).
+            left: First column of the image on the reduced canvas (int).
+            gains: Gain of each block (float32 array).
+        """
         side = np.float32(SeamKernels.BLOCK)
         for y in range(colors.shape[0]):
             for x in range(colors.shape[1]):
@@ -158,7 +212,14 @@ class SeamKernels(Kernels):
 
     @Jit.serial
     def middle_column(mask):
-        """Median column of the pixels."""
+        """Find the median column of the set pixels.
+
+        Args:
+            mask: Pixels (bool array, height x width).
+
+        Returns:
+            Column (int).
+        """
         columns = np.zeros(mask.shape[1], np.int64)
         for y in range(mask.shape[0]):
             for x in range(mask.shape[1]):
@@ -171,7 +232,15 @@ class SeamKernels(Kernels):
 
     @Jit.serial
     def dilate(mask, reach):
-        """Pixels with a set pixel at most `reach` rows and columns away."""
+        """Mark the pixels with a set pixel near them.
+
+        Args:
+            mask: Pixels (bool array, height x width).
+            reach: Largest distance in rows and in columns (int).
+
+        Returns:
+            Enlarged mask (bool array, height x width).
+        """
         height, width = mask.shape
         rows, result = np.zeros_like(mask), np.zeros_like(mask)
         for y in range(height):
@@ -194,7 +263,15 @@ class SeamKernels(Kernels):
 
     @Jit.serial
     def common(first, second):
-        """Pixels that are set in both masks."""
+        """Mark the pixels that are set in both masks.
+
+        Args:
+            first: First mask (bool array, height x width).
+            second: Second mask (bool array, height x width).
+
+        Returns:
+            Common pixels (bool array, height x width).
+        """
         result = np.empty_like(first)
         for y in range(first.shape[0]):
             for x in range(first.shape[1]):
@@ -203,12 +280,30 @@ class SeamKernels(Kernels):
 
     @Jit.serial
     def cost_between(a, b):
-        """Capacity between two pixels; + 1 favors short seams in flat areas."""
+        """Compute the capacity between two neighbors.
+
+        The added 1 favors short seams in flat areas.
+
+        Args:
+            a: Difference of the images at the first pixel (float32).
+            b: Difference of the images at the second pixel (float32).
+
+        Returns:
+            Capacity (int32).
+        """
         return np.int32(np.floor(SeamKernels.UNITS * (a + b + np.float32(1)) + np.float32(0.5)))
 
     @Jit.serial
     def limits(mask):
-        """First and last row and column with a set pixel; the last row is -1 if there is none."""
+        """Find the first and last row and column with a set pixel.
+
+        Args:
+            mask: Pixels (bool array, height x width).
+
+        Returns:
+            First row, last row, first column and last column; the last row is -1 if no pixel is
+            set.
+        """
         height, width = mask.shape
         top, bottom, left, right = height, -1, width, -1
         for y in range(height):
@@ -227,9 +322,16 @@ class SeamKernels(Kernels):
 
     @Jit.serial
     def minimum_cut(cost, area, from_new, from_old):
-        """Pixels of the area that get the new image.
+        """Find the cheapest seam through an area.
 
-        `from_new` and `from_old` mark the pixels that belong to one side in any case.
+        Args:
+            cost: Difference of the images at each pixel (float32 array, height x width).
+            area: Pixels that are divided (bool array, height x width).
+            from_new: Pixels that get the new image in any case (bool array, height x width).
+            from_old: Pixels that keep the old images in any case (bool array, height x width).
+
+        Returns:
+            Pixels of the area that get the new image (bool array, height x width).
         """
         side = np.zeros_like(area)
         top, bottom, left, right = SeamKernels.limits(area)
@@ -263,7 +365,20 @@ class SeamKernels(Kernels):
 
     @Jit.serial
     def cut(cost, area, from_new, from_old):
-        """The same: first on a coarse grid, then only near this cut."""
+        """Find a cheap seam: first on a coarse grid, then only near this cut.
+
+        Small areas are cut at once.
+
+        Args:
+            cost: Difference of the images at each pixel, 0 outside of the area (float32 array,
+                height x width).
+            area: Pixels that are divided (bool array, height x width).
+            from_new: Pixels that get the new image in any case (bool array, height x width).
+            from_old: Pixels that keep the old images in any case (bool array, height x width).
+
+        Returns:
+            Pixels of the area that get the new image (bool array, height x width).
+        """
         if np.count_nonzero(area) <= SeamKernels.LARGE:
             return SeamKernels.minimum_cut(cost, area, from_new, from_old)
         height, width = area.shape
@@ -328,7 +443,18 @@ class SeamKernels(Kernels):
 
     @Jit.serial
     def place(colors, mask, all_labels, all_placed, top, left, label):
-        """Add an image whose first pixel has this position on the reduced canvas."""
+        """Add an image to those that are placed already.
+
+        Args:
+            colors: Colors of the image (float32 array, height x width x 3).
+            mask: Pixels that the image covers (bool array, height x width).
+            all_labels: Label of the image shown at each pixel of the reduced canvas, 0 for none;
+                changed in place (uint16 array).
+            all_placed: Colors shown on the reduced canvas, changed in place (float32 array).
+            top: First row of the image on the reduced canvas (int).
+            left: First column of the image on the reduced canvas (int).
+            label: Label of the image (int).
+        """
         height, width = mask.shape
         labels = all_labels[top : top + height, left : left + width]
         placed = all_placed[top : top + height, left : left + width]
@@ -383,6 +509,11 @@ class GraphCutSeamFinder(SeamFinder):
     MOST_CANVAS_PIXELS = 2e6
 
     def __init__(self, settings: GainsSettings) -> None:
+        """Initialize the finder.
+
+        Args:
+            settings: Settings of the gains.
+        """
         self._uses_blocks = settings.per_block
         self._sigma_n = settings.sigma_n
         self._sigma_g = settings.sigma_g
@@ -394,6 +525,7 @@ class GraphCutSeamFinder(SeamFinder):
         coverage: Coverage,
         gains: np.ndarray,
     ) -> Seams | None:
+        """See the base class."""
         height, width = canvas.size
         boxes = coverage.boxes(canvas.box)
         # Reduced canvas
@@ -433,6 +565,13 @@ class GraphCutSeamFinder(SeamFinder):
         return seams
 
     def _find_block_gains(self, layers: Sequence[CanvasLayer | None], seams: Seams) -> None:
+        """Make the blocks of the images equally bright.
+
+        Args:
+            layers: Images on the reduced canvas, None for those that are not on it; their colors
+                are changed in place.
+            seams: Receives the block gains.
+        """
         side = SeamKernels.BLOCK
         shape = -(-seams.labels.shape[0] // side), -(-seams.labels.shape[1] // side)
         blocks = math.prod(shape)
@@ -475,7 +614,12 @@ class GraphCutSeamFinder(SeamFinder):
         seams.block_gains = gains
 
     def _solve(self, terms: np.ndarray, solution: np.ndarray) -> None:
-        """Gains of the blocks with an overlap; the others keep the gain 1."""
+        """Compute the gains of the blocks with an overlap.
+
+        Args:
+            terms: One row per pair of blocks: both unknowns, number of pixels and both mean values.
+            solution: Receives the gains; the blocks without an overlap are not changed.
+        """
         # Importing SciPy takes a third of a second
         from scipy.sparse import coo_array
         from scipy.sparse.linalg import splu
@@ -507,8 +651,12 @@ class GraphCutSeamFinder(SeamFinder):
     def _cut(layers: Sequence[CanvasLayer | None], seams: Seams) -> None:
         """Place the images from left to right.
 
-        Each one waits only for the earlier images under it, so that the others can be placed at
-        the same time; the result is the same.
+        Each one waits only for the earlier images under it, so that the others can be placed at the
+        same time; the result is the same.
+
+        Args:
+            layers: Images on the reduced canvas, None for those that are not on it.
+            seams: Receives the labels.
         """
         order = []
         for number, layer in enumerate(layers):

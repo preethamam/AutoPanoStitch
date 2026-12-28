@@ -26,12 +26,24 @@ class Setting[T]:
     _SPECIAL: ClassVar[dict[str, str]] = {"gpus": "GPUs", "gpu": "GPU", "opencv": "OpenCV"}
 
     def __init__(self, default: T, allowed: str) -> None:
+        """Initialize the setting.
+
+        Args:
+            default: Default value.
+            allowed: Description of the allowed values, for the error messages.
+        """
         self.default = default
         self.allowed = allowed
         self.key = ""
         self._attribute = ""
 
     def __set_name__(self, owner: type, name: str) -> None:
+        """Derive the name in the settings file from that of the attribute.
+
+        Args:
+            owner: Group of the setting.
+            name: Name of the attribute.
+        """
         self._attribute = "_" + name
         first, *others = name.rstrip("_").split("_")
         self.key = first + "".join(self._SPECIAL.get(word, word.capitalize()) for word in others)
@@ -43,24 +55,66 @@ class Setting[T]:
     def __get__(self, group: SettingsGroup, owner: type) -> T: ...
 
     def __get__(self, group: SettingsGroup | None, owner: type) -> Self | T:
+        """Get the value.
+
+        Args:
+            group: Group whose value is wanted, or None if the class is used.
+            owner: Class of the group.
+
+        Returns:
+            Value, or the setting itself without a group.
+        """
         if group is None:
             return self
         value: T = group.__dict__.get(self._attribute, self.default)
         return value
 
     def __set__(self, group: SettingsGroup, value: T) -> None:
+        """Check and store a value.
+
+        Args:
+            group: Group whose value changes.
+            value: New value.
+
+        Raises:
+            SettingsError: The value is not allowed.
+        """
         group.__dict__[self._attribute] = self.check(value)
 
     def check(self, value: Any) -> T:
-        """Return the value in its final form, or raise a `SettingsError`."""
+        """Check a value and convert it to its final form.
+
+        Args:
+            value: Value from the settings file, from `parse` or from a program.
+
+        Returns:
+            Value that is stored.
+
+        Raises:
+            SettingsError: The value is not allowed.
+        """
         raise NotImplementedError
 
     def parse(self, text: str) -> Any:
-        """Convert the text of a command-line argument to a value for `check`."""
+        """Convert the text of a command-line argument to a value for `check`.
+
+        Args:
+            text: Text of the argument.
+
+        Returns:
+            Value, or the text itself if it cannot be converted.
+        """
         return text
 
     def fail(self, value: Any) -> SettingsError:
-        """Error that names the setting and its allowed values."""
+        """Create an error that names the setting and its allowed values.
+
+        Args:
+            value: Value that is not allowed.
+
+        Returns:
+            Error, which is not raised here.
+        """
         if isinstance(value, list | tuple):
             value = ", ".join(map(str, value))
         return SettingsError(
@@ -72,14 +126,21 @@ class Flag(Setting[bool]):
     """True or false."""
 
     def __init__(self, default: bool) -> None:
+        """Initialize the setting.
+
+        Args:
+            default: Default value.
+        """
         super().__init__(default, "true, false")
 
     def check(self, value: Any) -> bool:
+        """See the base class."""
         if not isinstance(value, bool):
             raise self.fail(value)
         return value
 
     def parse(self, text: str) -> Any:
+        """See the base class."""
         return {"true": True, "false": False}.get(text.lower(), text)
 
 
@@ -95,6 +156,15 @@ class Number(Setting[float]):
         open_low: bool = False,
         open_high: bool = False,
     ) -> None:
+        """Initialize the setting.
+
+        Args:
+            default: Default value.
+            low: Lower limit.
+            high: Upper limit.
+            open_low: Whether the lower limit itself is not allowed.
+            open_high: Whether the upper limit itself is not allowed.
+        """
         opening, closing = "(" if open_low else "[", ")" if open_high else "]"
         names = [".inf" if math.isinf(limit) else f"{limit:g}" for limit in (low, high)]
         super().__init__(default, f"a number in the range {opening}{names[0]}, {names[1]}{closing}")
@@ -102,6 +172,7 @@ class Number(Setting[float]):
         self._open_low, self._open_high = open_low, open_high
 
     def check(self, value: Any) -> float:
+        """See the base class."""
         if isinstance(value, bool) or not isinstance(value, int | float):
             raise self.fail(value)
         above = value > self._low if self._open_low else value >= self._low
@@ -111,11 +182,19 @@ class Number(Setting[float]):
         return float(value)
 
     def parse(self, text: str) -> Any:
+        """See the base class."""
         return self.number(text)
 
     @staticmethod
     def number(text: str) -> Any:
-        """Number in a text, or the text itself if there is none."""
+        """Convert a text to a number.
+
+        Args:
+            text: Text such as ``0.5`` or ``.inf``.
+
+        Returns:
+            Number, or the text itself if it is none.
+        """
         if text.lower() in (".inf", "inf"):
             return math.inf
         try:
@@ -131,10 +210,17 @@ class Count(Setting[int]):
     UNLIMITED: ClassVar[int] = sys.maxsize
 
     def __init__(self, default: int, smallest: int) -> None:
+        """Initialize the setting.
+
+        Args:
+            default: Default value.
+            smallest: Smallest allowed value.
+        """
         super().__init__(default, f"a whole number of at least {smallest}")
         self._smallest = smallest
 
     def check(self, value: Any) -> int:
+        """See the base class."""
         if value == math.inf:
             return self.UNLIMITED
         if isinstance(value, bool) or not isinstance(value, int) or value < self._smallest:
@@ -142,6 +228,7 @@ class Count(Setting[int]):
         return value
 
     def parse(self, text: str) -> Any:
+        """See the base class."""
         digits = text.removeprefix("-")
         return int(text) if digits.isascii() and digits.isdigit() else Number.number(text)
 
@@ -150,9 +237,15 @@ class CountOrAuto(Setting[str]):
     """``auto`` or a positive whole number, stored as text."""
 
     def __init__(self, default: str = "auto") -> None:
+        """Initialize the setting.
+
+        Args:
+            default: Default value.
+        """
         super().__init__(default, "auto or a positive whole number")
 
     def check(self, value: Any) -> str:
+        """See the base class."""
         text = str(value).lower()
         is_number = text.isascii() and text.isdigit() and int(text) > 0
         if isinstance(value, bool) or not (text == "auto" or is_number):
@@ -164,9 +257,11 @@ class Text(Setting[str]):
     """Any text."""
 
     def __init__(self) -> None:
+        """Initialize the setting with an empty text."""
         super().__init__("", "any text")
 
     def check(self, value: Any) -> str:
+        """See the base class."""
         if value is None:
             return ""
         if isinstance(value, os.PathLike | str | int | float):
@@ -178,11 +273,18 @@ class Choice(Setting[str]):
     """One of several texts, regardless of upper and lower case."""
 
     def __init__(self, default: str, *others: str) -> None:
+        """Initialize the setting.
+
+        Args:
+            default: Default value.
+            *others: Other allowed texts.
+        """
         names = (default, *others)
         super().__init__(default, ", ".join(names))
         self.names = names
 
     def check(self, value: Any) -> str:
+        """See the base class."""
         for name in self.names:
             if isinstance(value, str) and value.lower() == name.lower():
                 return name
@@ -193,6 +295,12 @@ class ChoiceList(Setting[tuple[str, ...]]):
     """One or several of a list of texts."""
 
     def __init__(self, default: str, *others: str) -> None:
+        """Initialize the setting.
+
+        Args:
+            default: Default value.
+            *others: Other allowed texts.
+        """
         self._choice = Choice(default, *others)
         super().__init__((default,), f"one or several of {self._choice.allowed}")
 
@@ -202,6 +310,7 @@ class ChoiceList(Setting[tuple[str, ...]]):
         return self._choice.names
 
     def check(self, value: Any) -> tuple[str, ...]:
+        """See the base class."""
         values = [value] if isinstance(value, str) else value
         if not isinstance(values, list | tuple) or not values:
             raise self.fail(value)
@@ -211,6 +320,7 @@ class ChoiceList(Setting[tuple[str, ...]]):
             raise self.fail(value) from None
 
     def parse(self, text: str) -> Any:
+        """See the base class."""
         return [part.strip() for part in text.split(",")]
 
 
@@ -218,9 +328,15 @@ class Angles(Setting[tuple[float, ...]]):
     """Three angles of at least 0 degrees."""
 
     def __init__(self, *default: float) -> None:
+        """Initialize the setting.
+
+        Args:
+            *default: Three default values in degrees.
+        """
         super().__init__(default, "three numbers of at least 0")
 
     def check(self, value: Any) -> tuple[float, ...]:
+        """See the base class."""
         if (
             not isinstance(value, list | tuple)
             or len(value) != 3
@@ -230,6 +346,7 @@ class Angles(Setting[tuple[float, ...]]):
         return tuple(float(angle) for angle in value)
 
     def parse(self, text: str) -> Any:
+        """See the base class."""
         return [Number.number(part.strip()) for part in text.split(",")]
 
 
@@ -241,11 +358,24 @@ class SettingsGroup:
 
     @classmethod
     def settings(cls) -> dict[str, Setting[Any]]:
-        """All settings of the group by their name in the file, in the same order."""
+        """Find all settings of the group.
+
+        Returns:
+            Settings by their name in the file, in the order of the class.
+        """
         found = [entry for entry in vars(cls).values() if isinstance(entry, Setting)]
         return {setting.key: setting for setting in found}
 
     def __setattr__(self, name: str, value: Any) -> None:
+        """Assign a setting, but no other attribute.
+
+        Args:
+            name: Name of the attribute.
+            value: New value.
+
+        Raises:
+            SettingsError: The setting does not exist or the value is not allowed.
+        """
         if not isinstance(getattr(type(self), name, None), Setting):
             raise SettingsError(f"Unknown setting: {self.name}.{name}.")
         super().__setattr__(name, value)
@@ -519,6 +649,7 @@ class Settings:
     _FOLDERS: ClassVar[set[str]] = {"imageFolder", "saveFolder", "logFolder"}
 
     def __init__(self) -> None:
+        """Initialize all groups with their default values."""
         self.files = FilesSettings()
         self.parallel = ParallelSettings()
         self.images = ImagesSettings()
@@ -534,20 +665,39 @@ class Settings:
 
     @classmethod
     def from_file(cls, file: str | Path) -> Settings:
-        """Settings with the values of a file."""
+        """Create settings with the values of a file.
+
+        Args:
+            file: Path of the YAML file.
+
+        Returns:
+            Settings.
+
+        Raises:
+            SettingsError: The file cannot be read or is wrong.
+        """
         settings = cls()
         settings.load(file)
         return settings
 
     def groups(self) -> Iterator[SettingsGroup]:
-        """All groups in the order of the settings file."""
+        """Get all groups in the order of the settings file.
+
+        Returns:
+            Iterator over the groups.
+        """
         return (group for group in vars(self).values() if isinstance(group, SettingsGroup))
 
     def load(self, file: str | Path) -> None:
         """Read a YAML file, which only needs the values that differ from the current ones.
 
-        Relative folders start at the folder of the file. An unknown name is an error, and a
-        wrong file changes nothing.
+        Relative folders start at the folder of the file. A wrong file changes nothing.
+
+        Args:
+            file: Path of the YAML file.
+
+        Raises:
+            SettingsError: The file cannot be read, has an unknown name or a wrong value.
         """
         path = Path(file).absolute()
         try:
@@ -565,9 +715,14 @@ class Settings:
         vars(self).update(vars(loaded))
 
     def set(self, name: str, text: str) -> None:
-        """Set one value from text; `name` is for example ``matching.maxRatio``.
+        """Set one value from text.
 
-        Lists are separated by commas.
+        Args:
+            name: Group and name, for example ``matching.maxRatio``.
+            text: New value; lists are separated by commas.
+
+        Raises:
+            SettingsError: The setting does not exist or the value is not allowed.
         """
         group_name, dot, key = name.partition(".")
         if not dot:
@@ -579,7 +734,14 @@ class Settings:
             raise setting.fail(text) from None
 
     def apply_arguments(self, arguments: Sequence[str]) -> None:
-        """Apply arguments such as ``--matching.maxRatio 0.7`` or ``--matching.maxRatio=0.7``."""
+        """Apply the arguments of a command line.
+
+        Args:
+            arguments: Arguments such as ``--matching.maxRatio 0.7`` or ``--matching.maxRatio=0.7``.
+
+        Raises:
+            SettingsError: An argument is wrong; those before it are applied.
+        """
         waiting = list(arguments)
         while waiting:
             argument = waiting.pop(0)
@@ -593,6 +755,15 @@ class Settings:
             self.set(name, value)
 
     def _assign_all(self, content: Any, folder: Path) -> None:
+        """Assign the values of a file.
+
+        Args:
+            content: Content of the file.
+            folder: Folder at which relative folders start.
+
+        Raises:
+            SettingsError: A name is unknown or a value is wrong.
+        """
         if not isinstance(content, dict):
             raise SettingsError("The file must consist of groups.")
         for group_name, entries in content.items():
@@ -607,6 +778,18 @@ class Settings:
                 setting.__set__(group, value)
 
     def _find(self, group_name: str, key: str) -> tuple[SettingsGroup, Setting[Any]]:
+        """Find a setting by its names in the file.
+
+        Args:
+            group_name: Name of the group.
+            key: Name of the setting.
+
+        Returns:
+            Group and setting.
+
+        Raises:
+            SettingsError: The setting does not exist.
+        """
         groups = {group.name: group for group in self.groups()}
         if group_name not in groups:
             known = ", ".join(groups)

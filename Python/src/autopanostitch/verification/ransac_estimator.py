@@ -22,7 +22,17 @@ class RansacKernels(Kernels):
 
     @Jit.serial
     def from_basis(points, sample):
-        """Maps the corners (1,0,0), (0,1,0), (0,0,1), (1,1,1) to four points."""
+        """Compute the matrix that maps the unit points to four points.
+
+        The unit points are (1,0,0), (0,1,0), (0,0,1) and (1,1,1).
+
+        Args:
+            points: Rows x, y (float array, points x 2).
+            sample: Indices of the four points (int array, 4).
+
+        Returns:
+            Matrix (float array, 3 x 3).
+        """
         corners = np.ones((3, 3))
         for k in range(3):
             corners[0, k], corners[1, k] = points[sample[k], 0], points[sample[k], 1]
@@ -36,7 +46,16 @@ class RansacKernels(Kernels):
 
     @Jit.serial
     def through_four(source, target, sample):
-        """Exact homography of four pairs; not valid if three points are on a line."""
+        """Compute the exact homography of four pairs.
+
+        Args:
+            source: Points in the first image, rows x, y (float array).
+            target: The same points in the second image (float array).
+            sample: Indices of the four pairs (int array, 4).
+
+        Returns:
+            Homography, not valid if three points are on a line (float array, 3 x 3).
+        """
         matrix = Algebra.product(
             RansacKernels.from_basis(target, sample),
             Algebra.inverse(RansacKernels.from_basis(source, sample)),
@@ -45,7 +64,14 @@ class RansacKernels(Kernels):
 
     @Jit.serial
     def norm(m):
-        """Largest column sum of the absolute values."""
+        """Compute the largest column sum of the absolute values.
+
+        Args:
+            m: Matrix (float array, 3 x 3).
+
+        Returns:
+            Norm (float).
+        """
         largest = 0.0
         for c in range(3):
             largest = max(largest, abs(m[0, c]) + abs(m[1, c]) + abs(m[2, c]))
@@ -53,6 +79,14 @@ class RansacKernels(Kernels):
 
     @Jit.serial
     def is_valid(matrix):
+        """Check whether a transform is finite and can be inverted.
+
+        Args:
+            matrix: Transform (float array, 3 x 3).
+
+        Returns:
+            True if it is valid.
+        """
         if not Algebra.is_finite(matrix):
             return False
         if not abs(Algebra.determinant(matrix)) > RansacKernels.EPS:
@@ -62,6 +96,14 @@ class RansacKernels(Kernels):
 
     @Jit.vectorized
     def add_errors(h, source, target, errors):
+        """Add the squared distances between the mapped and the matched points.
+
+        Args:
+            h: Transform from `source` to `target` (float array, 3 x 3).
+            source: Points in the first image, rows x, y (float array).
+            target: The same points in the second image (float array).
+            errors: Sums, changed in place (float array, points).
+        """
         for k in range(errors.size):
             u, v = source[k, 0], source[k, 1]
             w = 1 / (h[2, 0] * u + h[2, 1] * v + h[2, 2])
@@ -71,7 +113,19 @@ class RansacKernels(Kernels):
 
     @Jit.serial
     def judge(kind, matrix, source, target, errors, limit):
-        """Squared errors, and the number of inliers."""
+        """Compute the squared errors and count the inliers.
+
+        Args:
+            kind: Type of the transform (int).
+            matrix: Transform from `source` to `target` (float array, 3 x 3).
+            source: Points in the first image, rows x, y (float array).
+            target: The same points in the second image (float array).
+            errors: Receives the squared errors (float array, points).
+            limit: Squared error at which a pair is an outlier (float).
+
+        Returns:
+            Number of inliers (int).
+        """
         errors[:] = 0
         RansacKernels.add_errors(matrix, source, target, errors)
         if kind == RansacKernels.PROJECTIVE:
@@ -83,7 +137,19 @@ class RansacKernels(Kernels):
 
     @Jit.serial
     def is_degenerate(kind, points, errors, limit):
-        """Points on a line do not define a homography or an affine transform."""
+        """Check whether the inliers are on a line.
+
+        Such points do not define a homography or an affine transform.
+
+        Args:
+            kind: Type of the transform (int).
+            points: Points in the first image, rows x, y (float array).
+            errors: Squared errors (float array, points).
+            limit: Squared error at which a pair is an outlier (float).
+
+        Returns:
+            True if the inliers do not define the transform.
+        """
         if kind > RansacKernels.AFFINE:
             return False
         count, x, y = 0, 0.0, 0.0
@@ -110,7 +176,14 @@ class RansacKernels(Kernels):
 
     @Jit.serial
     def normalization(points):
-        """Matrix that moves the points to center 0 and mean distance 1."""
+        """Compute the matrix that moves points to center 0 and mean distance 1.
+
+        Args:
+            points: Rows x, y (float array, points x 2).
+
+        Returns:
+            Matrix, not finite if all points are the same (float array, 3 x 3).
+        """
         x, y = np.mean(points[:, 0]), np.mean(points[:, 1])
         distance = 0.0
         for k in range(points.shape[0]):
@@ -120,7 +193,15 @@ class RansacKernels(Kernels):
 
     @Jit.serial
     def move(matrix, points):
-        """Apply a normalization."""
+        """Apply a normalization.
+
+        Args:
+            matrix: Matrix of `normalization` (float array, 3 x 3).
+            points: Rows x, y (float array, points x 2).
+
+        Returns:
+            Moved points (float array, points x 2).
+        """
         result = np.empty_like(points)
         for k in range(points.shape[0]):
             result[k, 0] = matrix[0, 0] * points[k, 0] + matrix[0, 2]
@@ -129,7 +210,15 @@ class RansacKernels(Kernels):
 
     @Jit.serial
     def fit_projective(source, target):
-        """Direct linear transform with normalized points."""
+        """Fit a homography with the direct linear transform and normalized points.
+
+        Args:
+            source: Points in the first image, rows x, y (float array).
+            target: The same points in the second image (float array).
+
+        Returns:
+            Homography, NaN if there is none (float array, 3 x 3).
+        """
         first, second = RansacKernels.normalization(source), RansacKernels.normalization(target)
         a, b = RansacKernels.move(first, source), RansacKernels.move(second, target)
         normal = np.zeros((9, 9))
@@ -160,7 +249,15 @@ class RansacKernels(Kernels):
 
     @Jit.serial
     def rotation(source, target):
-        """Cosine and sine of the rotation between centered points."""
+        """Compute the rotation between centered points.
+
+        Args:
+            source: Points in the first image, rows x, y (float array).
+            target: The same points in the second image (float array).
+
+        Returns:
+            Cosine and sine of the angle.
+        """
         cosine, sine = 0.0, 0.0
         for k in range(source.shape[0]):
             cosine += source[k, 0] * target[k, 0] + source[k, 1] * target[k, 1]
@@ -172,7 +269,17 @@ class RansacKernels(Kernels):
 
     @Jit.serial
     def fit_affine(source, target):
-        """Least squares; the solution of smallest length if the points are on a line."""
+        """Fit an affine transform by least squares.
+
+        If the points are on a line, it is the solution of smallest length.
+
+        Args:
+            source: Points in the first image, rows x, y (float array).
+            target: The same points in the second image (float array).
+
+        Returns:
+            Transform, NaN if there is none (float array, 3 x 3).
+        """
         first, second = RansacKernels.normalization(source), RansacKernels.normalization(target)
         if not (Algebra.is_finite(first) and Algebra.is_finite(second)):
             return np.full((3, 3), np.nan)
@@ -185,7 +292,15 @@ class RansacKernels(Kernels):
 
     @Jit.serial
     def fit_similarity(source, target):
-        """Rotation, and scale from the spread of the points."""
+        """Fit a rotation, a shift, and a scale from the spread of the points.
+
+        Args:
+            source: Points in the first image, rows x, y (float array).
+            target: The same points in the second image (float array).
+
+        Returns:
+            Transform, NaN if there is none (float array, 3 x 3).
+        """
         first, second = RansacKernels.normalization(source), RansacKernels.normalization(target)
         if not (Algebra.is_finite(first) and Algebra.is_finite(second)):
             return np.full((3, 3), np.nan)
@@ -208,9 +323,16 @@ class RansacKernels(Kernels):
 
     @Jit.serial
     def fit_rigid(source, target):
-        """Rotation and shift.
+        """Fit a rotation and a shift.
 
         The points are not normalized: a separate scale for each image would hide a change.
+
+        Args:
+            source: Points in the first image, rows x, y (float array).
+            target: The same points in the second image (float array).
+
+        Returns:
+            Transform, NaN if there is none (float array, 3 x 3).
         """
         x, y = np.mean(source[:, 0]), np.mean(source[:, 1])
         u, v = np.mean(target[:, 0]), np.mean(target[:, 1])
@@ -227,7 +349,16 @@ class RansacKernels(Kernels):
 
     @Jit.serial
     def fit(kind, source, target):
-        """Least-squares fit to all pairs."""
+        """Fit a transform to all pairs.
+
+        Args:
+            kind: Type of the transform (int).
+            source: Points in the first image, rows x, y (float array).
+            target: The same points in the second image (float array).
+
+        Returns:
+            Transform (float array, 3 x 3).
+        """
         if kind == RansacKernels.PROJECTIVE:
             return RansacKernels.fit_projective(source, target)
         if kind == RansacKernels.AFFINE:
@@ -243,6 +374,22 @@ class RansacKernels(Kernels):
 
     @Jit.serial
     def estimate(kind, size, source, target, state, max_trials, limit, confidence):
+        """Estimate a transform robustly.
+
+        Args:
+            kind: Type of the transform (int).
+            size: Point pairs of a sample (int).
+            source: Points in the first image, rows x, y (float array).
+            target: The same points in the second image (float array).
+            state: State of the random numbers, changed in place (uint64 array, 1).
+            max_trials: Largest number of trials (int).
+            limit: Squared error at which a pair is an outlier (float).
+            confidence: Wanted probability of a sample without outliers, from 0 to 1 (float).
+
+        Returns:
+            Transform (float array, 3 x 3), inliers (bool array, points), and whether a transform
+            was found.
+        """
         count = source.shape[0]
         most_skipped = 10 * max_trials
         trial, skipped = 0, 0
@@ -299,6 +446,7 @@ class RansacEstimator(HomographyEstimator):
     def _estimate(
         self, source: np.ndarray, target: np.ndarray, random: RandomStream
     ) -> Homography | None:
+        """See the base class."""
         matrix, is_inlier, is_found = RansacKernels.estimate(
             self._number,
             self.sample_size,

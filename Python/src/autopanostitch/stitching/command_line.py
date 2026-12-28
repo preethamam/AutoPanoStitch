@@ -36,12 +36,16 @@ The settings file is written in YAML; inputs.yaml describes all settings.
 
     @classmethod
     def start(cls) -> NoReturn:
-        """Entry point of the program; ends the process."""
+        """Run the program and end the process."""
         ProcessExit.leave(cls.main())
 
     @classmethod
     def main(cls) -> int:
-        """Run with the arguments of the program; returns 0, 1 (failed sets) or 2 (error)."""
+        """Run with the arguments of the program and print errors.
+
+        Returns:
+            Exit code: 0, 1 (failed sets), 2 (error) or 130 (stopped by the user).
+        """
         for stream in (sys.stdout, sys.stderr):
             stream.reconfigure(errors="replace")  # type: ignore[union-attr]
         try:
@@ -55,7 +59,17 @@ The settings file is written in YAML; inputs.yaml describes all settings.
 
     @classmethod
     def run(cls, arguments: Sequence[str]) -> int:
-        """Run with some arguments; an error raises an exception."""
+        """Run with some arguments.
+
+        Args:
+            arguments: Arguments as described in `USAGE`.
+
+        Returns:
+            Exit code: 0, or 1 if an image set failed.
+
+        Raises:
+            SettingsError: The settings or the arguments are wrong.
+        """
         total = Stopwatch()
         settings, sets, lists = Settings(), "", False
         waiting, others = list(arguments), []
@@ -102,6 +116,11 @@ The settings file is written in YAML; inputs.yaml describes all settings.
 
     @staticmethod
     def _print_devices(pool: DevicePool) -> None:
+        """Print the names and the free memory of the GPUs.
+
+        Args:
+            pool: GPUs that were found.
+        """
         lines = [
             f"GPU {device.index + 1}: {device.name}, {pool.free_memory(device) / 1e9:.1f} GB free\n"
             for device in pool.devices
@@ -111,7 +130,18 @@ The settings file is written in YAML; inputs.yaml describes all settings.
 
     @staticmethod
     def parse_numbers(text: str, most: int) -> list[int]:
-        """Numbers from a text such as ``1,5,8-10``."""
+        """Read the numbers of image sets from a text.
+
+        Args:
+            text: Numbers and ranges such as ``1,5,8-10``.
+            most: Largest allowed number.
+
+        Returns:
+            Numbers in the order of the text.
+
+        Raises:
+            SettingsError: The text has another form, or a number is out of range.
+        """
         numbers: list[int] = []
         for part in text.split(","):
             match = re.fullmatch(r"(\d+)(?:-(\d+))?", part.strip())

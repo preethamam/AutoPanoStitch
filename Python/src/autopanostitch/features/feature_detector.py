@@ -29,11 +29,23 @@ class FeatureDetector(ABC):
     MIN_CONTRAST = 51
 
     def __init__(self, settings: FeaturesSettings) -> None:
+        """Initialize the detector.
+
+        Args:
+            settings: Settings of the features.
+        """
         self._settings = settings
 
     @staticmethod
     def create(settings: FeaturesSettings) -> FeatureDetector:
-        """Detector chosen by the setting ``features.detector``."""
+        """Create the detector chosen by the setting ``features.detector``.
+
+        Args:
+            settings: Settings of the features.
+
+        Returns:
+            Detector.
+        """
         detectors: dict[str, type[FeatureDetector]] = {
             "SIFT": SiftDetector,
             "HARRIS": HarrisDetector,
@@ -46,7 +58,14 @@ class FeatureDetector(ABC):
         return detectors[settings.detector](settings)
 
     def extract(self, image: np.ndarray) -> Features:
-        """Features of an RGB image."""
+        """Find the features of an image.
+
+        Args:
+            image: RGB image (height x width x 3, uint8).
+
+        Returns:
+            Features, without any entries if nothing was found.
+        """
         keypoints, descriptors = self._find(ImageResizer.gray(image))
         if descriptors is None or len(keypoints) == 0:
             return Features()
@@ -55,13 +74,31 @@ class FeatureDetector(ABC):
 
     @abstractmethod
     def _find(self, gray: np.ndarray) -> tuple[Sequence[cv2.KeyPoint], Any]:
-        """Keypoints of a gray image and their descriptors."""
+        """Find the keypoints of an image and describe them.
+
+        Args:
+            gray: Gray image (height x width, uint8).
+
+        Returns:
+            Keypoints, and their descriptors with one row per keypoint or None.
+
+        Raises:
+            RuntimeError: This OpenCV does not contain the detector.
+        """
 
     @staticmethod
     def _describe_with_freak(
         gray: np.ndarray, keypoints: list[cv2.KeyPoint]
     ) -> tuple[Sequence[cv2.KeyPoint], Any]:
-        """FREAK descriptors, which MATLAB uses for corners and BRISK points."""
+        """Compute FREAK descriptors, which MATLAB uses for corners and BRISK points.
+
+        Args:
+            gray: Gray image (height x width, uint8).
+            keypoints: Keypoints with their sizes.
+
+        Returns:
+            Keypoints that could be described, and their descriptors or None.
+        """
         if not keypoints:
             return [], None
         freak = cv2.xfeatures2d.FREAK.create(True, True, 7.0, 4)
@@ -70,18 +107,40 @@ class FeatureDetector(ABC):
 
     @staticmethod
     def _module(name: str) -> Any:
-        """Module with a detector: OpenCV 5 moved some of them to the extra modules."""
+        """Find the module with a detector: OpenCV 5 moved some of them to the extra modules.
+
+        Args:
+            name: Name of the detector.
+
+        Returns:
+            ``cv2`` or ``cv2.xfeatures2d``.
+        """
         return cv2 if hasattr(cv2, name) else cv2.xfeatures2d
 
     @staticmethod
     def _drop_weak(keypoints: Sequence[cv2.KeyPoint]) -> list[cv2.KeyPoint]:
-        """Drop keypoints with less than 10% of the strongest response."""
+        """Drop keypoints with less than 10% of the strongest response.
+
+        Args:
+            keypoints: Keypoints of an image.
+
+        Returns:
+            Remaining keypoints.
+        """
         limit = 0.1 * max((point.response for point in keypoints), default=0.0)
         return [point for point in keypoints if point.response >= limit]
 
     @staticmethod
     def _octaves(gray: np.ndarray, wanted: int) -> int:
-        """Number of octaves that fit into the image, at most `wanted`."""
+        """Compute the number of octaves that fit into the image.
+
+        Args:
+            gray: Gray image (height x width).
+            wanted: Largest number of octaves.
+
+        Returns:
+            Number of octaves.
+        """
         return min(wanted, math.floor(math.log2(min(gray.shape))))
 
 
@@ -89,6 +148,7 @@ class SiftDetector(FeatureDetector):
     """Scale-invariant features, the default."""
 
     def _find(self, gray: np.ndarray) -> tuple[Sequence[cv2.KeyPoint], Any]:
+        """See the base class."""
         settings = self._settings
         layers = settings.layers_in_octave
         # OpenCV divides the contrast threshold by the layers. The precise upscaling is that of
@@ -110,7 +170,14 @@ class HarrisKernels(Kernels):
 
     @Jit.serial
     def products(gray):
-        """Products xx, yy, xy of the gradient."""
+        """Compute the products of the gradient.
+
+        Args:
+            gray: Gray image with at least 3 rows and columns (uint8 array, height x width).
+
+        Returns:
+            Products xx, yy and xy (float32 array, height x width x 3).
+        """
         height, width = gray.shape
         result = np.empty((height, width, 3), np.float32)
         for y in range(height):
@@ -129,7 +196,15 @@ class HarrisKernels(Kernels):
 
     @Jit.serial
     def peaks(metric, limit):
-        """Positions x, y and strength of the local maxima, column by column."""
+        """Find the local maxima, column by column.
+
+        Args:
+            metric: Strength of a corner at each pixel (float32 array, height x width).
+            limit: Smallest strength (float32).
+
+        Returns:
+            List with x, y and strength of each maximum, with fractions of pixels.
+        """
         height, width = metric.shape
         found = []
         for x in range(1, width - 1):
@@ -162,6 +237,7 @@ class HarrisDetector(FeatureDetector):
     """Harris corners found by own code that follows MATLAB, with FREAK descriptors."""
 
     def _find(self, gray: np.ndarray) -> tuple[Sequence[cv2.KeyPoint], Any]:
+        """See the base class."""
         if min(gray.shape) < 3:
             return [], None
         products = cv2.GaussianBlur(
@@ -184,6 +260,7 @@ class FastDetector(FeatureDetector):
     """FAST corners with FREAK descriptors."""
 
     def _find(self, gray: np.ndarray) -> tuple[Sequence[cv2.KeyPoint], Any]:
+        """See the base class."""
         fast = cv2.FastFeatureDetector.create(self.MIN_CONTRAST, True)
         corners = self._drop_weak(fast.detect(gray, None))
         for corner in corners:
@@ -195,6 +272,7 @@ class SurfDetector(FeatureDetector):
     """SURF features. The packages of OpenCV on PyPI do not contain them."""
 
     def _find(self, gray: np.ndarray) -> tuple[Sequence[cv2.KeyPoint], Any]:
+        """See the base class."""
         try:
             surf = cv2.xfeatures2d.SURF.create(1000, 8, 2, False, False)
         except (AttributeError, cv2.error) as error:
@@ -209,6 +287,7 @@ class BriskDetector(FeatureDetector):
     """BRISK points with FREAK descriptors."""
 
     def _find(self, gray: np.ndarray) -> tuple[Sequence[cv2.KeyPoint], Any]:
+        """See the base class."""
         brisk = self._module("BRISK").BRISK.create(self.MIN_CONTRAST, self._octaves(gray, 4))
         points = self._drop_weak(brisk.detect(gray, None))
         for point in points:
@@ -220,6 +299,7 @@ class OrbDetector(FeatureDetector):
     """Oriented FAST points with rotated BRIEF descriptors."""
 
     def _find(self, gray: np.ndarray) -> tuple[Sequence[cv2.KeyPoint], Any]:
+        """See the base class."""
         patch = 31
         fitting = math.floor(math.log(min(gray.shape) / (2 * patch + 1)) / math.log(1.2)) + 1
         if fitting < 1:
@@ -234,6 +314,7 @@ class KazeDetector(FeatureDetector):
     """KAZE features."""
 
     def _find(self, gray: np.ndarray) -> tuple[Sequence[cv2.KeyPoint], Any]:
+        """See the base class."""
         octaves = self._octaves(gray, 3)
         if octaves < 1:
             return [], None

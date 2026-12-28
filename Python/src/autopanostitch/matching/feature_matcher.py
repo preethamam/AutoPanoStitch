@@ -24,7 +24,15 @@ class FeatureMatcher(ABC):
 
     @staticmethod
     def create(settings: Settings, devices: DevicePool) -> FeatureMatcher:
-        """Matcher chosen by the settings group ``matching``."""
+        """Create the matcher chosen by the settings group ``matching``.
+
+        Args:
+            settings: Settings of the program.
+            devices: GPUs that can be used.
+
+        Returns:
+            Matcher.
+        """
         seed = settings.verification.seed
         if not settings.matching.pairwise:
             return GlobalMatcher(settings.matching, seed, devices)
@@ -33,12 +41,26 @@ class FeatureMatcher(ABC):
         return OwnMatcher(settings.matching, seed)
 
     def match(self, images: Sequence[Image]) -> list[ImagePair]:
-        """Matches of all image pairs, in the order of `ImagePair.all`."""
+        """Match the features of all images.
+
+        Args:
+            images: Images with their features.
+
+        Returns:
+            All image pairs with their matches, in the order of `ImagePair.all`.
+        """
         return self._match_pool(DescriptorPool([image.features for image in images]))
 
     @abstractmethod
     def _match_pool(self, pool: DescriptorPool) -> list[ImagePair]:
-        """Matches of the descriptors of all images."""
+        """Match the descriptors of all images.
+
+        Args:
+            pool: Descriptors of all images.
+
+        Returns:
+            All image pairs with their matches, in the order of `ImagePair.all`.
+        """
 
 
 class FilterKernels(Kernels):
@@ -46,7 +68,22 @@ class FilterKernels(Kernels):
 
     @Jit.serial
     def ratio_test(index, distance, image_of, first, max_ratio):
-        """Pair number and both features of each match."""
+        """Keep neighbors that are clearly closer than the next one.
+
+        Neighbors in the image of the feature itself are ignored, and each feature gets at most one
+        match per image.
+
+        Args:
+            index: Neighbors of each descriptor, -1 for none (int32 array, descriptors x k).
+            distance: Distances of the neighbors (float32 array, descriptors x k).
+            image_of: Image of each descriptor (int array).
+            first: First descriptor of each image, and the number of all (int array, images + 1).
+            max_ratio: Largest ratio of the distances of a neighbor and the next one (float).
+
+        Returns:
+            Pair number, feature of image i and feature of image j of each match (int array, matches
+            x 3).
+        """
         count, k = index.shape
         found = np.empty((count * (k - 1), 3), np.int64)
         used = 0
@@ -85,6 +122,13 @@ class GlobalMatcher(FeatureMatcher):
     """
 
     def __init__(self, settings: MatchingSettings, seed: int, devices: DevicePool) -> None:
+        """Initialize the matcher.
+
+        Args:
+            settings: Settings of the matching.
+            seed: Seed of the random numbers.
+            devices: GPUs that can be used.
+        """
         self._k = settings.k
         self._max_ratio = settings.max_ratio
         self._compares_all = settings.brute_force
@@ -93,6 +137,7 @@ class GlobalMatcher(FeatureMatcher):
         self._devices = devices
 
     def _match_pool(self, pool: DescriptorPool) -> list[ImagePair]:
+        """See the base class."""
         pairs = ImagePair.all(pool.images)
         if not pairs or len(pool) == 0:
             return pairs
@@ -109,7 +154,14 @@ class GlobalMatcher(FeatureMatcher):
         return pairs
 
     def search(self, pool: DescriptorPool) -> Neighbors:
-        """Neighbors from FLANN, or exact ones, which come from the GPUs if possible."""
+        """Find the neighbors with FLANN, or exact ones on the GPUs or on the CPU.
+
+        Args:
+            pool: Descriptors of all images.
+
+        Returns:
+            The k nearest descriptors of every descriptor.
+        """
         if not self._compares_all:
             return FlannSearch.search(pool, self._k, self._seed)
         if self._uses_gpu and self._devices:
@@ -128,12 +180,19 @@ class PairwiseMatcher(FeatureMatcher):
     _pairs_in_threads = False
 
     def __init__(self, settings: MatchingSettings, seed: int) -> None:
+        """Initialize the matcher.
+
+        Args:
+            settings: Settings of the matching.
+            seed: Seed of the random numbers.
+        """
         self._max_ratio = settings.max_ratio
         self._threshold = settings.threshold
         self._is_exhaustive = settings.method == "Exhaustive"
         self._seed = seed
 
     def _match_pool(self, pool: DescriptorPool) -> list[ImagePair]:
+        """See the base class."""
         pairs = ImagePair.all(pool.images)
 
         def match(pair: ImagePair) -> None:
@@ -153,7 +212,16 @@ class PairwiseMatcher(FeatureMatcher):
     def _match_pair(
         self, first: np.ndarray, second: np.ndarray, random: RandomStream
     ) -> np.ndarray:
-        """Matches of two images that have features."""
+        """Match two images that have features.
+
+        Args:
+            first: Descriptors of the first image, one per row.
+            second: Descriptors of the second image, one per row.
+            random: Random numbers of this pair.
+
+        Returns:
+            One match per row: feature of the first and of the second image.
+        """
 
 
 class OpenCvMatcher(PairwiseMatcher):
@@ -166,11 +234,19 @@ class OpenCvMatcher(PairwiseMatcher):
     _pairs_in_threads = True
 
     def __init__(self, settings: MatchingSettings, seed: int, devices: DevicePool) -> None:
+        """Initialize the matcher.
+
+        Args:
+            settings: Settings of the matching.
+            seed: Seed of the random numbers.
+            devices: GPUs that can be used.
+        """
         super().__init__(settings, seed)
         self._uses_gpu = settings.use_gpu
         self._devices = devices
 
     def _match_pool(self, pool: DescriptorPool) -> list[ImagePair]:
+        """See the base class."""
         if self._uses_gpu and self._devices and not pool.is_binary and len(pool) > 0:
             from autopanostitch.gpu.gpu_neighbors import GpuNeighbors
 
@@ -186,6 +262,7 @@ class OpenCvMatcher(PairwiseMatcher):
     def _match_pair(
         self, first: np.ndarray, second: np.ndarray, random: RandomStream
     ) -> np.ndarray:
+        """See the base class."""
         # FLANN takes its random numbers from here; every thread has its own state
         cv2.setRNGSeed(1 + random.below(1 << 30))
         found = self._nearest(first, second, 2)
@@ -198,7 +275,16 @@ class OpenCvMatcher(PairwiseMatcher):
         return self._mutual(found, clear, best_of_second)
 
     def _nearest(self, queries: np.ndarray, rows: np.ndarray, count: int) -> NearestPair:
-        """One or two nearest rows of each query."""
+        """Find one or two nearest rows of each query.
+
+        Args:
+            queries: Descriptors, one per row.
+            rows: Descriptors that are searched, one per row.
+            count: Number of neighbors, 1 or 2.
+
+        Returns:
+            Nearest rows; the second distance is infinite if it was not searched.
+        """
         is_binary = rows.dtype == np.uint8
         count = min(count, len(rows))
         if self._is_exhaustive:
@@ -220,13 +306,28 @@ class OpenCvMatcher(PairwiseMatcher):
         return NearestPair(partner, found[:, 0], found[:, 1])
 
     def _limit(self, rows: np.ndarray) -> float:
-        """Largest distance of a match: the threshold in percent of the largest possible one."""
+        """Compute the largest distance of a match.
+
+        Args:
+            rows: Descriptors, one per row.
+
+        Returns:
+            The threshold in percent of the largest possible distance.
+        """
         if rows.dtype == np.uint8:
             return float(np.floor(8 * rows.shape[1] * self._threshold / 100 + 0.5))
         return float(np.float32(4 * self._threshold / 100))  # squared, for unit vectors
 
     def _clear(self, found: NearestPair, limit: float) -> np.ndarray:
-        """Features whose partner is near and clearly closer than the second one."""
+        """Find features whose partner is near and clearly closer than the second one.
+
+        Args:
+            found: Two nearest features of each feature.
+            limit: Largest distance of a match.
+
+        Returns:
+            Flag for each feature.
+        """
         is_near = (found.partner >= 0) & (found.nearest <= limit)
         if self._max_ratio >= 1:
             return is_near
@@ -240,7 +341,16 @@ class OpenCvMatcher(PairwiseMatcher):
 
     @staticmethod
     def _mutual(found: NearestPair, clear: np.ndarray, best_of_second: np.ndarray) -> np.ndarray:
-        """Keep the clear matches whose partner finds them, too."""
+        """Keep the clear matches whose partner finds them, too.
+
+        Args:
+            found: Two nearest features of each feature of the first image.
+            clear: Flag for each feature of the first image.
+            best_of_second: Nearest feature of the first image for each feature of the second one.
+
+        Returns:
+            One match per row: feature of the first and of the second image.
+        """
         here = np.flatnonzero(clear)
         there = found.partner[here]
         matches = np.column_stack([here, there]).astype(np.int32)
@@ -260,12 +370,19 @@ class OwnMatcher(PairwiseMatcher):
     LARGEST_SUBSET = 12000
 
     def __init__(self, settings: MatchingSettings, seed: int) -> None:
+        """Initialize the matcher.
+
+        Args:
+            settings: Settings of the matching.
+            seed: Seed of the random numbers.
+        """
         super().__init__(settings, seed)
         self._search = settings.nearest_neighbor
 
     def _match_pair(
         self, first: np.ndarray, second: np.ndarray, random: RandomStream
     ) -> np.ndarray:
+        """See the base class."""
         if first.dtype == np.uint8:
             return self._keep_unique(self._nearest_bits(first, second), self._max_ratio)
         found = self._nearest_numbers(first, second, random)
@@ -274,6 +391,16 @@ class OwnMatcher(PairwiseMatcher):
     def _nearest_numbers(
         self, first: np.ndarray, second: np.ndarray, random: RandomStream
     ) -> NearestPair:
+        """Find the two nearest features with the method of the settings.
+
+        Args:
+            first: Descriptors of the first image (float32), one per row.
+            second: Descriptors of the second image (float32), one per row.
+            random: Random numbers of this pair.
+
+        Returns:
+            Two nearest features of the second image for each feature of the first one.
+        """
         if not self._is_exhaustive:
             if self._search == "kdtree":
                 return KdTree(second).two_nearest(first)
@@ -291,7 +418,15 @@ class OwnMatcher(PairwiseMatcher):
     def _principal_components(
         cls, first: np.ndarray, second: np.ndarray
     ) -> tuple[np.ndarray, np.ndarray]:
-        """Both sets in the main directions of the second one, with unit length."""
+        """Project both sets on the main directions of the second one.
+
+        Args:
+            first: Descriptors of the first image, one per row.
+            second: Descriptors of the second image, one per row.
+
+        Returns:
+            Both sets with `COMPONENTS` columns and rows of unit length.
+        """
         center = second.mean(axis=0)
         centered = second - center
         _, directions = np.linalg.eigh(centered.T @ centered)
@@ -303,7 +438,15 @@ class OwnMatcher(PairwiseMatcher):
 
     @staticmethod
     def _nearest_bits(first: np.ndarray, second: np.ndarray) -> NearestPair:
-        """Hamming distances in percent."""
+        """Find the two nearest features by their Hamming distances.
+
+        Args:
+            first: Descriptors of the first image (uint8), one per row.
+            second: Descriptors of the second image (uint8), one per row.
+
+        Returns:
+            Two nearest features, with distances in percent of the number of bits.
+        """
         found = ExactSearch.two_nearest(first, second)
         bits = np.float32(8 * first.shape[1])
         is_open = ~np.isfinite(found.second) | (found.second == 0)
@@ -312,7 +455,15 @@ class OwnMatcher(PairwiseMatcher):
         return found
 
     def _keep_unique(self, found: NearestPair, max_ratio: float) -> np.ndarray:
-        """Apply the limits and keep only the closest match of each feature of the second image."""
+        """Apply the limits and keep only the closest match of each feature of the second image.
+
+        Args:
+            found: Two nearest features of each feature of the first image.
+            max_ratio: Largest ratio of both distances.
+
+        Returns:
+            One match per row: feature of the first and of the second image.
+        """
         second = found.second.astype(np.float64)
         is_good = (
             np.isfinite(second)

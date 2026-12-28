@@ -40,7 +40,14 @@ class Box(NamedTuple):
         return self.right - self.left + 1
 
     def common(self, other: Box) -> Box:
-        """The part that two boxes share."""
+        """Find the part that two boxes share.
+
+        Args:
+            other: Other box.
+
+        Returns:
+            Common part, which can be empty.
+        """
         return Box(
             max(self.top, other.top),
             min(self.bottom, other.bottom),
@@ -78,7 +85,14 @@ class Canvas:
         return Box(0, self.size[0] - 1, 0, self.size[1] - 1)
 
     def position(self, rays: np.ndarray) -> np.ndarray:
-        """Canvas positions x, y of rays, not finite if the projection does not show them."""
+        """Compute the canvas positions of rays.
+
+        Args:
+            rays: Rays in the view (... x 3).
+
+        Returns:
+            Positions x, y in pixels (... x 2), not finite if the projection does not show them.
+        """
         at = self.projection.to_surface(rays)
         if self.projection.is_transposed:
             at = at[..., ::-1]
@@ -86,7 +100,16 @@ class Canvas:
         return result
 
     def rays(self, image: int, x: np.ndarray, y: np.ndarray) -> Rays:
-        """Rays through the canvas pixels at the columns x and the rows y, for one image."""
+        """Compute the rays through some canvas pixels for one image.
+
+        Args:
+            image: Index of the image.
+            x: Columns of the canvas.
+            y: Rows of the canvas.
+
+        Returns:
+            Rays for all combinations of the columns and rows.
+        """
         first = self.origin
         if self.projection.centers_frames:
             first = first - self.projection.frame_center(
@@ -103,7 +126,15 @@ class Canvas:
         return not self.projection.centers_frames
 
     def frame(self, image: int, *, feathers: bool = True) -> Frame:
-        """Mapping from the rays to one image."""
+        """Create the mapping from the rays to one image.
+
+        Args:
+            image: Index of the image.
+            feathers: Whether the weight falls to the borders of the image.
+
+        Returns:
+            Mapping for the compiled functions.
+        """
         matrix, size = self.to_image[image], self.image_sizes[image]
         if self.projection.centers_frames:
             # Rays from the center of the image keep the digits that single precision would
@@ -128,6 +159,11 @@ class Coverage:
     MOST = 512  # grid lines
 
     def __init__(self, canvas: Canvas) -> None:
+        """Test which images cover the points of the grid.
+
+        Args:
+            canvas: Canvas of the panorama.
+        """
         self._size = canvas.size
         self._y, self._x = (self._grid(length) for length in canvas.size)
         self._step_x = float(np.diff(self._x).max(initial=0))
@@ -145,15 +181,30 @@ class Coverage:
 
     @classmethod
     def _grid(cls, length: int) -> np.ndarray:
+        """Spread grid lines over one side of the canvas.
+
+        Args:
+            length: Length of the side in pixels.
+
+        Returns:
+            Positions of the lines in pixels, at most `MOST`.
+        """
         count = min(length, cls.MOST)
         step = (length - 1) / max(count - 1, 1)
         result: np.ndarray = np.floor(np.arange(count) * step + 0.5)
         return result
 
     def boxes(self, area: Box) -> list[Box]:
-        """The part of `area` that each image covers.
+        """Find the part of an area that each image covers.
 
-        The grid may miss nothing that is larger than a cell.
+        The boxes are up to one grid cell too large. The grid may miss nothing that is larger than a
+        cell.
+
+        Args:
+            area: Part of the canvas.
+
+        Returns:
+            One box per image, empty if the image does not cover the area.
         """
         columns = self._range(self._x, area.left - self._step_x, area.right + self._step_x)
         rows = self._range(self._y, area.top - self._step_y, area.bottom + self._step_y)
@@ -175,16 +226,34 @@ class Coverage:
         return result
 
     def footprints(self) -> np.ndarray:
-        """Canvas pixels that each image covers, roughly."""
+        """Estimate the canvas pixels that each image covers.
+
+        Returns:
+            Number of pixels of each image.
+        """
         result: np.ndarray = self._mask.mean(axis=(1, 2)) * self._size[0] * self._size[1]
         return result
 
     def work(self) -> float:
-        """Pixels of all images on the canvas, roughly."""
+        """Estimate the pixels of all images on the canvas.
+
+        Returns:
+            Number of pixels; common parts count several times.
+        """
         return float(self.footprints().sum())
 
     @staticmethod
     def _range(positions: np.ndarray, low: float, high: float) -> slice:
+        """Find the grid lines in a range.
+
+        Args:
+            positions: Positions of the lines in increasing order.
+            low: Smallest position.
+            high: Largest position.
+
+        Returns:
+            Index of these lines.
+        """
         first = np.searchsorted(positions, low, side="left")
         return slice(int(first), int(np.searchsorted(positions, high, side="right")))
 
@@ -193,6 +262,13 @@ class CanvasLayer:
     """One image drawn on a reduced copy of the canvas."""
 
     def __init__(self, box: Box, colors: np.ndarray, mask: np.ndarray) -> None:
+        """Initialize the layer.
+
+        Args:
+            box: Rows and columns of the reduced canvas.
+            colors: Colors (height x width x 3, float32).
+            mask: Pixels that the image covers (height x width).
+        """
         #: Rows and columns of the reduced canvas.
         self.box = box
         #: Row, column and channel; single precision.
@@ -212,10 +288,21 @@ class CanvasLayer:
         to_unit: float = 1,
         extends: bool = False,
     ) -> CanvasLayer:
-        """Draw an image at the canvas columns x and rows y, which belong to the box.
+        """Draw an image at some canvas pixels.
 
-        `pixels` can be a reduced copy of the image. `to_unit` is a factor for the values. With
-        `extends` the colors continue outside of the image.
+        Args:
+            pixels: Colors of the image, or of a reduced copy.
+            canvas: Canvas of the panorama.
+            image: Index of the image.
+            box: Rows and columns of the reduced canvas.
+            x: Canvas column for each column of the box.
+            y: Canvas row for each row of the box.
+            gains: Factor for each color; None: 1.
+            to_unit: Factor for the values of the pixels.
+            extends: Whether the colors continue outside of the image.
+
+        Returns:
+            Layer.
         """
         colors, mask = PixelKernels.draw(
             pixels,
@@ -230,7 +317,14 @@ class CanvasLayer:
         return cls(box, colors, mask)
 
     def part(self, box: Box) -> tuple[slice, slice]:
-        """Index of a part of the canvas in the arrays of this layer."""
+        """Find a part of the reduced canvas in the arrays of this layer.
+
+        Args:
+            box: Rows and columns of the reduced canvas.
+
+        Returns:
+            Index of the rows and columns.
+        """
         rows = slice(box.top - self.box.top, box.bottom - self.box.top + 1)
         return rows, slice(box.left - self.box.left, box.right - self.box.left + 1)
 
@@ -238,7 +332,15 @@ class CanvasLayer:
     def pairs(
         layers: Sequence[CanvasLayer | None], first: int
     ) -> list[tuple[int, CanvasLayer, Box]]:
-        """All later layers that share pixels with a layer, and the common part."""
+        """Find all later layers that share pixels with a layer.
+
+        Args:
+            layers: Layers; None for images without pixels.
+            first: Index of the layer.
+
+        Returns:
+            Index, layer and common box of each one.
+        """
         layer = layers[first]
         result = []
         for number in range(first + 1, len(layers)):

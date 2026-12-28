@@ -28,10 +28,21 @@ class GridCut(Kernels):
 
     @Jit.serial
     def measure(capacity, distance, reached, used, ends, offset):
-        """Exact number of steps from each pixel to the second group.
+        """Compute the exact number of steps from each pixel to the second group.
 
-        `reached` has the pixels with a distance, `used` of them; the others are `far` away.
-        Returns the new number.
+        Pixels that cannot reach it get the number of all pixels as their distance.
+
+        Args:
+            capacity: What can still flow in each direction (int32 array, pixels x 4).
+            distance: Distances, changed in place (int32 array, pixels).
+            reached: Pixels with a distance, those of the second group first; changed in place
+                (int32 array, pixels).
+            used: How many pixels of `reached` have a distance before the call (int).
+            ends: Number of pixels of the second group (int).
+            offset: Index step to the neighbor in each direction (int array, 4).
+
+        Returns:
+            How many pixels of `reached` have a distance now.
         """
         far = distance.size
         for k in range(used):
@@ -53,11 +64,16 @@ class GridCut(Kernels):
 
     @Jit.serial
     def solve(capacity, side, width):
-        """Cut the grid; at the start `side` has the pixels whose side is fixed.
+        """Cut the grid.
 
-        The outermost rows and columns must be empty and without capacity, so that every
-        neighbor of a pixel exists. At the end `side` is `SECOND` for the pixels of the second
-        side; all others belong to the first one. The capacities change.
+        The outermost rows and columns must be empty and without capacity, so that every neighbor of
+        a pixel exists.
+
+        Args:
+            capacity: What can flow in each direction, changed in place (int32 array, pixels x 4).
+            side: At the start, the pixels whose side is fixed. At the end it is `SECOND` for the
+                pixels of the second side; all others belong to the first one (uint8 array, pixels).
+            width: Number of columns with the empty border (int).
         """
         size = side.size
         far = size

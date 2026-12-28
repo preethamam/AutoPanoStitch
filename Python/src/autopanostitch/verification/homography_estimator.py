@@ -32,7 +32,18 @@ class TrialKernels(Kernels):
 
     @Jit.serial
     def needed(inliers, count, sample_size, confidence, most):
-        """Trials after which a better transform is unlikely."""
+        """Compute the number of trials after which a better transform is unlikely.
+
+        Args:
+            inliers: Number of inliers of the best transform so far (int).
+            count: Number of point pairs (int).
+            sample_size: Point pairs of a sample (int).
+            confidence: Wanted probability of a sample without outliers, from 0 to 1 (float).
+            most: Largest number of trials (int).
+
+        Returns:
+            Number of trials (int).
+        """
         all_good = (inliers / count) ** sample_size
         # 1 - all_good would be 1, and its logarithm 0
         if all_good < 2.0**-52:
@@ -58,6 +69,12 @@ class HomographyEstimator(ABC):
     }
 
     def __init__(self, settings: VerificationSettings, kind: str = "projective") -> None:
+        """Initialize the estimator.
+
+        Args:
+            settings: Settings of the verification.
+            kind: Type of the transform, a key of `SAMPLE_SIZES`.
+        """
         self._kind = kind
         self._max_trials = min(settings.max_trials, 1 << 31)
         self._max_distance = settings.max_distance
@@ -65,7 +82,15 @@ class HomographyEstimator(ABC):
 
     @staticmethod
     def create(settings: VerificationSettings, kind: str = "projective") -> HomographyEstimator:
-        """Estimator chosen by the settings."""
+        """Create the estimator chosen by the settings.
+
+        Args:
+            settings: Settings of the verification.
+            kind: Type of the transform, a key of `SAMPLE_SIZES`.
+
+        Returns:
+            Estimator.
+        """
         from .mlesac_estimator import MlesacEstimator
         from .opencv_estimator import OpenCvEstimator
         from .ransac_estimator import RansacEstimator
@@ -89,7 +114,16 @@ class HomographyEstimator(ABC):
     def estimate(
         self, source: np.ndarray, target: np.ndarray, random: RandomStream
     ) -> Homography | None:
-        """Transform from `source` to `target` (rows x, y), or None if there is none."""
+        """Estimate the transform between matched points.
+
+        Args:
+            source: Points in the first image, rows x, y.
+            target: The same points in the second image, rows x, y.
+            random: Random numbers for the samples.
+
+        Returns:
+            Transform from `source` to `target`, or None if there is none.
+        """
         if len(source) < self.sample_size:
             return None
         source = np.ascontiguousarray(source, np.float64)
@@ -100,4 +134,13 @@ class HomographyEstimator(ABC):
     def _estimate(
         self, source: np.ndarray, target: np.ndarray, random: RandomStream
     ) -> Homography | None:
-        """The same for enough points."""
+        """Estimate the transform from enough points.
+
+        Args:
+            source: Points in the first image, rows x, y (float64).
+            target: The same points in the second image, rows x, y (float64).
+            random: Random numbers for the samples.
+
+        Returns:
+            Transform from `source` to `target`, or None if there is none.
+        """

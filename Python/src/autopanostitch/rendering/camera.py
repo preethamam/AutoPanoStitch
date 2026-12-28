@@ -26,14 +26,30 @@ class Camera:
 
     @classmethod
     def from_focal(cls, focal: float, size: Size, rotation: np.ndarray | None = None) -> Camera:
-        """Camera with a focal length in pixels and the principal point in the image center."""
+        """Create a camera with the principal point in the image center.
+
+        Args:
+            focal: Focal length in pixels.
+            size: Height and width of the image in pixels.
+            rotation: Rotation from the world to the camera (3 x 3); None: not rotated.
+
+        Returns:
+            Camera.
+        """
         x, y = cls.principal_point(size)
         intrinsics = np.array([[focal, 0, x], [0, focal, y], [0, 0, 1]], np.float64)
         return cls(intrinsics, np.eye(3) if rotation is None else rotation)
 
     @staticmethod
     def principal_point(size: Size) -> tuple[float, float]:
-        """Principal point x, y of an image, the same as in the MATLAB version."""
+        """Compute the principal point of an image, the same as in the MATLAB version.
+
+        Args:
+            size: Height and width of the image in pixels.
+
+        Returns:
+            Position x, y in pixels.
+        """
         return size[1] / 2 - 1, size[0] / 2 - 1
 
     @property
@@ -47,7 +63,15 @@ class Camera:
         return bool(self.flat_motion)
 
     def with_focal(self, focal: float, rotation: np.ndarray) -> Camera:
-        """The same camera with another focal length and rotation."""
+        """Copy the camera with another focal length and rotation.
+
+        Args:
+            focal: Focal length in pixels.
+            rotation: Rotation from the world to the camera (3 x 3).
+
+        Returns:
+            New camera.
+        """
         intrinsics = self.intrinsics.copy()
         intrinsics[0, 0] = intrinsics[1, 1] = focal
         return Camera(intrinsics, rotation, self.plane_homography, self.flat_motion)
@@ -56,9 +80,16 @@ class Camera:
     def scaled(
         cameras: Sequence[Camera], reference: int, before: Sequence[Size], after: Sequence[Size]
     ) -> list[Camera]:
-        """The same cameras for images of another size.
+        """Adapt cameras to images of another size.
 
-        `reference` is the image that defines the plane of a flat scene.
+        Args:
+            cameras: Cameras of the images.
+            reference: Index of the image that defines the plane of a flat scene.
+            before: Height and width of each image for which the cameras were found.
+            after: Height and width of each image that will be used.
+
+        Returns:
+            New cameras.
         """
 
         def scaling(k: int) -> np.ndarray:
@@ -99,7 +130,14 @@ class Panorama:
         return bool(self.cameras) and self.cameras[0].is_planar
 
     def motion(self, requested: str) -> str:
-        """The setting ``panorama.cameraMotion``, or the detected motion for ``auto``."""
+        """Find the name of the camera motion.
+
+        Args:
+            requested: Value of the setting ``panorama.cameraMotion``.
+
+        Returns:
+            The setting, or the detected motion for ``auto``.
+        """
         if requested != "auto":
             return requested
         return self.cameras[0].flat_motion if self.is_planar else "rotating"

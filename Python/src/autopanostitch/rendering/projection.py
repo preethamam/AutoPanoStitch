@@ -51,7 +51,15 @@ class RenderOptions:
 
     @classmethod
     def of(cls, settings: Settings, focal: float) -> RenderOptions:
-        """The settings of the user; `focal` is the focal length of the reference image."""
+        """Take over the settings of the user.
+
+        Args:
+            settings: Settings of the program.
+            focal: Focal length of the reference image in pixels, which becomes the resolution.
+
+        Returns:
+            Options.
+        """
         return cls(focal, settings.panorama, settings.gains, settings.blending)
 
 
@@ -80,6 +88,15 @@ class Projection(ABC):
     centers_frames: ClassVar[bool] = False
 
     def __init__(self, name: str, *, is_transposed: bool, is_stretched: bool) -> None:
+        """Initialize the projection.
+
+        Args:
+            name: Name as in the setting ``panorama.projection``.
+            is_transposed: Whether the axis of the surface is horizontal, so that right and down are
+                swapped.
+            is_stretched: Whether images are strongly stretched, so that the canvas needs a size
+                limit.
+        """
         #: Name as in the setting ``panorama.projection``.
         self.name = name
         #: The axis of the surface is horizontal; right and down are swapped.
@@ -89,13 +106,27 @@ class Projection(ABC):
 
     @classmethod
     def names(cls) -> list[str]:
-        """All names, for the setting ``all``."""
+        """List the names of all projections, for the setting ``all``.
+
+        Returns:
+            Names.
+        """
         names = PanoramaSettings.projection.names
         return [name for name in names if name not in ("auto", "all")]
 
     @classmethod
     def create(cls, name: str) -> Projection:
-        """Projection with one of `names`."""
+        """Create a projection.
+
+        Args:
+            name: One of `names`.
+
+        Returns:
+            Projection.
+
+        Raises:
+            ValueError: The name is unknown.
+        """
         from .disk_projections import Fisheye, Orthographic
         from .plane_projections import Planar, Stereographic, StereographicDown
         from .turn_projections import Cylindrical, Mercator, Spherical, Vedutismo
@@ -128,14 +159,28 @@ class Projection(ABC):
 
     @classmethod
     def create_flat(cls) -> Projection:
-        """The plane of a flat scan."""
+        """Create the plane of a flat scan.
+
+        Returns:
+            Projection.
+        """
         from .plane_projections import FlatScan
 
         return FlatScan()
 
     @classmethod
     def choose(cls, rig: CameraRig, log: MessageLog) -> Projection:
-        """Planar if no image is stretched more than 2 times, else cylindrical or spherical."""
+        """Choose the first projection that stretches no image more than 2 times.
+
+        The order is planar, cylindrical and spherical.
+
+        Args:
+            rig: Cameras of the panorama.
+            log: Receives the messages.
+
+        Returns:
+            Projection.
+        """
         limit = math.pi / 4  # a plane or a cylinder stretches 2 times there
         bounds = rig.with_seam_in_gap().bounds()
         width, height = bounds.azimuth_high - bounds.azimuth_low, bounds.high - bounds.low
@@ -152,26 +197,69 @@ class Projection(ABC):
 
     @abstractmethod
     def to_surface(self, rays: np.ndarray) -> np.ndarray:
-        """Surface positions x, y of rays in the view, NaN if the surface does not show them."""
+        """Compute the surface positions of rays.
+
+        Args:
+            rays: Rays in the view (... x 3).
+
+        Returns:
+            Positions x, y (... x 2), NaN if the surface does not show a ray.
+        """
 
     @abstractmethod
     def rays(self, a: np.ndarray, b: np.ndarray) -> Rays:
-        """Rays for all combinations of the surface positions a and b."""
+        """Compute the rays for all combinations of two surface coordinates.
+
+        Args:
+            a: First coordinates.
+            b: Second coordinates.
+
+        Returns:
+            Rays with one row for each entry of `b` and one column for each entry of `a`.
+        """
 
     @abstractmethod
     def _arrange(
         self, rig: CameraRig, reference: int, options: RenderOptions, log: MessageLog
     ) -> Layout:
-        """View and limits for some cameras."""
+        """Choose the view and the limits of the canvas.
+
+        Args:
+            rig: Cameras of the panorama.
+            reference: Index of the reference image.
+            options: Settings of the rendering.
+            log: Receives the messages.
+
+        Returns:
+            Layout.
+        """
 
     def frame_center(self, to_image: np.ndarray, size: Size) -> np.ndarray:
-        """Surface position at which the rays of one image start."""
+        """Find the surface position at which the rays of one image start.
+
+        Args:
+            to_image: Mapping from rays to pixels (3 x 3).
+            size: Height and width of the image in pixels.
+
+        Returns:
+            Position x, y; 0 unless `centers_frames` is set.
+        """
         return np.zeros(2)
 
     def create_canvas(
         self, rig: CameraRig, reference: int, options: RenderOptions, log: MessageLog
     ) -> Canvas:
-        """Tight canvas for some cameras."""
+        """Create a tight canvas for some cameras.
+
+        Args:
+            rig: Cameras of the panorama.
+            reference: Index of the reference image.
+            options: Settings of the rendering.
+            log: Receives the messages.
+
+        Returns:
+            Canvas.
+        """
         layout = self._arrange(rig, reference, options, log)
         low, high = layout.low, layout.high
         if self.is_transposed:
@@ -196,7 +284,18 @@ class Projection(ABC):
         hidden_part: str,
         log: MessageLog,
     ) -> tuple[np.ndarray, np.ndarray]:
-        """Limits of all images, cut at the largest coordinates that make sense."""
+        """Compute the limits of all images, cut at the largest coordinates that make sense.
+
+        Args:
+            rig: Cameras of the panorama.
+            view: Rotation from the world to the view (3 x 3).
+            largest: Largest absolute coordinates x, y.
+            hidden_part: Description of what lies beyond them, for the warning.
+            log: Receives the messages.
+
+        Returns:
+            Smallest and largest coordinates x, y.
+        """
         at = self.to_surface(rig.rays(self.EDGE_POINTS).reshape(-1, 3) @ view.T)
         with np.errstate(invalid="ignore"):
             shown = (np.abs(at) <= largest).all(axis=1).mean()
@@ -212,4 +311,10 @@ class Projection(ABC):
         return -largest, largest  # nothing visible
 
     def _warn_hidden(self, hidden_part: str, log: MessageLog) -> None:
+        """Warn that the projection does not show parts of the images.
+
+        Args:
+            hidden_part: Description of these parts.
+            log: Receives the messages.
+        """
         log.warn(f"The {self.name} projection does not show parts of the images ({hidden_part}).")

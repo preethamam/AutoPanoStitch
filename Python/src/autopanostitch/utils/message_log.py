@@ -14,25 +14,45 @@ class MessageLog:
     """
 
     def __init__(self, sink: Callable[[str], None] | None = None) -> None:
-        """Keep the messages for `text`, or pass every message to `sink` instead."""
+        """Initialize an empty log.
+
+        Args:
+            sink: Receives every message at once; if None, the messages are kept for `text`.
+        """
         self._sink = sink
         self._parts: list[str] = []
         self._lock = threading.Lock()
 
     def add(self, text: str) -> None:
-        """Add one line."""
+        """Add one line.
+
+        Args:
+            text: Line without the line break.
+        """
         self.write(text + "\n")
 
     def warn(self, text: str) -> None:
-        """Add a line that starts with "Warning: "."""
+        """Add a line that starts with "Warning: ".
+
+        Args:
+            text: Line without the line break.
+        """
         self.write(f"Warning: {text}\n")
 
     def append(self, other: MessageLog) -> None:
-        """Add the messages of another log."""
+        """Add the messages of another log.
+
+        Args:
+            other: Log that keeps its messages.
+        """
         self.write(other.text)
 
     def write(self, text: str) -> None:
-        """Add text as it is."""
+        """Add text as it is.
+
+        Args:
+            text: Text with its line breaks.
+        """
         with self._lock:
             if self._sink is not None:
                 self._sink(text)
@@ -50,6 +70,7 @@ class Stopwatch:
     """Seconds since it was made."""
 
     def __init__(self) -> None:
+        """Start the watch."""
         self._start = time.perf_counter()
 
     @property

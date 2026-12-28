@@ -18,7 +18,14 @@ class ExifReader:
 
     @classmethod
     def jpeg_orientation(cls, data: bytes) -> int:
-        """Orientation 1 to 8; 1 (upright) if the file has none."""
+        """Find the orientation of a JPEG file.
+
+        Args:
+            data: Content of the file.
+
+        Returns:
+            Orientation from 1 to 8, 1 (upright) if the file has none.
+        """
         at = 2
         while at + 4 <= len(data) and data[at] == 0xFF:
             marker = data[at + 1]
@@ -38,6 +45,14 @@ class ExifReader:
 
     @staticmethod
     def _orientation(block: bytes) -> int:
+        """Find the orientation in an EXIF block.
+
+        Args:
+            block: Block from its byte order on.
+
+        Returns:
+            Orientation from 1 to 8, 1 (upright) if the block has none.
+        """
         order: str = "little" if block[:2] == b"II" else "big"
 
         def number(at: int, size: int) -> int:
@@ -62,15 +77,37 @@ class ImageFile:
     EXTENSIONS: ClassVar[set[str]] = {".jpg", ".jpeg", ".png", ".tif", ".tiff"}
 
     def __init__(self, path: Path) -> None:
+        """Initialize the file without opening it.
+
+        Args:
+            path: Path of the file.
+        """
         self.path = path
 
     @classmethod
     def is_supported(cls, path: Path) -> bool:
-        """Whether the extension is that of a supported format."""
+        """Check whether the extension is that of a supported format.
+
+        Args:
+            path: Path of the file.
+
+        Returns:
+            True for JPEG, PNG and TIFF files.
+        """
         return path.suffix.lower() in cls.EXTENSIONS
 
     def read(self, auto_orientation: bool = True) -> np.ndarray:
-        """RGB image of bytes, turned upright with its EXIF data if wanted."""
+        """Read the image.
+
+        Args:
+            auto_orientation: Whether to turn the image upright with its EXIF data.
+
+        Returns:
+            RGB image (height x width x 3, uint8).
+
+        Raises:
+            ImageFileError: The file is missing, damaged or has another format.
+        """
         try:
             data = self.path.read_bytes()
         except OSError:
@@ -95,7 +132,15 @@ class ImageFile:
 
     @staticmethod
     def upright(image: np.ndarray, orientation: int) -> np.ndarray:
-        """Undo one of the eight orientations of EXIF."""
+        """Undo one of the eight orientations of EXIF.
+
+        Args:
+            image: Image as it is stored.
+            orientation: Orientation from 1 to 8; other numbers change nothing.
+
+        Returns:
+            Upright image.
+        """
         if not 2 <= orientation <= 8:
             return image
         if orientation in (2, 3, 7, 8):
@@ -108,7 +153,16 @@ class ImageFile:
 
     @staticmethod
     def _flags() -> int:
+        """Return the flags of OpenCV that ignore the orientation."""
         return cv2.IMREAD_COLOR | cv2.IMREAD_IGNORE_ORIENTATION
 
     def _fail(self, reason: str) -> NoReturn:
+        """Report that the image cannot be read.
+
+        Args:
+            reason: End of the message.
+
+        Raises:
+            ImageFileError: In any case.
+        """
         raise ImageFileError(f"Cannot read the image {self.path}: {reason}")

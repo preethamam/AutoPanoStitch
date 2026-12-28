@@ -21,7 +21,14 @@ class BundleAdjuster(ABC):
 
     @staticmethod
     def create(settings: Settings) -> BundleAdjuster:
-        """Adjuster chosen by the setting ``panorama.cameraMotion``."""
+        """Create the adjuster chosen by the setting ``panorama.cameraMotion``.
+
+        Args:
+            settings: Settings of the program.
+
+        Returns:
+            Adjuster for rotating cameras or for flat scenes.
+        """
         from .flat_adjuster import FlatAdjuster
         from .rotating_adjuster import RotatingAdjuster
 
@@ -34,7 +41,16 @@ class BundleAdjuster(ABC):
     def adjust(
         self, links: Sequence[LinkedPoints], sizes: Sequence[Size], log: MessageLog
     ) -> tuple[list[Camera], int]:
-        """Cameras and reference image of one panorama."""
+        """Find the cameras of one panorama.
+
+        Args:
+            links: Matched points of the linked image pairs, numbered within the panorama.
+            sizes: Height and width of each image in pixels.
+            log: Receives the messages.
+
+        Returns:
+            One camera per image, and the index of the reference image.
+        """
 
     def adjust_all(
         self,
@@ -43,7 +59,19 @@ class BundleAdjuster(ABC):
         components: Sequence[int],
         log: MessageLog,
     ) -> list[Panorama]:
-        """All panoramas of an image set; images without links are left out."""
+        """Find the cameras of all panoramas of an image set.
+
+        Images without links are left out.
+
+        Args:
+            images: All images of the set.
+            links: Accepted image pairs.
+            components: Number of the panorama of each image, from 0.
+            log: Receives the messages.
+
+        Returns:
+            One panorama for each component with at least two images.
+        """
         if not links:
             log.warn("No images matched.")
         count = max(components, default=-1) + 1
@@ -73,5 +101,12 @@ class BundleAdjuster(ABC):
 
     @staticmethod
     def best_connected(counts: np.ndarray) -> int:
-        """Image with the most matches."""
+        """Find the image with the most matches.
+
+        Args:
+            counts: Number of matches between every two images (images x images).
+
+        Returns:
+            Index of the image.
+        """
         return int(counts.sum(axis=0).argmax())

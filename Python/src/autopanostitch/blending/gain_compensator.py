@@ -17,9 +17,22 @@ class GainKernels(Kernels):
 
     @Jit.serial
     def compare(colors_a, mask_a, box_a, colors_b, mask_b, box_b, common):
-        """Number of common pixels, and the sums of their colors in both images.
+        """Add up the colors of the common pixels of two images.
 
         The boxes are the positions of the images and of their common part on the canvas.
+
+        Args:
+            colors_a: Colors of the first image (float32 array, height x width x 3).
+            mask_a: Pixels that the first image covers (bool array, height x width).
+            box_a: Position of the first image (Box).
+            colors_b: Colors of the second image (float32 array, height x width x 3).
+            mask_b: Pixels that the second image covers (bool array, height x width).
+            box_b: Position of the second image (Box).
+            common: Common part of both boxes (Box).
+
+        Returns:
+            Number of common pixels, then the sums of the three colors in the first and in the
+            second image (float array, 7).
         """
         sums = np.zeros(7)
         for y in range(common.top, common.bottom + 1):
@@ -41,13 +54,27 @@ class GainCompensator:
     MOST_PIXELS = 4e6
 
     def __init__(self, settings: GainsSettings) -> None:
+        """Initialize the compensator.
+
+        Args:
+            settings: Settings of the gains.
+        """
         self._sigma_n = settings.sigma_n
         self._sigma_g = settings.sigma_g
 
     def compute(
         self, images: Sequence[np.ndarray], canvas: Canvas, coverage: Coverage
     ) -> np.ndarray:
-        """One row per image; images without an overlap keep the gain 1."""
+        """Compute the gains of all images.
+
+        Args:
+            images: Colors of each image (height x width x 3, uint8).
+            canvas: Canvas of the panorama.
+            coverage: Parts of the canvas that the images cover.
+
+        Returns:
+            One row per image and one column per color; images without an overlap keep the gain 1.
+        """
         layers = self._layers(images, canvas, coverage)
         count = len(images)
 
@@ -85,7 +112,16 @@ class GainCompensator:
     def _layers(
         self, images: Sequence[np.ndarray], canvas: Canvas, coverage: Coverage
     ) -> list[CanvasLayer | None]:
-        """The images at every 4th canvas pixel, or fewer on very large canvases."""
+        """Draw the images at every 4th canvas pixel, or fewer on very large canvases.
+
+        Args:
+            images: Colors of each image (height x width x 3, uint8).
+            canvas: Canvas of the panorama.
+            coverage: Parts of the canvas that the images cover.
+
+        Returns:
+            One layer per image, None if the image covers no such pixel.
+        """
         stride = max(4, math.ceil(math.sqrt(math.prod(canvas.size) / self.MOST_PIXELS)))
         boxes = coverage.boxes(canvas.box)
 

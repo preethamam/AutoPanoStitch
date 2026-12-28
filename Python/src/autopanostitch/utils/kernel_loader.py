@@ -50,10 +50,20 @@ class KernelLoader:
 
     @staticmethod
     def _file() -> Path:
+        """Locate the list of the functions.
+
+        Returns:
+            Path of the file, which may not exist.
+        """
         return Runtime.cache_folder() / "functions.pickle"
 
     @classmethod
     def _read(cls) -> dict[str, list[Any]]:
+        """Read the list of the functions.
+
+        Returns:
+            Types of the arguments for each function; empty if the file is missing or damaged.
+        """
         try:
             found: dict[str, list[Any]] = pickle.loads(cls._file().read_bytes())
         except Exception:  # missing or damaged: Numba loads the functions when they are called
@@ -62,6 +72,11 @@ class KernelLoader:
 
     @staticmethod
     def _functions() -> Iterator[tuple[str, Dispatcher]]:
+        """Find the compiled functions of all classes derived from `Kernels`.
+
+        Yields:
+            Full name of a function, and the function.
+        """
         classes = Kernels.__subclasses__()
         for group in classes:
             classes.extend(group.__subclasses__())
@@ -71,6 +86,7 @@ class KernelLoader:
 
     @classmethod
     def _load(cls) -> None:
+        """Load SciPy and all listed functions; this runs in the background."""
         listed = cls._read()
         # The seams need this library, which takes a third of a second as well
         importlib.import_module("scipy.sparse.linalg")

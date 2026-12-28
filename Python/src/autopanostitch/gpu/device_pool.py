@@ -36,6 +36,13 @@ class DevicePool:
     """
 
     def __init__(self, max_devices: int, first: int = 0, users: int = 1) -> None:
+        """Initialize the pool without starting the GPUs.
+
+        Args:
+            max_devices: Largest number of GPUs, 0 to use none.
+            first: Number of the GPU that this process prefers.
+            users: Number of processes that share each GPU.
+        """
         self.users = max(users, 1)
         #: Called once with the pool when the GPUs are found.
         self.when_found: Callable[[DevicePool], None] | None = None
@@ -61,6 +68,7 @@ class DevicePool:
         return self._devices
 
     def _start(self) -> None:
+        """Find the GPUs and report them; this runs in the background."""
         if self._most > 0 and self.is_available():
             found = self._find(self._most)
             first = self._first % max(len(found), 1)
@@ -69,15 +77,27 @@ class DevicePool:
             self.when_found(self)
 
     def __len__(self) -> int:
+        """Return the number of GPUs that work."""
         return len(self.devices)
 
     @staticmethod
     def is_available() -> bool:
-        """Whether CuPy is installed."""
+        """Check whether CuPy is installed.
+
+        Returns:
+            True if it can be imported.
+        """
         return importlib.util.find_spec("cupy") is not None
 
     def free_memory(self, device: Device) -> int:
-        """Bytes that this process can use on a GPU, including those it keeps for later."""
+        """Measure the memory that this process can use on a GPU.
+
+        Args:
+            device: GPU.
+
+        Returns:
+            Bytes, including those that CuPy keeps for later.
+        """
         import cupy
 
         with cupy.cuda.Device(device.index) as gpu:
@@ -87,6 +107,14 @@ class DevicePool:
 
     @classmethod
     def _find(cls, most: int) -> list[Device]:
+        """Find the GPUs that work and warn about the others.
+
+        Args:
+            most: Largest number of GPUs.
+
+        Returns:
+            GPUs in the order of CUDA.
+        """
         try:
             import cupy
 
@@ -115,6 +143,11 @@ class GpuProgram:
     _lock: ClassVar[threading.Lock] = threading.Lock()
 
     def __init__(self, name: str) -> None:
+        """Compile a program for the current GPU.
+
+        Args:
+            name: Name of the ``.cu`` file without its extension.
+        """
         import cupy
 
         source = (Path(__file__).parent / f"{name}.cu").read_text(encoding="utf-8")
@@ -124,14 +157,29 @@ class GpuProgram:
 
     @classmethod
     def on(cls, index: int, name: str) -> GpuProgram:
-        """Program of a GPU, which must be the current one. It is compiled once."""
+        """Get a program for a GPU. It is compiled once.
+
+        Args:
+            index: Number of the GPU, which must be the current one.
+            name: Name of the ``.cu`` file without its extension.
+
+        Returns:
+            Program.
+        """
         with cls._lock:
             if (index, name) not in cls._programs:
                 cls._programs[index, name] = cls(name)
             return cls._programs[index, name]
 
     def run(self, name: str, grid: tuple[int, ...], block: tuple[int, ...], *values: Any) -> None:
-        """Start a kernel with a grid of blocks of threads."""
+        """Start a kernel.
+
+        Args:
+            name: Name of the kernel.
+            grid: Number of blocks along each axis.
+            block: Number of threads of a block along each axis.
+            *values: Arguments of the kernel.
+        """
         function = self._functions.get(name)
         if function is None:
             function = self._functions[name] = self._module.get_function(name)
@@ -139,7 +187,14 @@ class GpuProgram:
 
     @classmethod
     def is_working(cls, index: int) -> bool:
-        """Run a small kernel on the current GPU and check its result."""
+        """Run a small kernel on the current GPU and check its result.
+
+        Args:
+            index: Number of the current GPU.
+
+        Returns:
+            True if the result is correct.
+        """
         import cupy
 
         values = cupy.zeros(1000, cupy.int32)

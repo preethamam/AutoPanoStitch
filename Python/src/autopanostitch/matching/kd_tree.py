@@ -22,7 +22,15 @@ class KdTreeKernels(Kernels):
 
     @Jit.serial
     def widest_dimension(points, rows):
-        """The largest variance of up to 100 rows."""
+        """Find the dimension with the largest variance of up to 100 rows.
+
+        Args:
+            points: All rows (float32 array, points x dimensions).
+            rows: Indices of the rows of a node (int array).
+
+        Returns:
+            Dimension (int).
+        """
         samples = min(rows.size, 100)
         step = rows.size // samples
         length = points.shape[1]
@@ -36,6 +44,15 @@ class KdTreeKernels(Kernels):
 
     @Jit.serial
     def build(points):
+        """Build the tree by splitting at medians.
+
+        Args:
+            points: Rows (float32 array, points x dimensions).
+
+        Returns:
+            Order of the rows in the tree (int array), nodes (int array, nodes x 3), and value at
+            which each node splits (float32 array, nodes).
+        """
         count = points.shape[0]
         order = np.arange(count)
         most = 4 * (count // KdTreeKernels.BUCKET + 1)
@@ -65,7 +82,15 @@ class KdTreeKernels(Kernels):
 
     @Jit.serial
     def push(bounds, branches, size, bound, node):
-        """Insert into a heap with the smallest bound first."""
+        """Insert into a heap with the smallest bound first.
+
+        Args:
+            bounds: Bounds of the entries, changed in place (float32 array).
+            branches: Nodes of the entries, changed in place (int array).
+            size: Number of entries before the call (int).
+            bound: Bound of the new entry (float32).
+            node: Node of the new entry (int).
+        """
         at = size
         while at > 0 and bounds[(at - 1) // 2] > bound:
             bounds[at], branches[at] = bounds[(at - 1) // 2], branches[(at - 1) // 2]
@@ -74,7 +99,13 @@ class KdTreeKernels(Kernels):
 
     @Jit.serial
     def drop_first(bounds, branches, size):
-        """Remove the first entry of a heap; `size` is the number of entries that remain."""
+        """Remove the first entry of a heap.
+
+        Args:
+            bounds: Bounds of the entries, changed in place (float32 array).
+            branches: Nodes of the entries, changed in place (int array).
+            size: Number of entries that remain (int).
+        """
         bound, node = bounds[size], branches[size]
         at = 0
         while 2 * at + 1 < size:
@@ -89,6 +120,15 @@ class KdTreeKernels(Kernels):
 
     @Jit.vectorized
     def distance(a, b):
+        """Compute the squared Euclidean distance.
+
+        Args:
+            a: First vector (float32 array).
+            b: Second vector (float32 array).
+
+        Returns:
+            Squared distance (float32).
+        """
         total = np.float32(0)
         for d in range(a.size):
             difference = a[d] - b[d]
@@ -97,7 +137,18 @@ class KdTreeKernels(Kernels):
 
     @Jit.parallel
     def two_nearest(queries, points, order, nodes, split):
-        """`points` are the rows in the order of the tree."""
+        """Search the tree for the two nearest rows of each query.
+
+        Args:
+            queries: Queries (float32 array, queries x dimensions).
+            points: Rows in the order of the tree (float32 array, points x dimensions).
+            order: Original index of each row (int array, points).
+            nodes: Nodes of `build` (int array, nodes x 3).
+            split: Value at which each node splits (float32 array, nodes).
+
+        Returns:
+            Nearest row, its squared distance, and the squared distance of the second nearest row.
+        """
         count = queries.shape[0]
         partner = np.zeros(count, np.int32)
         nearest = np.full(count, np.inf, np.float32)
@@ -147,11 +198,23 @@ class KdTree:
     """
 
     def __init__(self, points: np.ndarray) -> None:
+        """Build the tree.
+
+        Args:
+            points: Rows (float32), one descriptor each.
+        """
         self._order, self._nodes, self._split = KdTreeKernels.build(points)
         self._points = points[self._order]
 
     def two_nearest(self, queries: np.ndarray) -> NearestPair:
-        """The two nearest rows found for each query, squared distances."""
+        """Search for the two nearest rows of each query.
+
+        Args:
+            queries: Descriptors (float32), one per row.
+
+        Returns:
+            Nearest rows with squared distances.
+        """
         if len(self._order) == 0:
             infinite = np.full(len(queries), np.inf, np.float32)
             return NearestPair(np.zeros(len(queries), np.int32), infinite, infinite.copy())

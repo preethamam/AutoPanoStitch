@@ -18,7 +18,11 @@ class ProcessExit:
 
     @staticmethod
     def leave(code: int = 0) -> NoReturn:
-        """End this process at once; all files must be closed."""
+        """End this process at once; all files must be closed.
+
+        Args:
+            code: Exit code of the process.
+        """
         for stream in (sys.stdout, sys.stderr):
             with contextlib.suppress(OSError, ValueError, AttributeError):
                 stream.flush()

@@ -7,8 +7,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))  # no installation needed
 
-from autopanostitch import Settings, Stitcher  # noqa: E402
-from autopanostitch.utils.message_log import MessageLog  # noqa: E402
+from autopanostitch import Settings, Stitcher
+from autopanostitch.utils.message_log import MessageLog
 
 
 class Benchmark:
@@ -18,6 +18,7 @@ class Benchmark:
 
     @classmethod
     def main(cls) -> None:
+        """Time the steps and print them."""
         if len(sys.argv) < 2:
             sys.exit(__doc__)
         folder, runs = Path(sys.argv[1]), int(sys.argv[2]) if len(sys.argv) > 2 else 3

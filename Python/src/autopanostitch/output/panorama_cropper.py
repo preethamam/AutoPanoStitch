@@ -15,7 +15,14 @@ class CropKernels(Kernels):
 
     @Jit.serial
     def background(is_dark):
-        """The part of the mask that is connected with the border."""
+        """Find the part of a mask that is connected with the border.
+
+        Args:
+            is_dark: Pixels that could be background (bool array, height x width).
+
+        Returns:
+            Background (bool array, height x width).
+        """
         height, width = is_dark.shape
         result = np.zeros((height, width), np.bool_)
         waiting = np.empty((height * width, 2), np.int32)
@@ -41,7 +48,14 @@ class CropKernels(Kernels):
 
     @Jit.serial
     def largest_rectangle(background):
-        """First and last row, first and last column of the rectangle; (0, -1, 0, -1): none."""
+        """Find the largest rectangle without background.
+
+        Args:
+            background: Pixels of the background (bool array, height x width).
+
+        Returns:
+            First and last row, first and last column; (0, -1, 0, -1) if there is none.
+        """
         height, width = background.shape
         rows = np.zeros(width + 1, np.int64)  # without background above; the last one ends a row
         lefts, heights = np.empty(width + 1, np.int64), np.empty(width + 1, np.int64)
@@ -71,11 +85,24 @@ class PanoramaCropper:
     """
 
     def __init__(self, output: OutputSettings, *, is_white: bool) -> None:
+        """Initialize the cropper.
+
+        Args:
+            output: Settings of the output.
+            is_white: Whether the background is white; otherwise it is black.
+        """
         self._is_white = is_white
         self._limit = output.white_range if is_white else output.black_range
 
     def crop(self, picture: np.ndarray) -> np.ndarray | None:
-        """Cropped copy; None if the picture has only background."""
+        """Crop a picture to the rectangle.
+
+        Args:
+            picture: RGB picture.
+
+        Returns:
+            Cropped copy, or None if the picture has only background.
+        """
         box = self.find(picture)
         if box.is_empty:
             return None
@@ -83,7 +110,14 @@ class PanoramaCropper:
         return np.ascontiguousarray(part)
 
     def find(self, picture: np.ndarray) -> Box:
-        """The rectangle, which is empty if the picture has only background."""
+        """Find the rectangle.
+
+        Args:
+            picture: RGB picture.
+
+        Returns:
+            Rectangle, which is empty if the picture has only background.
+        """
         gray = ImageResizer.gray(picture)
         is_dark = gray > self._limit if self._is_white else gray <= self._limit
         return Box(*CropKernels.largest_rectangle(CropKernels.background(is_dark)))

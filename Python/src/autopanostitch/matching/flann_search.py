@@ -24,7 +24,16 @@ class FlannSearch:
 
     @classmethod
     def search(cls, pool: DescriptorPool, k: int, seed: int) -> Neighbors:
-        """The k nearest descriptors of every descriptor of the pool, including itself."""
+        """Find the nearest descriptors of every descriptor, including itself.
+
+        Args:
+            pool: Descriptors of all images.
+            k: Number of neighbors.
+            seed: Seed of the random numbers.
+
+        Returns:
+            Neighbors.
+        """
         rows, count = pool.rows, len(pool)
         result = Neighbors(
             np.full((count, k), -1, np.int32), np.full((count, k), np.inf, np.float32)
