@@ -247,12 +247,12 @@ In these examples, AutoPanoStitch is the most reliable of the four. They were ch
 | ---------------- | ------------------- | ----------------- |
 | MATLAB, functional | `MATLAB/functional` | finished          |
 | MATLAB, object-oriented | `MATLAB/oop`   | finished          |
-| Python           | `Python`            | planned           |
+| Python           | `Python`            | finished; a command line program and a library |
 | C++              | `C++`               | finished; a command line program and a library |
 
 # Requirements
 
-For both MATLAB versions (for C++, see [C++ version](#c-version)):
+For both MATLAB versions (see also [C++ version](#c-version) and [Python version](#python-version)):
 
 * MATLAB (developed and tested with R2025b)
 * Computer Vision Toolbox
@@ -695,6 +695,8 @@ ctest --preset cpu-only
 
 To leave out the GPU code on Windows or Ubuntu, use `cpu-only` instead of `release` in all three commands. The program is in `build/release/bin` or `build/cpu-only/bin`.
 
+**Disk space.** vcpkg keeps several GB of temporary files. After the build, you can delete the folders `buildtrees`, `packages` and `downloads` in the vcpkg folder, and its saved packages in `%LOCALAPPDATA%\vcpkg\archives` (Windows) or `~/.cache/vcpkg/archives` (Ubuntu and macOS). To run the program, only the folder `bin` is needed. vcpkg downloads and compiles the libraries again if you later build in a new folder.
+
 | Problem | Solution |
 | ------- | -------- |
 | `cmake` is not found on Windows | use the x64 Native Tools Command Prompt, and check that the workload is installed |
@@ -787,6 +789,124 @@ int main() {
 
 `ctest --preset release` runs all tests in a few seconds. They use synthetic data, need no image sets and write only to temporary folders. Tests of the GPU are skipped on computers without one.
 
+# Python version
+
+The Python version runs the same steps as the MATLAB version, from the images to the finished panoramas, with the same settings and file names as the C++ version. OpenCV is used for the feature detectors, for the FLANN search and, where the MATLAB version can use functions of a MATLAB toolbox, for matching by pairs and image matching (`useOpenCV`). Everything else is code of this project. [Numba](https://numba.pydata.org) compiles it to machine code, and it runs on all processors and GPUs.
+
+## Requirements
+
+* 64-bit Python 3.12 or later, as far as Numba supports it (tested with 3.12 and 3.13)
+* `pip` installs all libraries, which are listed in `Python/requirements.txt`: NumPy, SciPy, OpenCV with its extra modules, Numba, oneTBB, PyYAML, threadpoolctl and, for the GPU, CuPy
+* Disk space: about 0.5 GB, or 2 GB with the libraries for the GPU
+* Optional: an NVIDIA GPU with a current driver. `pip` installs [CuPy](https://cupy.dev) and the needed parts of the CUDA Toolkit; the toolkit itself and a compiler are not needed. Without a GPU, the program uses the CPU for everything. macOS always uses the CPU.
+
+## Installation
+
+Tested so far: the two `pip` commands and the example below on Windows 11 with Python 3.13 and four GPUs. Not tested yet: Ubuntu, macOS, conda, CUDA 12 and the installation from GitHub.
+
+**Windows** (PowerShell):
+
+```powershell
+cd Python
+py -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install --no-cache-dir -r requirements.txt
+pip install -e .
+```
+
+**Ubuntu and macOS:**
+
+```bash
+cd Python
+python3 -m venv .venv
+source .venv/bin/activate
+pip install --no-cache-dir -r requirements.txt
+pip install -e .
+```
+
+The first `pip` command installs the libraries, the second one AutoPanoStitch itself. `-e` uses the program in this folder instead of copying it, and `--no-cache-dir` keeps no second copy of the downloads.
+
+* **Without a GPU:** delete the line with `cupy` in `requirements.txt` first. This saves about 1.6 GB. On macOS, `pip` skips this line.
+* **For a driver that supports only CUDA 12:** replace this line by the one in the comment above it.
+* **conda:** create and activate an environment with `conda create -n autopanostitch python=3.13` and `conda activate autopanostitch` instead of the two lines with `venv`.
+
+Then stitch the three photos of a church that come with the project, to check the installation. The panorama is saved in the folder `results`:
+
+```bash
+python examples/stitch_folder.py
+```
+
+### Install it as a package
+
+AutoPanoStitch can also be installed like any other Python package, for example to use it in your own program. `pip` then installs all needed libraries by itself, without `requirements.txt`:
+
+| Install from | Command |
+| ------------ | ------- |
+| The folder `Python`, CPU only | `pip install .` |
+| The folder `Python`, with GPU | `pip install ".[gpu]"` |
+| The folder `Python`, with GPU and a driver that supports only CUDA 12 | `pip install ".[gpu-cuda12]"` |
+| GitHub, CPU only | `pip install "autopanostitch @ git+https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch.git#subdirectory=Python"` |
+| GitHub, with GPU | `pip install "autopanostitch[gpu] @ git+https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch.git#subdirectory=Python"` |
+
+The package is not on PyPI, so `pip install autopanostitch` without a folder or address does not install this program.
+
+* **The GPU libraries are optional.** CuPy is installed only with `[gpu]` or `[gpu-cuda12]`. Without CuPy, the program uses the CPU for everything.
+* **Use a new environment** if yours already contains another OpenCV package, such as `opencv-python` or `opencv-contrib-python`. AutoPanoStitch installs `opencv-contrib-python-headless` (version 4.10 or later, below 5). All these packages use the same folder `cv2`, so two of them in one environment can break OpenCV.
+* **To uninstall the package,** run `pip uninstall autopanostitch`. The libraries stay installed.
+
+### Remove everything
+
+Delete the folder `.venv` and the folder of compiled functions named in the next section.
+
+## Build and compile
+
+Nothing has to be compiled by hand. The first run compiles the functions and keeps them in a folder of the user (`%LOCALAPPDATA%\autopanostitch` on Windows, `~/.cache/autopanostitch` on Ubuntu, `~/Library/Caches/autopanostitch` on macOS). This took 73 s on the test PC and happens again only after a change of the program, of Python or of Numba. Other settings can take a few more seconds the first time.
+
+To build a package file for other computers:
+
+```bash
+pip install build
+python -m build
+```
+
+## Usage
+
+`inputs.yaml` lists and describes all settings, for the C++ and the Python version. Set `files.imageFolder`, the folder with one subfolder per image set, and `files.saveFolder`, the folder for the panoramas. **Both versions use the same file names, so give each its own `files.saveFolder` and `files.logFolder`**; otherwise, one replaces the files of the other. In the folder `Python`:
+
+```bash
+autopanostitch ../inputs.yaml --list                           # numbers of the image sets
+autopanostitch ../inputs.yaml                                  # stitch all of them
+autopanostitch ../inputs.yaml --sets 1,5,8-10                  # only these sets
+autopanostitch ../inputs.yaml --features.detector ORB --images.maxHeight 1000
+autopanostitch --files.imageFolder images --files.saveFolder results --panorama.projection all
+```
+
+Every setting can be given on the command line, where it replaces the one of the file. The exit code is 0 if all sets were stitched, 1 if some failed, and 2 for wrong settings. `python -m autopanostitch` does the same as `autopanostitch`.
+
+In your own program:
+
+```python
+from autopanostitch import Settings, Stitcher
+
+if __name__ == "__main__":
+    settings = Settings()
+    settings.files.save_folder = "results"
+    settings.panorama.projection = ["cylindrical"]
+    for result in Stitcher(settings).stitch("images/Church"):
+        print(len(result.panorama.images), "images", result.pictures[0].panorama.shape)
+```
+
+The scripts in `examples` and `benchmarks` also run without `pip install -e .`, for example with the Run button of VS Code; only the libraries in `requirements.txt` must be installed. `examples/stitch_all_sets.py` stitches all image sets; change its folders first. `examples/stitch_folder.py` is a complete example, and `benchmarks/time_steps.py` measures the time of every step. The [differences of the C++ version from the MATLAB version](#differences-from-the-matlab-version) apply to the Python version, too.
+
+## Tests
+
+```bash
+pip install -e ".[gpu,dev]"
+pytest
+```
+
+The tests take about one to two minutes, more in the first run. They use synthetic data and the three photos in `MATLAB/oop/images`, and write only to temporary folders. Tests of the GPU are skipped on computers without one, and the comparison with saved data of the MATLAB version (`test_reference.py`) without these data.
+
 # Speed and GPU memory
 
 These times and sizes were measured with the default `inputs.m`, without saving the panoramas, on one PC: AMD Ryzen Threadripper 2950X (16 cores), 128 GB RAM, four NVIDIA GeForce RTX 2080 Ti (11 GB each), Windows 11, MATLAB R2025b and 32 workers. Most values come from one or two runs, so expect some variation, and other results on other computers.
@@ -845,12 +965,30 @@ The GPUs are managed automatically:
 
 ## All image sets
 
-All 170 image sets (2-90 images each) with the MATLAB versions, with saving, global matching and several small sets at the same time (`imageSets = 'auto'`). Same PC, two runs of each version; the number of panoramas is from the latest run:
+All 170 image sets (2-90 images each, 2370 images) with each version, on the same PC, with saving, global matching and several sets at the same time (`imageSets = 'auto'`). The times are ranges of at least two runs:
 
-| Version | Panoramas | Time |
-| ------- | --------- | ---- |
-| Functional | 192 | 1130-1331 s (about 19-22 minutes) |
-| Object-oriented | 193 | 1082-1118 s (about 18-19 minutes) |
+| Version | Panoramas | Time | Large sets (more than 10 images) |
+| ------- | --------- | ---- | -------------------------------- |
+| MATLAB, functional | 192 | 1130-1331 s (about 19-22 minutes) | one after another |
+| MATLAB, object-oriented | 193 | 1082-1118 s (about 18-19 minutes) | one after another |
+| C++ | 192 | 206-251 s (about 4 minutes) | one after another |
+| Python | 193 | 105-112 s (about 2 minutes) | at the same time |
+
+The number of panoramas varies slightly because matching and RANSAC use random numbers.
+
+### Why the times differ
+
+Two things decide the total time: how fast a single set is, and how many sets run at the same time.
+
+* **Python is the fastest for all sets, but not for a single one.** It stitches up to 8 sets at the same time (with four GPUs), including the 66 large ones, and starts with the largest. This matters because OpenCV builds the search trees for matching on one thread: with one large set at a time, most processor cores wait. In one run, the times of the single sets added up to 806 s, but the run took 112 s. Running the large sets at the same time cut the total from 261 s to 131-139 s; faster outlines and seams brought most of the rest. The slow parts are not run by Python itself, but by functions compiled with Numba, by OpenCV and by the GPUs.
+* **C++ is the fastest for a single set.** It is compiled, starts at once, and its threads share the images without copying them. But it stitches the large sets one after another, and these took about 233 s of a run of 251 s. The remaining 104 small sets run side by side and add little.
+* **MATLAB is the slowest, for a single set and for all sets.** Like C++, it stitches the large sets one after another, and each of them takes longer:
+  * Its workers are separate processes, so images and features are copied between them.
+  * Fewer steps run in parallel. Reading the images and checking the pairs use all workers, but the bundle adjustment runs in one process. Inside a worker, parallel loops run one after another, which slows down the small sets stitched at the same time.
+  * MATLAB code has more overhead than compiled code, mainly in steps with many small calculations. Without matching, Rio takes about 16 s in MATLAB; the C++ version needs 6-8 s with matching.
+* **Both MATLAB versions are about equally fast.** They use the same algorithms, and the same version varied by up to 18% between two runs.
+
+The share of each MATLAB cause was not measured separately.
 
 ## Speed of the C++ version
 
@@ -860,9 +998,22 @@ Same PC, default settings, without saving the panoramas, one run or the range of
 | ---------- | ------ | -------- | ---- |
 | Rio | 56 | 7530 x 1804 pixels | 6.0-7.6 s |
 | Grand Canyon 1 | 35 | 4001 x 881 pixels | 5.3-5.8 s |
-| All 170 sets, with saving | 2-90 per set | 192 panoramas | 206-251 s (about 4 minutes) |
 
-About 0.6 s of each run is the start of the four GPUs.
+About 0.6 s of each run is the start of the four GPUs. For the time of all 170 sets, see [All image sets](#all-image-sets).
+
+## Speed of the Python version
+
+Same PC, default settings, Python 3.13, one run or the range of several. The functions were already compiled:
+
+| Image sets | Images | Time |
+| ---------- | ------ | ---- |
+| Rio, without saving | 56 | 6.4-6.7 s |
+| Rio, without saving and without a GPU | 56 | 7.6-7.7 s |
+| Grand Canyon 1, without saving | 35 | 6.3-6.5 s |
+
+Python itself needs 1-2 s more to start. For the time of all 170 sets, see [All image sets](#all-image-sets).
+
+On Windows, the program lets OpenCV take its memory from oneTBB, because the threads otherwise wait for each other. To switch this off, set the environment variable `AUTOPANOSTITCH_SYSTEM_ALLOCATOR=1`; Rio then takes about twice as long.
 
 # Note
 
@@ -973,10 +1124,15 @@ Below are some samples from the datasets. There are 150+ `panorama` or `image st
 6. **Low-contrast scans can lose images** with pairwise matching, because `input.matching.threshold = 1.5` is strict. Try a higher value, e.g. 5 or 100.
 7. **White image borders can leave dark bands** along the seams when `input.blending.seamFinder = 'graphcut'`. Crop the borders from the images, or use `input.blending.seamFinder = 'none'`.
 
-Only in the C++ version:
+In the C++ version (the second one also in the Python version):
 
 1. **It can stop at the start without a usable GPU.** The NVIDIA driver 621.24 crashes in its own start function when it finds no GPU, for example with `CUDA_VISIBLE_DEVICES=-1`. Add `--parallel.maxGPUs 0`, which does not use the driver.
 2. **One wrong link bends a panorama.** In flat scans with a repeated pattern, two images far apart can have enough wrong matches to be linked. The set Cracks - Experiment 4 (dark) shows it with most values of `verification.seed`, but not with the default 0 on the test PC; the MATLAB version in about two of three runs. Try another `verification.seed`.
+
+Only in the Python version:
+
+1. **There is no SURF detector** with the OpenCV packages of `pip`, because it is patented. Setting `features.detector: SURF` stops with a message. The other detectors work.
+2. **The first run is slow**, because Numba compiles the functions, see [Build and compile](#build-and-compile-2).
 
 ## Version history
 
@@ -988,6 +1144,7 @@ Only in the C++ version:
   * New object-oriented MATLAB version in `MATLAB/oop`, see [Object-oriented MATLAB version](#object-oriented-matlab-version).
   * `opencv_world4120.dll` is now in the root folder of the project, once for all versions, instead of `MATLAB/functional/mex`.
   * New C++ version in `C++`, see [C++ version](#c-version). `inputs.yaml` holds its settings.
+  * New Python version in `Python`, see [Python version](#python-version). It uses `inputs.yaml`, too.
   * Fixed: with more than about 46,000 matches between two images, RANSAC could stop after its first sample and lose the pair.
   * Fixed: `estimateTransformationRANSAC` with `'rigid'` no longer changes the scale. The stitching uses only `'projective'`, so panoramas do not change.
   * The settings in `inputs.m` are grouped by stage and have clearer names, see the table below. An `inputs.m` from an older release does not work any more. The defaults are the same. On/off settings are `true` or `false` instead of 1 or 0.
@@ -1150,6 +1307,17 @@ The C++ version uses these libraries, which vcpkg downloads; their licenses are 
 | [libtiff](https://libtiff.gitlab.io/libtiff) | libtiff license |
 | Libraries that these need: [hwloc](https://www.open-mpi.org/projects/hwloc), [libspng](https://libspng.org), [zlib](https://zlib.net) | BSD 3-Clause, BSD 2-Clause, zlib |
 | [GoogleTest](https://github.com/google/googletest), only for the tests | BSD 3-Clause |
+
+The Python version uses these packages, which `pip` downloads with their licenses:
+
+| Package | License |
+| ------- | ------- |
+| [NumPy](https://numpy.org), [SciPy](https://scipy.org), [threadpoolctl](https://github.com/joblib/threadpoolctl) | BSD 3-Clause |
+| [OpenCV](https://opencv.org) and its extra modules | Apache License 2.0 |
+| [Numba](https://numba.pydata.org) | BSD 2-Clause |
+| [oneTBB](https://github.com/uxlfoundation/oneTBB) | Apache License 2.0 |
+| [PyYAML](https://pyyaml.org) | MIT |
+| [CuPy](https://cupy.dev), optional | MIT; the CUDA libraries have the license of NVIDIA |
 
 # Acknowledgements
 

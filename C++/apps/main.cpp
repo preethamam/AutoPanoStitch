@@ -19,7 +19,7 @@
  *
  * Example commands:
  *  cd "D:\OneDrive\Education Materials\Applications\Toolboxes\Matlab\My Functions\AutoPanoStitch\C++"
- *  $app = "C:\Users\Preetham\AppData\Local\AutoPanoStitch\build\pc\bin\autopanostitch.exe"
+ *  $app = ".\build\pc\bin\autopanostitch.exe"
  *
  *  & $app ..\inputs.yaml --list          # optional: show the 170 sets and their numbers
  *  & $app ..\inputs.yaml                 # stitch all 170 sets

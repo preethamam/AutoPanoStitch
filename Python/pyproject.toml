@@ -1,0 +1,90 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "autopanostitch"
+description = "Automatic panorama stitching with invariant features, after Brown and Lowe (IJCV 2007)"
+dynamic = ["version"]
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+classifiers = [
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Image Processing",
+]
+dependencies = [
+    "numba>=0.61",
+    "numpy>=2.0",
+    "opencv-contrib-python-headless>=4.10,<5",
+    "pyyaml>=6",
+    "scipy>=1.13",
+    "tbb>=2021.6; platform_machine == 'x86_64' or platform_machine == 'AMD64'",
+    "threadpoolctl>=3.5",
+]
+
+[project.optional-dependencies]
+gpu = ["cupy-cuda13x[ctk]>=14; sys_platform != 'darwin'"]
+gpu-cuda12 = ["cupy-cuda12x[ctk]>=13.6; sys_platform != 'darwin'"]
+dev = ["mypy>=1.14", "pytest>=8", "pytest-xdist>=3.6", "ruff>=0.9", "types-PyYAML"]
+
+[project.scripts]
+autopanostitch = "autopanostitch.stitching.command_line:CommandLine.start"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+autopanostitch = ["py.typed"]
+"autopanostitch.gpu" = ["*.cu"]
+
+[tool.setuptools.dynamic]
+version = { attr = "autopanostitch.__version__" }
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+extend-exclude = ["archive", "Archive"]
+
+[tool.ruff.lint]
+select = ["ARG", "B", "C4", "D", "E", "F", "I", "N", "NPY", "PERF", "PL", "PT", "PTH", "RET", "RUF", "SIM", "UP", "W"]
+ignore = [
+    "D102", "D105", "D107",  # overridden methods and constructors
+    "ARG002",                # interfaces with arguments that some classes do not need
+    "N805",                  # compiled static methods have no self
+    "NPY002",                # the random numbers of MATLAB need the old generator
+    "PLC0415",              # imports of CuPy and of derived classes
+    "PLW2901",
+    "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917", "PLR2004",
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"src/autopanostitch/**/*kernel*.py" = ["D"]
+"tests/*" = ["D"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src"]
+disallow_any_generics = false
+# compiled kernels have no type annotations; Numba finds their types
+disallow_untyped_defs = false
+check_untyped_defs = false
+
+[[tool.mypy.overrides]]
+module = ["numba.*", "llvmlite.*", "cupy.*", "scipy.*", "threadpoolctl.*"]
+ignore_missing_imports = true
+follow_untyped_imports = false
+follow_imports = "skip"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers"

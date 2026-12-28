@@ -1,0 +1,15 @@
+# All libraries that the Python version of AutoPanoStitch uses (same list as in pyproject.toml):
+#   pip install -r requirements.txt
+#   pip install -e .
+
+numba>=0.61
+numpy>=2.0
+opencv-contrib-python-headless>=4.10,<5
+pyyaml>=6
+scipy>=1.13
+tbb>=2021.6; platform_machine == 'x86_64' or platform_machine == 'AMD64'
+threadpoolctl>=3.5
+
+# NVIDIA GPU, optional, about 1.6 GB. Without a GPU, delete this line or put a # in front of it.
+# For a driver that supports only CUDA 12: cupy-cuda12x[ctk]>=13.6; sys_platform != 'darwin'
+cupy-cuda13x[ctk]>=14; sys_platform != 'darwin'
