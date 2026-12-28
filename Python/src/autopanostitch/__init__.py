@@ -26,4 +26,4 @@ __all__ = [
     "StitchedPanorama",
     "Stitcher",
 ]
-__version__ = "4.0.0.dev0"
+__version__ = "4.0.0"
