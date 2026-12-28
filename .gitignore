@@ -25,36 +25,31 @@ node_modules
 !CMakeLists.txt
 
 # Build output
-C++/build*/
-C++/vcpkg_installed/
-MATLAB/oop/release/
-!MATLAB/oop/license.txt
-!MATLAB/oop/images/*.png
-!MATLAB/oop/images/Church/*.jpg
+cpp/build*/
+cpp/vcpkg_installed/
+matlab/oop/release/
+!matlab/oop/license.txt
+!matlab/oop/images/*.png
+!matlab/oop/images/Church/*.jpg
 
 # Python
 __pycache__/
 .venv/
 *.egg-info/
-Python/dist/
-Python/build/
+python/dist/
+python/build/
 
 # Ignore files
 scrachPaper.m
 !Readme.txt
-!assets/church_01.jpeg
-!assets/church_02.jpeg
-!assets/church_03.jpeg
 !assets/dataset_samples_CMU0.png
 !assets/dataset_samples_grandcanyon.png
 !assets/dataset_samples_rio.png
 !assets/dataset_samples_shanghai.png
 !assets/dataset_samples_ucsb4.png
 !assets/dataset_samples_yellowstone.png
-!assets/grand_canyon_01.jpeg
-!assets/grand_canyon_02.jpeg
-!MATLAB/functional/requirements.txt
-!Python/requirements.txt
+!matlab/functional/requirements.txt
+!python/requirements.txt
 
 # Ignore files related to API keys
 .env

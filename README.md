@@ -1,27 +1,62 @@
-# AutoPanoStitch: An automatic panorama stitching MATLAB package
+# AutoPanoStitch: Automatic panorama stitching in MATLAB, C++ and Python
 
 [![View Automatic panoramic image stitcher (AutoPanoStitch) on File Exchange](https://www.mathworks.com/matlabcentral/images/matlab-file-exchange.svg)](https://www.mathworks.com/matlabcentral/fileexchange/105850-automatic-panoramic-image-stitcher-autopanostitch) [![Open in MATLAB Online](https://www.mathworks.com/images/responsive/global/open-in-matlab-online.svg)](https://matlab.mathworks.com/open/github/v1?repo=preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch)
 
-AutoPanoStitch is an automatic panorama stitching package which is native to MATLAB that detects and matches local features (SIFT, vl_SIFT, HARRIS, FAST, SURF, BRISK, ORB and KAZE), estimates transformations via RANSAC/MLESAC, and refines camera parameters with bundle adjustment. It supports planar, cylindrical, spherical, equirectangular (360x180), stereographic, Mercator, fisheye, Vedutismo (Panini), orthographic and little planet projections, can identify multiple panoramas in a set, and uses gain compensation and multiband blending for seamless composites. The pipeline is parallel-ready and highly configurable to balance speed and accuracy, with a simple entry script (main.m) and sample datasets to help you get started quickly. AutoPanoStitch mainly follows the routine described in the paper [Automatic Panoramic Image Stitching using Invariant Features](https://link.springer.com/article/10.1007/s11263-006-0002-3) by Brown and Lowe, which is also used by [AutoStitch](https://matthewalunbrown.com/autostitch/autostitch.htm) and many other commercial image stitching software. AutoPanoStitch routines are written from scratch except keypoints extractors. Although native to the MATLAB, most of the routines are optimized to speedup gains.
+[Image stitching](https://en.wikipedia.org/wiki/Image_stitching) is the process of combining multiple images with overlapping fields of view into a single composite of wider coverage or higher resolution. Although best known for panoramic photography, it is an established technique in many scientific and engineering disciplines. In autonomous vision-based inspection, unmanned aerial vehicles and robotic platforms acquire close-range images of civil infrastructure such as bridges, tunnels, dams, buildings and pavements. Stitching these images places local defects, such as cracks, in the context of the entire surface and thereby supports their localization, measurement and long-term monitoring. The same approach applies to pipelines, wind turbines, aircraft, ship hulls and manufactured components. In mapping and remote sensing, aerial and satellite images are assembled into mosaics for cartography, land monitoring and precision agriculture. In medical imaging and microscopy, adjacent fields of view are merged so that large tissue sections or mineral specimens can be examined at high magnification. In document digitization and archiving, partial scans of oversized blueprints, maps, newspapers and manuscripts are combined into a single planar image, for which a rigid transformation is often sufficient. In autonomous systems and defense, stitching extends the field of view for situational awareness, the detection of unmanned aerial vehicles and target tracking. The underlying image registration is also a fundamental step in super-resolution and video stabilization. AutoPanoStitch addresses the stitching of still images; video processing, target tracking, super-resolution and stabilization are beyond its scope.
 
-# Stitched images 1:
+AutoPanoStitch is a feature-based automatic panorama stitching framework implemented in MATLAB, C++ and Python. It is available in four versions: a functional and an object-oriented MATLAB implementation, a C++ implementation and a Python implementation (see [Versions](#versions)). All versions share the same processing pipeline and a largely identical set of parameters. The pipeline detects and matches local features (SIFT, HARRIS, FAST, SURF, BRISK, ORB and KAZE; vl_SIFT is available only in MATLAB, and SURF is not available in Python), estimates pairwise transformations via RANSAC or MLESAC, and refines the camera parameters through bundle adjustment. Supported projections include planar, cylindrical, spherical, equirectangular (360x180), stereographic, Mercator, fisheye, Vedutismo (Panini), orthographic and little planet. The framework recognizes multiple panoramas within a single image set and employs gain compensation, graph-cut seam selection and multiband blending to minimize visible transitions between images. Computations are parallelized across the available processor cores and, where present, NVIDIA GPUs. The methodology principally follows [Automatic Panoramic Image Stitching using Invariant Features](https://link.springer.com/article/10.1007/s11263-006-0002-3) by Brown and Lowe, which also forms the basis of [AutoStitch](https://mattabrown.github.io/autostitch.html) and many other commercial image stitching programs. With the exception of the feature detectors and the approximate nearest neighbor search (FLANN), the principal algorithms are implemented from scratch.
 
-| Type           | Images                              |
-| -------------- | ----------------------------------- |
-| Stitched image | ![pano_full](assets/church_01.jpeg) |
-| Crop box       | ![pano_bbox](assets/church_02.jpeg) |
-| Cropped image  | ![pano_crop](assets/church_03.jpeg) |
+# Scientific and engineering disciplines
 
-# Stitched images 2:
+Examples of image sets from scientific and engineering disciplines, stitched with AutoPanoStitch and compared with other stitching programs. Click an image to enlarge it.
 
-| Type           | Images                                    |
-| -------------- | ----------------------------------------- |
-| Stitched image | ![result_26](assets/grand_canyon_01.jpeg) |
-| Cropped image  | ![cropped](assets/grand_canyon_02.jpeg)   |
+<table>
+  <tr>
+    <th>Discipline</th>
+    <th>Caption</th>
+    <th>AutoPanoStitch</th>
+    <th>AutoStitch</th>
+    <th>OpenCV Stitcher</th>
+    <th>OpenPano</th>
+    <th>Remarks</th>
+  </tr>
+  <tr>
+    <td><b>Materials</b></td>
+    <td><b>ZirconBSE</b><br>4 backscattered electron (BSE) images of zircon grains, 250x magnification</td>
+    <td align="center">
+      <a href="assets/disciplines/zircon_bse_panorama.jpeg"><img src="assets/disciplines/zircon_bse_panorama.jpeg" width="160" alt="ZirconBSE, AutoPanoStitch"></a>
+    </td>
+    <td align="center"><a href="assets/comparison/zircon_bse_autostitch.jpeg"><img src="assets/comparison/zircon_bse_autostitch.jpeg" width="160" alt="ZirconBSE, AutoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/zircon_bse_opencv.jpeg"><img src="assets/comparison/zircon_bse_opencv.jpeg" width="160" alt="ZirconBSE, OpenCV Stitcher"></a></td>
+    <td align="center">No result</td>
+    <td>AutoStitch: only part of the scan is stitched. OpenCV Stitcher: the scan is badly distorted, with overlapping grains.</td>
+  </tr>
+  <tr>
+    <td rowspan="2"><b>Document digitization and archiving</b></td>
+    <td><b>Newspaper</b><br>4 partial images of a newspaper page (flat scan)</td>
+    <td align="center">
+      <a href="assets/comparison/newspaper_autopanostitch.jpeg"><img src="assets/comparison/newspaper_autopanostitch.jpeg" width="160" alt="Newspaper, AutoPanoStitch"></a>
+    </td>
+    <td align="center"><a href="assets/comparison/newspaper_autostitch.jpeg"><img src="assets/comparison/newspaper_autostitch.jpeg" width="160" alt="Newspaper, AutoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/newspaper_opencv.jpeg"><img src="assets/comparison/newspaper_opencv.jpeg" width="125" alt="Newspaper, OpenCV Stitcher"></a></td>
+    <td align="center"><a href="assets/comparison/newspaper_openpano.jpeg"><img src="assets/comparison/newspaper_openpano.jpeg" width="160" alt="Newspaper, OpenPano"></a></td>
+    <td>OpenCV Stitcher: parts are repeated and the right side is missing. OpenPano: the page is curved and the text is doubled.</td>
+  </tr>
+  <tr>
+    <td><b>Prague</b><br>2 partial images of a map (flat map)</td>
+    <td align="center">
+      <a href="assets/comparison/prague_autopanostitch.jpeg"><img src="assets/comparison/prague_autopanostitch.jpeg" width="84" alt="Prague, AutoPanoStitch"></a>
+    </td>
+    <td align="center"><a href="assets/comparison/prague_autostitch.jpeg"><img src="assets/comparison/prague_autostitch.jpeg" width="88" alt="Prague, AutoStitch"></a></td>
+    <td align="center">No result</td>
+    <td align="center"><a href="assets/comparison/prague_openpano.jpeg"><img src="assets/comparison/prague_openpano.jpeg" width="160" alt="Prague, OpenPano"></a></td>
+    <td>OpenPano: the map is bent and distorted.</td>
+  </tr>
+</table>
 
-# Comparison with other stitching programs
+# Photographic panoramas
 
-The same image sets stitched with AutoPanoStitch, [AutoStitch](https://matthewalunbrown.com/autostitch/autostitch.htm), the [OpenCV Stitcher](https://docs.opencv.org/4.x/d2/d8d/classcv_1_1Stitcher.html) and [OpenPano](https://github.com/ppwwyyxx/OpenPano). These are selected examples, not a benchmark: the first three sets work in every program, and the others show where the results differ. The images are reduced in size but not cropped or retouched. Click one to enlarge it.
+The same image sets stitched with AutoPanoStitch, [AutoStitch](https://mattabrown.github.io/autostitch.html), the [OpenCV Stitcher](https://docs.opencv.org/4.x/d2/d8d/classcv_1_1Stitcher.html) and [OpenPano](https://github.com/ppwwyyxx/OpenPano). These are selected examples, not a benchmark: the first three sets work in every program, and the others show where the results differ. The images are reduced in size but not cropped or retouched. Click one to enlarge it.
 
 <table>
   <tr>
@@ -74,15 +109,6 @@ The same image sets stitched with AutoPanoStitch, [AutoStitch](https://matthewal
     <td align="center"><a href="assets/comparison/yosemite_autostitch.jpeg"><img src="assets/comparison/yosemite_autostitch.jpeg" width="200" alt="Yosemite, AutoStitch"></a></td>
     <td align="center"><a href="assets/comparison/yosemite_opencv.jpeg"><img src="assets/comparison/yosemite_opencv.jpeg" width="200" alt="Yosemite, OpenCV Stitcher"></a></td>
     <td align="center"><a href="assets/comparison/yosemite_openpano.jpeg"><img src="assets/comparison/yosemite_openpano.jpeg" width="200" alt="Yosemite, OpenPano"></a></td>
-  </tr>
-  <tr>
-    <td colspan="4"><b>Newspaper (flat scan)</b>, 4 images. OpenCV Stitcher: parts are repeated and the right side is missing. OpenPano: the page is curved and the text is doubled.</td>
-  </tr>
-  <tr>
-    <td align="center"><a href="assets/comparison/newspaper_autopanostitch.jpeg"><img src="assets/comparison/newspaper_autopanostitch.jpeg" width="200" alt="Newspaper (flat scan), AutoPanoStitch"></a></td>
-    <td align="center"><a href="assets/comparison/newspaper_autostitch.jpeg"><img src="assets/comparison/newspaper_autostitch.jpeg" width="200" alt="Newspaper (flat scan), AutoStitch"></a></td>
-    <td align="center"><a href="assets/comparison/newspaper_opencv.jpeg"><img src="assets/comparison/newspaper_opencv.jpeg" width="155" alt="Newspaper (flat scan), OpenCV Stitcher"></a></td>
-    <td align="center"><a href="assets/comparison/newspaper_openpano.jpeg"><img src="assets/comparison/newspaper_openpano.jpeg" width="200" alt="Newspaper (flat scan), OpenPano"></a></td>
   </tr>
   <tr>
     <td colspan="4"><b>Timestep 1 (parallax)</b>, 6 images. AutoStitch and OpenPano: objects are blurred or appear several times.</td>
@@ -184,15 +210,6 @@ The same image sets stitched with AutoPanoStitch, [AutoStitch](https://matthewal
     <td align="center">No result</td>
   </tr>
   <tr>
-    <td colspan="4"><b>ZirconBSE (microscope scan)</b>, 4 images. AutoStitch: only part of the scan is stitched. OpenCV Stitcher: the scan is badly distorted, with overlapping grains. OpenPano: no result.</td>
-  </tr>
-  <tr>
-    <td align="center"><a href="assets/comparison/zircon_bse_autopanostitch.jpeg"><img src="assets/comparison/zircon_bse_autopanostitch.jpeg" width="200" alt="ZirconBSE (microscope scan), AutoPanoStitch"></a></td>
-    <td align="center"><a href="assets/comparison/zircon_bse_autostitch.jpeg"><img src="assets/comparison/zircon_bse_autostitch.jpeg" width="200" alt="ZirconBSE (microscope scan), AutoStitch"></a></td>
-    <td align="center"><a href="assets/comparison/zircon_bse_opencv.jpeg"><img src="assets/comparison/zircon_bse_opencv.jpeg" width="200" alt="ZirconBSE (microscope scan), OpenCV Stitcher"></a></td>
-    <td align="center">No result</td>
-  </tr>
-  <tr>
     <td colspan="4"><b>Faculty of Arts and Design I (360°)</b>, 56 images. OpenCV Stitcher: the left side is misplaced, with ground above the sky. OpenPano: no result.</td>
   </tr>
   <tr>
@@ -219,22 +236,13 @@ The same image sets stitched with AutoPanoStitch, [AutoStitch](https://matthewal
     <td align="center">No result</td>
     <td align="center"><a href="assets/comparison/bridge_openpano.jpeg"><img src="assets/comparison/bridge_openpano.jpeg" width="200" alt="Bridge, OpenPano"></a></td>
   </tr>
-  <tr>
-    <td colspan="4"><b>Prague (flat map)</b>, 2 images. OpenCV Stitcher: no result. OpenPano: the map is bent and distorted.</td>
-  </tr>
-  <tr>
-    <td align="center"><a href="assets/comparison/prague_autopanostitch.jpeg"><img src="assets/comparison/prague_autopanostitch.jpeg" width="84" alt="Prague (flat map), AutoPanoStitch"></a></td>
-    <td align="center"><a href="assets/comparison/prague_autostitch.jpeg"><img src="assets/comparison/prague_autostitch.jpeg" width="88" alt="Prague (flat map), AutoStitch"></a></td>
-    <td align="center">No result</td>
-    <td align="center"><a href="assets/comparison/prague_openpano.jpeg"><img src="assets/comparison/prague_openpano.jpeg" width="200" alt="Prague (flat map), OpenPano"></a></td>
-  </tr>
 </table>
 
 ## Conclusion
 
 All four programs handle ordinary sets with good overlap, such as Grand Canyon and Rainier. They differ on the harder sets: 360° panoramas, flat scans, parallax and sets of only a few images.
 
-* **AutoPanoStitch** gives a complete, usable panorama for every set in the table, including the flat scans and 360° panoramas. It is not perfect: large sets are slow to align, and difficult sets can still show artifacts. For example, its panorama of the Yellowstone 2 set (not shown) slopes down to the right. See [Known issues](#known-issues).
+* **AutoPanoStitch** gives a complete, usable panorama for every set in both tables, including the flat scans and 360° panoramas. It is not perfect: large sets are slow to align, and difficult sets can still show artifacts. For example, its panorama of the Yellowstone 2 set (not shown) slopes down to the right. See [Known issues](#known-issues).
 * **AutoStitch** is the closest to AutoPanoStitch in these examples and also handles most of the flat scans. Its main problems are tilted panoramas (Stanford 1, Hanging Temple), blurred objects where there is parallax (Timestep 1) and failures on some 360° sets (CMU0, CMU2, University of Washington).
 * **OpenCV Stitcher** keeps close objects sharp (Timestep 1) and the horizon level (Stanford 1). Its main problems are misplaced or repeated parts (Half Dome, Newspaper, Baker Beach) and visible changes in brightness (University of Washington).
 * **OpenPano** works well on ordinary sets and on some 360° sets (NSH, Tiburon beach pier). On the harder sets, it often gives a badly distorted panorama or no result, and close objects can appear several times (Timestep 1).
@@ -243,12 +251,12 @@ In these examples, AutoPanoStitch is the most reliable of the four. They were ch
 
 # Versions
 
-| Version          | Folder              | State             |
-| ---------------- | ------------------- | ----------------- |
-| MATLAB, functional | `MATLAB/functional` | finished          |
-| MATLAB, object-oriented | `MATLAB/oop`   | finished          |
-| Python           | `Python`            | finished; a command line program and a library |
-| C++              | `C++`               | finished; a command line program and a library |
+| Version                 | Folder                | State                                          |
+| ----------------------- | --------------------- | ---------------------------------------------- |
+| MATLAB, functional      | `matlab/functional` | finished                                       |
+| MATLAB, object-oriented | `matlab/oop`        | finished                                       |
+| Python                  | `python`            | finished; a command line program and a library |
+| C++                     | `cpp`               | finished; a command line program and a library |
 
 # Requirements
 
@@ -262,7 +270,7 @@ For both MATLAB versions (see also [C++ version](#c-version) and [Python version
 
 # Run the MATLAB version
 
-Run `main.m` in the `MATLAB/functional` folder. Before the first run, set these in `inputs.m`:
+Run `main.m` in the `matlab/functional` folder. Before the first run, set these in `inputs.m`:
 
 * `input.files.imageFolder`: the folder that contains your image sets, with one subfolder per set.
 * `input.files.subfolder`: leave it empty (`''`) if the sets are directly in that folder.
@@ -272,7 +280,7 @@ In `main.m`, `selected` lists the numbers of the image sets to stitch: `1:numel(
 
 The settings are fields of the struct `input`, grouped by stage, for example `input.matching.maxRatio` or `input.panorama.projection`. If you have an `inputs.m` from an older release, see the table of new names in the [Version history](#version-history).
 
-For many small image sets, set `input.parallel.imageSets = 'auto'` to stitch several sets at the same time. Sets with more than `input.parallel.largeSet` images are still stitched one by one, because they already use all workers. See [Speed and GPU memory](#speed-and-gpu-memory) for measured times and advice on this setting.
+Several small image sets are stitched at the same time (`input.parallel.imageSets = 'auto'`, default); set it to `1` to stitch one after another. Sets with more than `input.parallel.largeSet` images are still stitched one by one, because they already use all workers. See [Speed and GPU memory](#speed-and-gpu-memory) for measured times and advice on this setting.
 
 By default, panoramas are saved to `input.files.saveFolder` and not shown on the screen. Set `input.output.show = true` to show them, and `input.output.save = false` to stop saving them. A second copy with the image numbers and outlines is saved as well; set `input.output.imageNumbers` and `input.output.imageOutlines` to `false` to skip it.
 
@@ -485,26 +493,26 @@ input.output.whiteRange = 250;                          % Smallest bright pixel 
 
 ## Tests
 
-To check the program after a change, run `runAllTests` in the folder `MATLAB/functional/tests`. The tests take one to two minutes, need no image sets and write only to a temporary folder.
+To check the program after a change, run `runAllTests` in the folder `matlab/functional/tests`. The tests take one to two minutes, need no image sets and write only to a temporary folder.
 
 # Object-oriented MATLAB version
 
-`MATLAB/oop` contains the same program as a MATLAB toolbox made of classes. With the same feature matches and random numbers, its panoramas are identical to those of the functional version, and it takes the same time.
+`matlab/oop` contains the same program as a MATLAB toolbox made of classes. With the same feature matches and random numbers, its panoramas are identical to those of the functional version, and it takes the same time.
 
 ## Installation
 
 It needs the MATLAB release and toolboxes listed under [Requirements](#requirements). A GPU is optional: matching, warping and blending use every GPU that the Parallel Computing Toolbox supports, and the CPU if there is none. It was tested on 64-bit Windows.
 
-There is no released toolbox file yet. Clone the repository. To run `main.m`, nothing else is needed. To use the classes in your own code, either
+To run `main.m`, clone the repository; nothing else is needed. To use the classes in your own code, either
 
-* open the project `MATLAB/oop/AutoPanoStitch.prj` in MATLAB, which sets the path, or
-* create the toolbox file with `buildtool package` (see below) and open `release/AutoPanoStitch.mltbx` in MATLAB to install it. Then enter `openDemo` and click **Run** in `main.m` to stitch the three example images; the panorama is shown and saved in the folder `AutoPanoStitch Panoramas` inside your MATLAB folder. The first `openDemo` copies the demo to the folder `AutoPanoStitch Demo` inside your MATLAB folder. Change `inputs.m` there as you like: later calls open your copy and never replace it.
+* open the project `matlab/oop/AutoPanoStitch.prj` in MATLAB, which sets the path, or
+* download `AutoPanoStitch.mltbx` from the assets of [release 4.0.0](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch/releases/tag/4.0.0) and open it in MATLAB to install it. You can also create this file yourself with `buildtool package` (see below); it is then in the folder `release`. Then enter `openDemo` and click **Run** in `main.m` to stitch the three example images; the panorama is shown and saved in the folder `AutoPanoStitch Panoramas` inside your MATLAB folder. The first `openDemo` copies the demo to the folder `AutoPanoStitch Demo` inside your MATLAB folder. Change `inputs.m` there as you like: later calls open your copy and never replace it.
 
 Global matching is the default. On macOS and Linux, [compile its MEX function](#compile-the-mex-functions-on-macos-and-linux) or set `settings.Matching.Pairwise = true`. On Windows, it needs `opencv_world4120.dll`; without the DLL, use pairwise matching as well. In the repository, the DLL is in the root folder and stored with Git LFS, as described [above](#run-the-matlab-version). The toolbox file contains its own copy, so that an installed toolbox needs no download.
 
 ## Usage
 
-The quickest way is the same as in the functional version: set the folders in `MATLAB/oop/inputs.m`, open `MATLAB/oop/main.m` and click **Run**. `inputs.m` lists all settings, and `selected` in `main.m` the numbers of the image sets to stitch.
+The quickest way is the same as in the functional version: set the folders in `matlab/oop/inputs.m`, open `matlab/oop/main.m` and click **Run**. `inputs.m` lists all settings, and `selected` in `main.m` the numbers of the image sets to stitch.
 
 In your own code:
 
@@ -535,20 +543,20 @@ The settings have the same groups, names and defaults as in `inputs.m`, but ever
 
 ## Build and compile
 
-Run these commands in the folder `MATLAB/oop`:
+Run these commands in the folder `matlab/oop`:
 
-| Command | Task |
-| ------- | ---- |
-| `buildtool` | check the code and run the tests |
-| `buildtool check` | only check the code |
-| `buildtool package` | check, test and create `release/AutoPanoStitch.mltbx`: classes, MEX functions, OpenCV DLL, license, examples and the demo with default settings. Your own folders and settings in `main.m`, `inputs.m` and `stitchAllImageSets.m` stay out of it, and the finished file is checked for completeness |
-| `buildtool package(Systems=["mexw64", "mexa64", "mexmaca64"])` | the same, but stop if a MEX function is missing for Windows, Linux or a Mac with an Apple chip (`mexmaci64`: Intel chip) |
-| `buildtool mex` | compile the MEX functions for binary features and the k-d tree |
-| `buildtool mex(OpenCV="C:\opencv\build")` | compile the MEX function of global matching as well |
+| Command                                                          | Task                                                                                                                                                                                                                                                                                                        |
+| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `buildtool`                                                    | check the code and run the tests                                                                                                                                                                                                                                                                            |
+| `buildtool check`                                              | only check the code                                                                                                                                                                                                                                                                                         |
+| `buildtool package`                                            | check, test and create `release/AutoPanoStitch.mltbx`: classes, MEX functions, OpenCV DLL, license, examples and the demo with default settings. Your own folders and settings in `main.m`, `inputs.m` and `stitchAllImageSets.m` stay out of it, and the finished file is checked for completeness |
+| `buildtool package(Systems=["mexw64", "mexa64", "mexmaca64"])` | the same, but stop if a MEX function is missing for Windows, Linux or a Mac with an Apple chip (`mexmaci64`: Intel chip)                                                                                                                                                                                  |
+| `buildtool mex`                                                | compile the MEX functions for binary features and the k-d tree                                                                                                                                                                                                                                              |
+| `buildtool mex(OpenCV="C:\opencv\build")`                      | compile the MEX function of global matching as well                                                                                                                                                                                                                                                         |
 
-The compiled MEX functions for 64-bit Windows are in the repository, so `buildtool mex` is only needed after a change of the C++ code, or on macOS and Linux. It needs a C++ compiler that MATLAB supports, and OpenCV 4.12 for global matching. It does not download anything. The finished files are also copied to `MATLAB/functional/mex`, under the names that the functional version uses.
+The compiled MEX functions for 64-bit Windows are in the repository, so `buildtool mex` is only needed after a change of the C++ code, or on macOS and Linux. It needs a C++ compiler that MATLAB supports, and OpenCV 4.12 for global matching. It does not download anything. The finished files are also copied to `matlab/functional/mex`, under the names that the functional version uses.
 
-Every system needs its own MEX files, compiled on that system: `.mexw64` for Windows, `.mexa64` for Linux, `.mexmaca64` for a Mac with an Apple chip and `.mexmaci64` for one with an Intel chip. They can be in the same folder, because MATLAB picks the right ones. To create one toolbox file for several systems, collect their files in `MATLAB/oop/toolbox/derived` and run `buildtool package` with `Systems`.
+Every system needs its own MEX files, compiled on that system: `.mexw64` for Windows, `.mexa64` for Linux, `.mexmaca64` for a Mac with an Apple chip and `.mexmaci64` for one with an Intel chip. They can be in the same folder, because MATLAB picks the right ones. To create one toolbox file for several systems, collect their files in `matlab/oop/toolbox/derived` and run `buildtool package` with `Systems`.
 
 ### Compile the MEX functions on Windows
 
@@ -577,14 +585,14 @@ mex -setup C++
 
 MATLAB should name Microsoft Visual C++ 2022. If it chose another compiler, such as MinGW, click the link for Visual C++ 2022: the OpenCV download cannot be linked with MinGW.
 
-**4. Compile.** In the folder `MATLAB/oop`:
+**4. Compile.** In the folder `matlab/oop`:
 
 ```matlab
 clear mex                                   % release the old MEX files
 buildtool mex(OpenCV="C:\opencv\build")     % all four MEX functions
 ```
 
-`buildtool mex` without the folder compiles only the functions for binary features and the k-d tree and needs no OpenCV. The new files replace those in `MATLAB/oop/toolbox/derived`.
+`buildtool mex` without the folder compiles only the functions for binary features and the k-d tree and needs no OpenCV. The new files replace those in `matlab/oop/toolbox/derived`.
 
 **5. Check the result:**
 
@@ -594,11 +602,11 @@ buildtool test
 
 Then create the toolbox file again with `buildtool package`. The DLL does not have to be copied: the one in the root folder of the project is used.
 
-| Message | Solution |
-| ------- | -------- |
-| No C++ compiler is set up | repeat steps 1 and 3 |
-| No opencv_world4120.lib | give the folder `build` of OpenCV 4.12.0, not `C:\opencv` |
-| The MEX file cannot be written or is in use | close the parallel pool with `delete(gcp('nocreate'))`, enter `clear mex` or restart MATLAB, and compile again |
+| Message                                       | Solution                                                                                                                   |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| No C++ compiler is set up                     | repeat steps 1 and 3                                                                                                       |
+| No opencv_world4120.lib                       | give the folder `build` of OpenCV 4.12.0, not `C:\opencv`                                                              |
+| The MEX file cannot be written or is in use   | close the parallel pool with `delete(gcp('nocreate'))`, enter `clear mex` or restart MATLAB, and compile again         |
 | Invalid MEX-file, a module could not be found | check that `opencv_world4120.dll` in the root folder is about 61 MB; if it is only about 130 bytes, run `git lfs pull` |
 
 ### Compile the MEX functions on macOS and Linux
@@ -611,7 +619,7 @@ The C++ code and the OpenCV script were tested on Ubuntu 24.04 with GCC 13, but 
 sudo apt install build-essential cmake git
 ```
 
-**2. Build OpenCV 4.12.0.** It is only needed for `flannKnnMex`, the function of global matching. In the folder `MATLAB/oop`:
+**2. Build OpenCV 4.12.0.** It is only needed for `flannKnnMex`, the function of global matching. In the folder `matlab/oop`:
 
 ```bash
 sh cpp/flannKnnMex/buildOpenCv.sh ~/opencv-static
@@ -619,7 +627,7 @@ sh cpp/flannKnnMex/buildOpenCv.sh ~/opencv-static
 
 The script downloads the source code and builds the few parts that are needed as static libraries. They become a part of the MEX file, so nobody who uses it has to install OpenCV. The OpenCV packages of Homebrew and Ubuntu do not work here.
 
-**3. Compile and test.** In MATLAB, in the folder `MATLAB/oop`:
+**3. Compile and test.** In MATLAB, in the folder `matlab/oop`:
 
 ```matlab
 mex -setup C++
@@ -658,7 +666,7 @@ git clone https://github.com/microsoft/vcpkg C:\vcpkg
 C:\vcpkg\bootstrap-vcpkg.bat
 set "VCPKG_ROOT=C:\vcpkg"
 
-cd C++
+cd cpp
 cmake --preset release
 cmake --build --preset release
 ctest --preset release
@@ -672,7 +680,7 @@ git clone https://github.com/microsoft/vcpkg ~/vcpkg
 ~/vcpkg/bootstrap-vcpkg.sh
 export VCPKG_ROOT=~/vcpkg
 
-cd C++
+cd cpp
 cmake --preset release
 cmake --build --preset release
 ctest --preset release
@@ -687,7 +695,7 @@ git clone https://github.com/microsoft/vcpkg ~/vcpkg
 ~/vcpkg/bootstrap-vcpkg.sh
 export VCPKG_ROOT=~/vcpkg
 
-cd C++
+cd cpp
 cmake --preset cpu-only
 cmake --build --preset cpu-only
 ctest --preset cpu-only
@@ -697,12 +705,12 @@ To leave out the GPU code on Windows or Ubuntu, use `cpu-only` instead of `relea
 
 **Disk space.** vcpkg keeps several GB of temporary files. After the build, you can delete the folders `buildtrees`, `packages` and `downloads` in the vcpkg folder, and its saved packages in `%LOCALAPPDATA%\vcpkg\archives` (Windows) or `~/.cache/vcpkg/archives` (Ubuntu and macOS). To run the program, only the folder `bin` is needed. vcpkg downloads and compiles the libraries again if you later build in a new folder.
 
-| Problem | Solution |
-| ------- | -------- |
-| `cmake` is not found on Windows | use the x64 Native Tools Command Prompt, and check that the workload is installed |
-| CMake cannot find `vcpkg.cmake` | set `VCPKG_ROOT` in the same window |
-| "CUDA Toolkit not found: the program will use the CPU only" | install the toolkit, open a new window and delete the folder `build`, or ignore the message |
-| The program stops at once, or its first line is an error of a missing library | start it in its own folder, which contains the libraries |
+| Problem                                                                       | Solution                                                                                      |
+| ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `cmake` is not found on Windows                                             | use the x64 Native Tools Command Prompt, and check that the workload is installed             |
+| CMake cannot find `vcpkg.cmake`                                             | set `VCPKG_ROOT` in the same window                                                         |
+| "CUDA Toolkit not found: the program will use the CPU only"                   | install the toolkit, open a new window and delete the folder `build`, or ignore the message |
+| The program stops at once, or its first line is an error of a missing library | start it in its own folder, which contains the libraries                                      |
 
 ## Usage
 
@@ -714,7 +722,7 @@ build\release\bin\autopanostitch.exe ..\inputs.yaml
 
 ### Stitch all image sets
 
-Without `--sets`, the program stitches every image set in `files.imageFolder`. Check the two folders in `inputs.yaml` first, then run these commands in the folder `C++`:
+Without `--sets`, the program stitches every image set in `files.imageFolder`. Check the two folders in `inputs.yaml` first, then run these commands in the folder `cpp`:
 
 **Windows** (PowerShell):
 
@@ -730,7 +738,7 @@ Without `--sets`, the program stitches every image set in `files.imageFolder`. C
 ./build/release/bin/autopanostitch ../inputs.yaml
 ```
 
-At the end, the program prints the number of failed image sets and the total runtime. The messages are also in `log.txt` in `files.logFolder`, the folder `C++` by default in `inputs.yaml`. Every run replaces `log.txt` and panoramas with the same name. Repeat single sets with their numbers from the list:
+At the end, the program prints the number of failed image sets and the total runtime. The messages are also in `log.txt` in `files.logFolder`, the folder `cpp` by default in `inputs.yaml`. Every run replaces `log.txt` and panoramas with the same name. Repeat single sets with their numbers from the list:
 
 ```powershell
 .\build\release\bin\autopanostitch.exe ..\inputs.yaml --sets 28,54
@@ -777,17 +785,18 @@ int main() {
 * **`output.show`, `verification.showGraph` and `verification.showMatches`** open the pictures in the web browser. The pages are in the folder `AutoPanoStitch` of the temporary folder (`%TEMP%` on Windows, usually `/tmp` on Ubuntu), one subfolder each; the program prints the path. Showing the same set again replaces its page. The panoramas themselves are saved in `files.saveFolder` as usual.
 * **`useOpenCV` replaces `useMATLAB`**, with the same defaults:
 
-  | Setting | `true` | `false` |
-  | ------- | ------ | ------- |
-  | `matching.useOpenCV` (default `true`, only for `matching.pairwise: true`) | the search functions of OpenCV with the rules of `matchFeatures`; SIFT, SURF and KAZE features are compared on the GPU if there is one and `matching.useGPU` is `true` | own code, as `matchFeaturesScratch` |
-  | `verification.useOpenCV` (default `false`) | `findHomography` of OpenCV, set up like `estgeotform2d` | own code: `verification.method`, RANSAC or MLESAC |
+  | Setting                                                                         | `true`                                                                                                                                                                     | `false`                                           |
+  | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+  | `matching.useOpenCV` (default `true`, only for `matching.pairwise: true`) | the search functions of OpenCV with the rules of `matchFeatures`; SIFT, SURF and KAZE features are compared on the GPU if there is one and `matching.useGPU` is `true` | own code, as `matchFeaturesScratch`               |
+  | `verification.useOpenCV` (default `false`)                                  | `findHomography` of OpenCV, set up like `estgeotform2d`                                                                                                                  | own code: `verification.method`, RANSAC or MLESAC |
 
   With `matching.method: Exhaustive`, the matches are those of `matchFeatures`. This is slow on the CPU for large sets. `Approximate` and `findHomography` use random numbers, so they can differ slightly from MATLAB.
+* **Large sets are stitched at the same time as the others**, not one after another. The C++ version ignores `parallel.largeSet`; in the Python version, sets with more images get more threads.
 * **Settings that do not exist:** `parallel.poolType`, and the detector `vl_SIFT`.
 
 ## Tests
 
-`ctest --preset release` runs all tests in a few seconds. They use synthetic data, need no image sets and write only to temporary folders. Tests of the GPU are skipped on computers without one.
+`ctest --preset release` runs all tests in a few seconds. They use synthetic data and the three photos in `matlab/oop/images`, and write only to temporary folders. Tests of the GPU are skipped on computers without one.
 
 # Python version
 
@@ -795,8 +804,8 @@ The Python version runs the same steps as the MATLAB version, from the images to
 
 ## Requirements
 
-* 64-bit Python 3.12 or later, as far as Numba supports it (tested with 3.12 and 3.13)
-* `pip` installs all libraries, which are listed in `Python/requirements.txt`: NumPy, SciPy, OpenCV with its extra modules, Numba, oneTBB, PyYAML, threadpoolctl and, for the GPU, CuPy
+* 64-bit Python 3.12 or later, as far as Numba supports it (tested with 3.12, 3.13 and 3.14)
+* `pip` installs all libraries, which are listed in `python/requirements.txt`: NumPy, SciPy, OpenCV with its extra modules, Numba, oneTBB, PyYAML, threadpoolctl and, for the GPU, CuPy
 * Disk space: about 0.5 GB, or 2 GB with the libraries for the GPU
 * Optional: an NVIDIA GPU with a current driver. `pip` installs [CuPy](https://cupy.dev) and the needed parts of the CUDA Toolkit; the toolkit itself and a compiler are not needed. Without a GPU, the program uses the CPU for everything. macOS always uses the CPU.
 
@@ -807,7 +816,7 @@ Tested so far: the two `pip` commands and the example below on Windows 11 with P
 **Windows** (PowerShell):
 
 ```powershell
-cd Python
+cd python
 py -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install --no-cache-dir -r requirements.txt
@@ -818,7 +827,7 @@ pip install -e .
 
 ```bash
 sudo apt install python3-venv
-cd Python
+cd python
 python3 -m venv .venv
 source .venv/bin/activate
 pip install --no-cache-dir -r requirements.txt
@@ -828,7 +837,7 @@ pip install -e .
 **macOS** (with [Miniforge](https://conda-forge.org/download/) or another conda):
 
 ```bash
-cd Python
+cd python
 conda create -n autopanostitch -c conda-forge python=3.13 llvm-openmp
 conda activate autopanostitch
 pip install --no-cache-dir -r requirements.txt
@@ -853,13 +862,13 @@ python examples/stitch_folder.py
 
 AutoPanoStitch can also be installed like any other Python package, for example to use it in your own program. `pip` then installs all needed libraries by itself, without `requirements.txt`:
 
-| Install from | Command |
-| ------------ | ------- |
-| The folder `Python`, CPU only | `pip install .` |
-| The folder `Python`, with GPU | `pip install ".[gpu]"` |
-| The folder `Python`, with GPU and a driver that supports only CUDA 12 | `pip install ".[gpu-cuda12]"` |
-| GitHub, CPU only | `pip install "autopanostitch @ git+https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch.git#subdirectory=Python"` |
-| GitHub, with GPU | `pip install "autopanostitch[gpu] @ git+https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch.git#subdirectory=Python"` |
+| Install from                                                            | Command                                                                                                                                           |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The folder `python`, CPU only                                         | `pip install .`                                                                                                                                 |
+| The folder `python`, with GPU                                         | `pip install ".[gpu]"`                                                                                                                          |
+| The folder `python`, with GPU and a driver that supports only CUDA 12 | `pip install ".[gpu-cuda12]"`                                                                                                                   |
+| GitHub, CPU only                                                        | `pip install "autopanostitch @ git+https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch.git#subdirectory=Python"`      |
+| GitHub, with GPU                                                        | `pip install "autopanostitch[gpu] @ git+https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch.git#subdirectory=Python"` |
 
 The package is not on PyPI, so `pip install autopanostitch` without a folder or address does not install this program.
 
@@ -884,7 +893,7 @@ python -m build
 
 ## Usage
 
-`inputs.yaml` lists and describes all settings, for the C++ and the Python version. Set `files.imageFolder`, the folder with one subfolder per image set, and `files.saveFolder`, the folder for the panoramas. **Both versions use the same file names, so give each its own `files.saveFolder` and `files.logFolder`**; otherwise, one replaces the files of the other. In the folder `Python`:
+`inputs.yaml` lists and describes all settings, for the C++ and the Python version. Set `files.imageFolder`, the folder with one subfolder per image set, and `files.saveFolder`, the folder for the panoramas. **Both versions use the same file names, so give each its own `files.saveFolder` and `files.logFolder`**; otherwise, one replaces the files of the other. In the folder `python`:
 
 ```bash
 autopanostitch ../inputs.yaml --list                           # numbers of the image sets
@@ -918,7 +927,7 @@ pip install -e ".[gpu,dev]"
 pytest
 ```
 
-The tests take about one to two minutes, more in the first run. They use synthetic data and the three photos in `MATLAB/oop/images`, and write only to temporary folders. Tests of the GPU are skipped on computers without one, and the comparison with saved data of the MATLAB version (`test_reference.py`) without these data.
+The tests take about one to two minutes, more in the first run. They use synthetic data and the three photos in `matlab/oop/images`, and write only to temporary folders. Tests of the GPU are skipped on computers without one, and the comparison with saved data of the MATLAB version (`test_reference.py`) without these data.
 
 # Speed and GPU memory
 
@@ -928,18 +937,18 @@ These times and sizes were measured with the default `inputs.m`, without saving 
 
 Total time per image set, from loading the images to the blended panorama. These sets were matched pair by pair (`input.matching.pairwise = true`); for the times with global matching, the default, see [Speed of the MATLAB version](#speed-of-the-matlab-version).
 
-| Image set | Images | Matching on the CPU | GPU matching, first set | GPU matching, later sets |
-| --------- | ------ | ------------------- | ----------------------- | ------------------------ |
-| Grand Canyon 1 | 35 | 28 s | 21 s | 13 s |
-| Rio | 56 | 52 s | 33 s | 23 s |
+| Image set      | Images | Matching on the CPU | GPU matching, first set | GPU matching, later sets |
+| -------------- | ------ | ------------------- | ----------------------- | ------------------------ |
+| Grand Canyon 1 | 35     | 28 s                | 21 s                    | 13 s                     |
+| Rio            | 56     | 52 s                | 33 s                    | 23 s                     |
 
 The CPU column is the code before GPU matching and the faster bundle adjustment were added, so the gain comes from both:
 
-| Stage | Grand Canyon 1, before | Grand Canyon 1, now | Rio, before | Rio, now |
-| ----- | ---------------------- | ------------------- | ----------- | -------- |
-| Matching, one GPU | 13.1 s (CPU) | 9.5 s | 24.6 s (CPU) | 15.1 s |
-| Matching, four GPUs | 13.1 s (CPU) | 4.1 s | 24.6 s (CPU) | 6.9 s |
-| Bundle adjustment | 6.0 s | 2.1 s | 16.1 s | 5.3 s |
+| Stage               | Grand Canyon 1, before | Grand Canyon 1, now | Rio, before  | Rio, now |
+| ------------------- | ---------------------- | ------------------- | ------------ | -------- |
+| Matching, one GPU   | 13.1 s (CPU)           | 9.5 s               | 24.6 s (CPU) | 15.1 s   |
+| Matching, four GPUs | 13.1 s (CPU)           | 4.1 s               | 24.6 s (CPU) | 6.9 s    |
+| Bundle adjustment   | 6.0 s                  | 2.1 s               | 16.1 s       | 5.3 s    |
 
 Matching starts on one GPU. Starting the others takes about 11 s once per MATLAB session, so they join only when a session has enough matching work. Small sets take about as long as before.
 
@@ -949,9 +958,9 @@ The image numbers and outlines of 35 images on a panorama of 308 megapixels take
 
 `input.parallel.imageSets` sets how many small sets (up to `input.parallel.largeSet` images) are stitched at the same time. Total time for 32 small sets:
 
-| `imageSets` | 1 | 4 | 8 (`'auto'` with four GPUs) | 16 |
-| ----------- | - | - | --------------------------- | -- |
-| Time | 40 s | 21 s | 18 s | 23 s |
+| `imageSets` | 1    | 4    | 8 (`'auto'` with four GPUs) | 16   |
+| ------------- | ---- | ---- | ----------------------------- | ---- |
+| Time          | 40 s | 21 s | 18 s                          | 23 s |
 
 * **Many small sets:** use `'auto'`, which means two sets per GPU, or two without a GPU. On Windows it chooses fewer if less than 5 GB of RAM are free per set.
 * **A number of your own:** the number of workers is the upper limit, but higher values than `'auto'` were slower here. Each worker needs 2-5 GB of RAM, which is not checked for your own number: a test with 32 sets used up nearly all of the 128 GB and was stopped after almost 3 minutes.
@@ -961,12 +970,12 @@ The image numbers and outlines of 35 images on a panorama of 308 megapixels take
 
 Highest memory use of each GPU, including the memory that MATLAB keeps reserved:
 
-| Case | First GPU | Each other GPU |
-| ---- | --------- | -------------- |
-| Church (3 images) | 0.6 GB | not used |
-| Rio (56 images), first set | 4 GB | not used |
-| Rio (56 images), all GPUs working | 4 GB | 3-6 GB |
-| 8 small sets at the same time | about 1 GB | about 1 GB |
+| Case                              | First GPU  | Each other GPU |
+| --------------------------------- | ---------- | -------------- |
+| Church (3 images)                 | 0.6 GB     | not used       |
+| Rio (56 images), first set        | 4 GB       | not used       |
+| Rio (56 images), all GPUs working | 4 GB       | 3-6 GB         |
+| 8 small sets at the same time     | about 1 GB | about 1 GB     |
 
 The GPUs are managed automatically:
 
@@ -980,12 +989,12 @@ The GPUs are managed automatically:
 
 All 170 image sets (2-90 images each, 2370 images) with each version, on the same PC, with saving, global matching and several sets at the same time (`imageSets = 'auto'`). The times are ranges of at least two runs:
 
-| Version | Panoramas | Time | Large sets (more than 10 images) |
-| ------- | --------- | ---- | -------------------------------- |
-| MATLAB, functional | 192 | 1130-1331 s (about 19-22 minutes) | one after another |
-| MATLAB, object-oriented | 193 | 1082-1118 s (about 18-19 minutes) | one after another |
-| C++ | 192 | 96-98 s (less than 2 minutes) | at the same time |
-| Python | 193 | 105-112 s (about 2 minutes) | at the same time |
+| Version                 | Panoramas | Time                              | Large sets (more than 10 images) |
+| ----------------------- | --------- | --------------------------------- | -------------------------------- |
+| MATLAB, functional      | 192       | 1130-1331 s (about 19-22 minutes) | one after another                |
+| MATLAB, object-oriented | 193       | 1082-1118 s (about 18-19 minutes) | one after another                |
+| C++                     | 192       | 96-98 s (less than 2 minutes)     | at the same time                 |
+| Python                  | 193       | 105-112 s (about 2 minutes)       | at the same time                 |
 
 The number of panoramas varies slightly because matching and RANSAC use random numbers.
 
@@ -1008,11 +1017,11 @@ The shares of the other MATLAB causes were not measured separately.
 
 Same PC, default settings (global matching), MATLAB R2025b with 32 workers, range of three runs per version in one MATLAB session. The workers were already started:
 
-| Image sets | Images | Functional | Object-oriented |
-| ---------- | ------ | ---------- | --------------- |
-| Rio, without saving | 56 | 31-36 s | 33-39 s |
-| Rio, without saving and without a GPU | 56 | 37-44 s | 40-49 s |
-| Grand Canyon 1, without saving | 35 | 22-23 s | 22-23 s |
+| Image sets                            | Images | Functional | Object-oriented |
+| ------------------------------------- | ------ | ---------- | --------------- |
+| Rio, without saving                   | 56     | 31-36 s    | 33-39 s         |
+| Rio, without saving and without a GPU | 56     | 37-44 s    | 40-49 s         |
+| Grand Canyon 1, without saving        | 35     | 22-23 s    | 22-23 s         |
 
 The first set of a session takes the longest: Rio needs 4-9 s more than in the following runs. The GPU speeds up only the rendering here, because global matching runs on the CPU. For the time of all 170 sets, see [All image sets](#all-image-sets).
 
@@ -1020,10 +1029,10 @@ The first set of a session takes the longest: Rio needs 4-9 s more than in the f
 
 Same PC, default settings, without saving the panoramas, one run or the range of several:
 
-| Image sets | Images | Panorama | Time |
-| ---------- | ------ | -------- | ---- |
-| Rio | 56 | 7530 x 1804 pixels | 6.0-7.6 s |
-| Grand Canyon 1 | 35 | 4001 x 881 pixels | 5.3-5.8 s |
+| Image sets     | Images | Panorama           | Time      |
+| -------------- | ------ | ------------------ | --------- |
+| Rio            | 56     | 7530 x 1804 pixels | 6.0-7.6 s |
+| Grand Canyon 1 | 35     | 4001 x 881 pixels  | 5.3-5.8 s |
 
 About 0.6 s of each run is the start of the four GPUs. For the time of all 170 sets, see [All image sets](#all-image-sets).
 
@@ -1031,11 +1040,11 @@ About 0.6 s of each run is the start of the four GPUs. For the time of all 170 s
 
 Same PC, default settings, Python 3.13, one run or the range of several. The functions were already compiled:
 
-| Image sets | Images | Time |
-| ---------- | ------ | ---- |
-| Rio, without saving | 56 | 6.4-6.7 s |
-| Rio, without saving and without a GPU | 56 | 7.6-7.7 s |
-| Grand Canyon 1, without saving | 35 | 6.3-6.5 s |
+| Image sets                            | Images | Time      |
+| ------------------------------------- | ------ | --------- |
+| Rio, without saving                   | 56     | 6.4-6.7 s |
+| Rio, without saving and without a GPU | 56     | 7.6-7.7 s |
+| Grand Canyon 1, without saving        | 35     | 6.3-6.5 s |
 
 Python itself needs 1-2 s more to start. For the time of all 170 sets, see [All image sets](#all-image-sets).
 
@@ -1047,14 +1056,14 @@ This program produces the projections listed below. The inputs for feature extra
 
 `input.panorama.cameraMotion` tells how the camera moved between the images. The choices match the camera motions of Microsoft Image Composite Editor (ICE) and Adobe Photoshop:
 
-| `input.panorama.cameraMotion`  | Image Composite Editor        | Model                                             | Use it for                                  | Changes to each image                                                  |
-| ----------------------- | ------------------------------ | ------------------------------------------------- | ------------------------------------------- | ---------------------------------------------------------------------- |
-| `'auto'` (default)    | Auto-detect                    | Rotation, or one of the planar models below       | Mixed image sets                            | Rotating camera, or the best planar motion if a flat scan is detected |
-| `'rotating'`          | Rotating motion                | Rotation and focal length                         | Camera turned on the spot                   | Rotation and focal length                                              |
-| `'planar'`            | Planar motion                  | Similarity / Collage (Photoshop)                 | Flatbed scans, microscope images, collages  | Shift, rotation, scale                                                 |
-| `'planarSkew'`        | Planar motion with skew        | Affine                                            | Scans with unequal scale or shear           | As above, with skew                                                    |
-| `'planarPerspective'` | Planar motion with perspective | Projective (homography)                           | Walls, floors and whiteboards taken by hand | As above, with perspective                                             |
-| `'translation'`       | -                              | Translation (shift only) / Reposition (Photoshop) | Images that must not be rotated or scaled   | Shift only                                                             |
+| `input.panorama.cameraMotion` | Image Composite Editor        | Model                                             | Use it for                                  | Changes to each image                                                 |
+| ------------------------------- | ------------------------------ | ------------------------------------------------- | ------------------------------------------- | --------------------------------------------------------------------- |
+| `'auto'` (default)            | Auto-detect                    | Rotation, or one of the planar models below       | Mixed image sets                            | Rotating camera, or the best planar motion if a flat scan is detected |
+| `'rotating'`                  | Rotating motion                | Rotation and focal length                         | Camera turned on the spot                   | Rotation and focal length                                             |
+| `'planar'`                    | Planar motion                  | Similarity / Collage (Photoshop)                 | Flatbed scans, microscope images, collages  | Shift, rotation, scale                                                |
+| `'planarSkew'`                | Planar motion with skew        | Affine                                            | Scans with unequal scale or shear           | As above, with skew                                                   |
+| `'planarPerspective'`         | Planar motion with perspective | Projective (homography)                           | Walls, floors and whiteboards taken by hand | As above, with perspective                                            |
+| `'translation'`               | -                              | Translation (shift only) / Reposition (Photoshop) | Images that must not be rotated or scaled   | Shift only                                                            |
 
 With `'auto'`, a flat scan is aligned with all four planar motions. The Bayesian information criterion (BIC) chooses between them: more parameters must improve the fit clearly, otherwise the simpler motion is used. The scores are printed. The rotation model is kept if the planar solution is degenerate. If you choose `'planarPerspective'` or `'planarSkew'` and the result is degenerate, the next simpler planar model is used and a message is printed. Flat panoramas ignore the projection and are not straightened. Their file name still starts with the chosen projection, followed by the camera motion, e.g. `spherical_planarSkew_1_1_<set name>.jpg`.
 
@@ -1063,25 +1072,25 @@ With `'auto'`, a flat scan is aligned with all four planar motions. The Bayesian
 These projections are available. `"all"` renders every one of them. Other programs use the names in the second column:
 
 | `input.panorama.projection` | Other names                          | Shows                                                                           |
-| ---------------------------- | ------------------------------------ | ------------------------------------------------------------------------------- |
-| `"planar"`                 | Perspective, Rectilinear             | Straight lines stay straight; below 180 degrees                                 |
-| `"cylindrical"`            |                                      | Vertical lines stay straight; up to 360 degrees wide                            |
-| `"spherical"`              | Equirectangular                      | Any panorama, up to 360 x 180 degrees                                           |
-| `"equirectangular"`        |                                      | The same as `"spherical"`                                                     |
-| `"stereographic"`          |                                      | Round, seen from an input image; below 360 degrees                              |
-| `"mercator"`               |                                      | Between cylindrical and spherical; up to 85 degrees above and below the horizon |
-| `"vedutismo"`              | Panini                               | Wide views with little stretch; up to 120 degrees to each side                  |
-| `"fisheye"`                | Full frame fisheye                   | Everything, round; up to 180 degrees from the center                            |
-| `"circularFisheye"`        | Circular fisheye                     | The same as `"fisheye"`                                                       |
-| `"orthographic"`           |                                      | As a globe seen from afar; up to 90 degrees from the center                     |
-| `"transverseCylindrical"`  |                                      | `"cylindrical"` for tall panoramas; up to 80 degrees left and right           |
-| `"transverseSpherical"`    | Transverse equirectangular           | `"spherical"` for tall panoramas                                              |
-| `"transverseMercator"`     |                                      | `"mercator"` for tall panoramas; up to 85 degrees left and right              |
-| `"transverseVedutismo"`    | Transverse Panini                    | `"vedutismo"` for tall panoramas                                              |
-| `"stereographicDown"`      | Stereographic down                   | Looking straight down                                                           |
-| `"littlePlanet"`           | Little Planet, 300 deg Stereographic | The same as `"stereographicDown"`                                             |
-| `"cubeFace"`               | Cube face, 90 deg Rectilinear        | The same as `"planar"`                                                        |
-| `"fullSphere"`             | 360 x 180 deg Equirectangular        | The same as `"spherical"`                                                     |
+| ----------------------------- | ------------------------------------ | ------------------------------------------------------------------------------- |
+| `"planar"`                  | Perspective, Rectilinear             | Straight lines stay straight; below 180 degrees                                 |
+| `"cylindrical"`             |                                      | Vertical lines stay straight; up to 360 degrees wide                            |
+| `"spherical"`               | Equirectangular                      | Any panorama, up to 360 x 180 degrees                                           |
+| `"equirectangular"`         |                                      | The same as `"spherical"`                                                     |
+| `"stereographic"`           |                                      | Round, seen from an input image; below 360 degrees                              |
+| `"mercator"`                |                                      | Between cylindrical and spherical; up to 85 degrees above and below the horizon |
+| `"vedutismo"`               | Panini                               | Wide views with little stretch; up to 120 degrees to each side                  |
+| `"fisheye"`                 | Full frame fisheye                   | Everything, round; up to 180 degrees from the center                            |
+| `"circularFisheye"`         | Circular fisheye                     | The same as `"fisheye"`                                                       |
+| `"orthographic"`            |                                      | As a globe seen from afar; up to 90 degrees from the center                     |
+| `"transverseCylindrical"`   |                                      | `"cylindrical"` for tall panoramas; up to 80 degrees left and right           |
+| `"transverseSpherical"`     | Transverse equirectangular           | `"spherical"` for tall panoramas                                              |
+| `"transverseMercator"`      |                                      | `"mercator"` for tall panoramas; up to 85 degrees left and right              |
+| `"transverseVedutismo"`     | Transverse Panini                    | `"vedutismo"` for tall panoramas                                              |
+| `"stereographicDown"`       | Stereographic down                   | Looking straight down                                                           |
+| `"littlePlanet"`            | Little Planet, 300 deg Stereographic | The same as `"stereographicDown"`                                             |
+| `"cubeFace"`                | Cube face, 90 deg Rectilinear        | The same as `"planar"`                                                        |
+| `"fullSphere"`              | 360 x 180 deg Equirectangular        | The same as `"spherical"`                                                     |
 
 A warning is printed when a projection leaves out parts of the images. Every panorama ends at the outermost image pixels, so the names that stand for a fixed frame in other programs give the same picture as the projection itself.
 
@@ -1108,17 +1117,17 @@ The bundle adjustment (`bundleAdjustmentRKfFast`) is based on Section 4 of [Brow
 
 **Different from the paper**
 
-| Topic                           | Paper                                      | AutoPanoStitch                                                                                                         |
-| ------------------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| Rotation of a new image         | Copied from the best matching image        | Fitted to the matches with all images already added (the focal length is copied, as in the paper)                      |
-| Huber σ while images are added | Infinite                                   | 2 pixels (`input.adjustment.huberSigma`)                                                                                        |
-| Rotation update                 | Derivative of the rotation vector (Eq. 23) | Small rotation multiplied onto the current one, with its exact derivative                                              |
-| Reference image                 | Not described as fixed                     | Rotation is fixed, only the focal length is optimized                                                                  |
-| Matches used                    | All consistent matches                     | Limited per image pair by `input.adjustment.maxMatches` (`Inf` uses all)                                                      |
-| Accepted steps                  | The error must decrease                    | In addition, no focal length may change by more than a factor of 2, and no more points may fall behind a camera        |
+| Topic                           | Paper                                      | AutoPanoStitch                                                                                                                           |
+| ------------------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Rotation of a new image         | Copied from the best matching image        | Fitted to the matches with all images already added (the focal length is copied, as in the paper)                                        |
+| Huber σ while images are added | Infinite                                   | 2 pixels (`input.adjustment.huberSigma`)                                                                                               |
+| Rotation update                 | Derivative of the rotation vector (Eq. 23) | Small rotation multiplied onto the current one, with its exact derivative                                                                |
+| Reference image                 | Not described as fixed                     | Rotation is fixed, only the focal length is optimized                                                                                    |
+| Matches used                    | All consistent matches                     | Limited per image pair by `input.adjustment.maxMatches` (`Inf` uses all)                                                             |
+| Accepted steps                  | The error must decrease                    | In addition, no focal length may change by more than a factor of 2, and no more points may fall behind a camera                          |
 | Camera moving over a flat scene | Not covered                                | Detected automatically, switches to the planar model with the best BIC (`input.panorama.cameraMotion = 'auto'`), or chosen by the user |
 
-The `'PaperExact'` option of `bundleAdjustmentRKfFast` (`false` by default) uses the paper's choices for the first four differences. It is meant for comparison only, because it can fail on wide and 360-degree panoramas.
+The `'PaperExact'` option of `bundleAdjustmentRKfFast` (`false` by default) uses the paper's choices for the first four differences. It is meant for comparison only, because it can fail on wide and 360-degree panoramas. The object-oriented MATLAB version has it as the `PaperExact` property of `autopanostitch.adjustment.RotatingAdjuster`; the Python and C++ versions do not have it.
 
 # Image stitching/panorama datasets
 
@@ -1139,21 +1148,27 @@ Below are some samples from the datasets. There are 150+ `panorama` or `image st
 
 ## Known issues
 
-1. **Large image sets are slow to align.** Bundle adjustment is vectorized but incremental: images are added one at a time, and all cameras are optimized again after each one. The bundle adjusters of PTGui and AutoStitch are faster, but they cannot be customized.
-2. **The feature matching written from scratch is slower than MATLAB's.** This applies to pairwise matching with `input.matching.useMATLAB = false`. With the default `input.matching.useMATLAB = true`, pairwise matching runs on the GPU, or with MATLAB's faster `matchFeatures` if there is none.
-3. **Difficult image sets can still show artifacts.** The artifacts that earlier releases left in about 6-8% of the panoramas from the [AutoPanoStitch Stitching Datasets Compilation](https://1drv.ms/f/s!AlFYM4jwmzqrtaBpxVMpJegvN9QVZw?e=UIaYug) are fixed. These can still cause artifacts in difficult image sets:
-   * Parallax: when the camera moves between the shots, near and far objects shift by different amounts, and no homography or rotation-only camera model can align both. Objects then look broken at the seams or, with `input.blending.seamFinder = 'none'`, appear twice.
-   * Lens distortion: it is not modeled, so small misalignments can remain.
-   * Few or wrong matches: they give a poor starting point for the focal lengths and rotations, and the bundle adjustment can settle on a wrong solution. Aligning at a higher resolution (`input.images.maxHeight`, `input.images.maxWidth`) can help, but it is slower and does not always find more matches.
-4. **Results depend on the matching functions.** MATLAB's `matchFeatures` and `estgeotform2d` are stricter and usually keep fewer matches than the functions written from scratch, so image pairs can stay weakly connected or unconnected. If a panorama is distorted or incomplete, try the other setting of `input.matching.useMATLAB` (pairwise matching only) and `input.verification.useMATLAB`.
-5. **Results can differ between runs.** RANSAC and MLESAC pick matches at random, and without a GPU the matches of `matchFeatures` with `input.matching.method = 'Approximate'` can vary slightly. Occasionally, a set with weak overlaps is split or loses an image in one run and not in the next. Run it again, or increase `input.verification.maxTrials`.
-6. **Low-contrast scans can lose images** with pairwise matching, because `input.matching.threshold = 1.5` is strict. Try a higher value, e.g. 5 or 100.
-7. **White image borders can leave dark bands** along the seams when `input.blending.seamFinder = 'graphcut'`. Crop the borders from the images, or use `input.blending.seamFinder = 'none'`.
+The names of the settings are those of `inputs.m`. In `inputs.yaml`, for the C++ and Python versions, they are the same without `input.`.
 
-In the C++ version (the second one also in the Python version):
+In all versions:
 
-1. **It can stop at the start without a usable GPU.** The NVIDIA driver 621.24 crashes in its own start function when it finds no GPU, for example with `CUDA_VISIBLE_DEVICES=-1`. Add `--parallel.maxGPUs 0`, which does not use the driver.
-2. **One wrong link bends a panorama.** In flat scans with a repeated pattern, two images far apart can have enough wrong matches to be linked. The set Cracks - Experiment 4 (dark) shows it with most values of `verification.seed`, but not with the default 0 on the test PC; the MATLAB version in about two of three runs. Try another `verification.seed`.
+1. **Parallax.** If the camera moves between the shots, near and far objects shift by different amounts, and no single camera model can align both. Objects can then look broken at the seams or, with `input.blending.seamFinder = 'none'`, appear twice.
+2. **Lens distortion** is not modeled, so small misalignments can remain.
+3. **Few or wrong matches** can split a set, lose an image or bend the panorama. Flat scans with a repeated pattern are the most likely to be linked wrongly, for example the set Cracks - Experiment 4 (dark). Increase `input.verification.maxTrials`, align at a higher resolution (`input.images.maxHeight`, `input.images.maxWidth`), or try another `verification.seed` (not in the functional MATLAB version; run the set again there).
+4. **Long lenses and flat scans can be confused** with `input.panorama.cameraMotion = 'auto'`, because they look nearly the same. If a panorama comes out wrong, set the motion yourself: `'rotating'` for a turned camera, or one of the planar motions for a scan.
+5. **Pairwise matching is strict.** With `input.matching.threshold = 1.5`, low-contrast scans can lose images; try 5 or more. Binary features (HARRIS, FAST, BRISK and ORB) need at least 10. Global matching, the default, does not use this setting.
+6. **White image borders can leave dark bands** along the seams with `input.blending.seamFinder = 'graphcut'`. Crop the borders from the images, or use `'none'`.
+
+Only in the MATLAB versions:
+
+1. **They are much slower than the C++ and Python versions**, mostly for large image sets, see [Why the times differ](#why-the-times-differ).
+2. **Results can differ between runs.** The functional version picks the matches for RANSAC and MLESAC at random. The object-oriented version starts from `Verification.Seed`, but the approximate searches can still find slightly different matches.
+3. **MATLAB's own functions keep fewer matches.** `matchFeatures` and `estgeotform2d` are stricter than the functions written from scratch, so image pairs can stay unconnected. If a panorama is distorted or incomplete, try the other setting of `input.matching.useMATLAB` (pairwise matching only) and `input.verification.useMATLAB`. Pairwise matching without MATLAB's functions is slower.
+
+Only in the C++ version:
+
+1. **It can stop at the start if all GPUs are hidden.** The NVIDIA driver 621.24 crashes in its own start function when it finds no GPU, for example with `CUDA_VISIBLE_DEVICES=-1`. Add `--parallel.maxGPUs 0`, which does not use the driver.
+2. **Many large sets at the same time need a lot of memory**, up to 13 GB of RAM for all 170 image sets. Set `parallel.imageSets` to a smaller number if that is too much.
 
 Only in the Python version:
 
@@ -1162,22 +1177,23 @@ Only in the Python version:
 
 ## Version history
 
-* Unreleased changes:
+* [AutoPanoStitch release 4.0.0](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch/releases/tag/4.0.0):
+
   * Global matching is now the default (`input.matching.pairwise = false`). Set it to `true` to do without the MEX functions and the OpenCV DLL.
   * The MEX functions can be compiled for macOS and Linux, which makes global matching available there, see [Compile the MEX functions on macOS and Linux](#compile-the-mex-functions-on-macos-and-linux). One toolbox file can hold those of several systems.
   * The exhaustive search for binary features with several threads (`matchFeaturesScratch`, `'Approximate'`) is about six times as fast, with the same result.
-  * The folder `MATLAB/Procedural Program` is now `MATLAB/functional`, and `MATLAB/Object-Oriented Program` is `MATLAB/oop`.
-  * New object-oriented MATLAB version in `MATLAB/oop`, see [Object-oriented MATLAB version](#object-oriented-matlab-version).
-  * `opencv_world4120.dll` is now in the root folder of the project, once for all versions, instead of `MATLAB/functional/mex`.
-  * New C++ version in `C++`, see [C++ version](#c-version). `inputs.yaml` holds its settings.
-  * New Python version in `Python`, see [Python version](#python-version). It uses `inputs.yaml`, too.
+  * The top-level folders have lower-case names: `matlab`, `python` and `cpp`. `MATLAB/Procedural Program` is now `matlab/functional`, and `MATLAB/Object-Oriented Program` is `matlab/oop`.
+  * New object-oriented MATLAB version in `matlab/oop`, see [Object-oriented MATLAB version](#object-oriented-matlab-version).
+  * `opencv_world4120.dll` is now in the root folder of the project, once for all versions, instead of the `mex` folder of the functional version.
+  * New C++ version in `cpp`, see [C++ version](#c-version). `inputs.yaml` holds its settings.
+  * New Python version in `python`, see [Python version](#python-version). It uses `inputs.yaml`, too.
   * Fixed: with more than about 46,000 matches between two images, RANSAC could stop after its first sample and lose the pair.
   * Fixed: `estimateTransformationRANSAC` with `'rigid'` no longer changes the scale. The stitching uses only `'projective'`, so panoramas do not change.
   * The settings in `inputs.m` are grouped by stage and have clearer names, see the table below. An `inputs.m` from an older release does not work any more. The defaults are the same. On/off settings are `true` or `false` instead of 1 or 0.
   * Faster: RANSAC computes its trials in batches (image matching takes 3-6 times less time on larger sets), images are loaded and searched for features in one step, and the block gains of the seams and the filter of global matching are vectorized. With the same feature matches and random numbers, the panoramas are the same as before.
   * Pairwise matching runs on the GPUs (`input.matching.useGPU = true`). It compares all features, so the matches are the same as those of `matchFeatures` with `'Exhaustive'` and do not change between runs; the approximate search missed about 0.5% of them. The matching of 56 images takes 7 s with four GPUs and 16 s with one, instead of 25 s with 32 CPU workers. Without a GPU and for binary features, nothing changes.
   * Bundle adjustment is about three times as fast on large sets with the same result, and several panoramas of one image set are adjusted at the same time.
-  * `input.parallel.imageSets` stitches several small image sets at the same time (`1` by default: one after another).
+  * `input.parallel.imageSets` stitches several small image sets at the same time (`'auto'` by default; `1`: one after another).
   * Less memory: the workers read the features from a shared temporary file instead of receiving a copy each, original images are kept only for full-size rendering, and every picture is saved and released before the next one is rendered.
   * The image outlines on the annotated panorama follow the border of the warped images pixel by pixel, in all versions. Before, they were smooth lines a little inside of the images. A thicker line grows inwards only, so it never leaves the images. The line width now grows with the panorama in every projection. Panoramas above 715 megapixels are annotated too.
   * Global matching no longer stops with an error when hashing finds too few neighbors for a binary feature (BRISK, ORB), or when an image set has fewer features than `input.matching.k`.
@@ -1189,43 +1205,45 @@ Only in the Python version:
   * The `'kdtree'` search is much faster in all versions: it visits the most promising candidates first and stops after 200, as in Lowe's SIFT paper, instead of searching until the result is certain. It misses 1-3% of the matches of the exact search. In the C++ version, matching 23 images with 255,000 features takes 8 s instead of 515 s. In MATLAB, it uses a new MEX function for 64-bit Windows; without it, the old, slow search runs.
   * `input.verification.showMatches` shows the matches of the linked image pairs. Before, it had no effect.
   * New names of the settings (all are fields of `input`):
-
-    | Old name | New name |
-    | -------- | -------- |
-    | `folderPath`, `folderName` (variables) | `files.imageFolder`, `files.subfolder` |
-    | `imageSaveFolder`, `writeCommandWindowOutput` | `files.saveFolder`, `files.writeLog` |
-    | `numCores`, `poolType`, `maxGPUs` | `parallel.numWorkers`, `parallel.poolType` (`'processes'` instead of `'numcores'`), `parallel.maxGPUs` |
-    | `imageAutoOrientation`, `heightLimit`, `widthLimit` | `images.autoOrientation`, `images.maxHeight`, `images.maxWidth` |
+    | Old name                                                                                 | New name                                                                                                                           |
+    | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+    | `folderPath`, `folderName` (variables)                                               | `files.imageFolder`, `files.subfolder`                                                                                         |
+    | `imageSaveFolder`, `writeCommandWindowOutput`                                        | `files.saveFolder`, `files.writeLog`                                                                                           |
+    | `numCores`, `poolType`, `maxGPUs`                                                  | `parallel.numWorkers`, `parallel.poolType` (`'processes'` instead of `'numcores'`), `parallel.maxGPUs`                   |
+    | `imageAutoOrientation`, `heightLimit`, `widthLimit`                                | `images.autoOrientation`, `images.maxHeight`, `images.maxWidth`                                                              |
     | `detector`, `Sigma`, `NumLayersInOctave`, `ContrastThreshold`, `EdgeThreshold` | `features.detector`, `features.sigma`, `features.layersInOctave`, `features.contrastThreshold`, `features.edgeThreshold` |
-    | `matchFeaturesPairwise`, `useMATLABFeatureMatch` | `matching.pairwise`, `matching.useMATLAB` |
-    | `Ratiothreshold`, `Matchingthreshold` | `matching.maxRatio`, `matching.threshold` |
-    | `Matchingmethod`, `ApproxFloatNNMethod` | `matching.method`, `matching.nearestNeighbor` |
-    | `k`, `BFMatch` | `matching.k`, `matching.bruteForce` |
-    | `useMATLABImageMatching`, `imageMatchingMethod`, `mBrownLowe` | `verification.useMATLAB`, `verification.method`, `verification.maxCandidates` |
-    | `maxIter`, `maxDistance`, `inliersConfidence` | `verification.maxTrials`, `verification.maxDistance`, `verification.confidence` |
-    | `showAdjacencyGraph`, `showKeypointsPlot` | `verification.showGraph`, `verification.showMatches` |
-    | `maxIterLM`, `lambda`, `sigmaHuber`, `MaxMatches` | `adjustment.maxIterations`, `adjustment.lambda`, `adjustment.huberSigma`, `adjustment.maxMatches` |
-    | `residualOneDirection`, `focalEstimateMethod` | `adjustment.oneDirection`, `adjustment.focalMethod` |
-    | `verboseLM`, `verboseInitRKf` | `adjustment.verbose`, `adjustment.verboseInit` |
-    | `straightenPanoramas`, `straighteningUpangleT`, `straighteningThetaT` | `straightening.enabled`, `straightening.upAngles`, `straightening.maxRotation` |
-    | `cameraMotion`, `panoramaProjection`, `renderFullSize` | `panorama.cameraMotion`, `panorama.projection`, `panorama.fullSize` |
-    | `panoramaScale`, `maxPanoramaWidth`, `maxPanoramaHeight`, `canvasColor` | `panorama.scale`, `panorama.maxWidth`, `panorama.maxHeight`, `panorama.canvasColor` |
-    | `planarView`, `fullPlanarPanorama`, `planarWideAction` | `panorama.planarView`, `panorama.planarFullHeight`, `panorama.planarWideAction` |
-    | `gainCompensation`, `sigmaN`, `sigmag`, `blockGains` | `gains.enabled`, `gains.sigmaN`, `gains.sigmaG`, `gains.perBlock` |
-    | `blending`, `seamFinder`, `seamBands`, `seamBase` | `blending.method`, `blending.seamFinder`, `blending.seamBands`, `blending.seamBase` |
-    | `bands`, `MBBsigma` | `blending.bands`, `blending.sigma` |
-    | `imageWrite`, `displayPanoramas`, `imageFormat`, `jpegQuality` | `output.save`, `output.show`, `output.format`, `output.jpegQuality` |
-    | `showPanoramaImgsNums`, `showCropBoundingBox` | `output.imageNumbers`, `output.imageOutlines` |
-    | `cropPanorama`, `blackRange`, `whiteRange` | `output.crop`, `output.blackRange`, `output.whiteRange` |
+    | `matchFeaturesPairwise`, `useMATLABFeatureMatch`                                     | `matching.pairwise`, `matching.useMATLAB`                                                                                      |
+    | `Ratiothreshold`, `Matchingthreshold`                                                | `matching.maxRatio`, `matching.threshold`                                                                                      |
+    | `Matchingmethod`, `ApproxFloatNNMethod`                                              | `matching.method`, `matching.nearestNeighbor`                                                                                  |
+    | `k`, `BFMatch`                                                                       | `matching.k`, `matching.bruteForce`                                                                                            |
+    | `useMATLABImageMatching`, `imageMatchingMethod`, `mBrownLowe`                      | `verification.useMATLAB`, `verification.method`, `verification.maxCandidates`                                                |
+    | `maxIter`, `maxDistance`, `inliersConfidence`                                      | `verification.maxTrials`, `verification.maxDistance`, `verification.confidence`                                              |
+    | `showAdjacencyGraph`, `showKeypointsPlot`                                            | `verification.showGraph`, `verification.showMatches`                                                                           |
+    | `maxIterLM`, `lambda`, `sigmaHuber`, `MaxMatches`                                | `adjustment.maxIterations`, `adjustment.lambda`, `adjustment.huberSigma`, `adjustment.maxMatches`                          |
+    | `residualOneDirection`, `focalEstimateMethod`                                        | `adjustment.oneDirection`, `adjustment.focalMethod`                                                                            |
+    | `verboseLM`, `verboseInitRKf`                                                        | `adjustment.verbose`, `adjustment.verboseInit`                                                                                 |
+    | `straightenPanoramas`, `straighteningUpangleT`, `straighteningThetaT`              | `straightening.enabled`, `straightening.upAngles`, `straightening.maxRotation`                                               |
+    | `cameraMotion`, `panoramaProjection`, `renderFullSize`                             | `panorama.cameraMotion`, `panorama.projection`, `panorama.fullSize`                                                          |
+    | `panoramaScale`, `maxPanoramaWidth`, `maxPanoramaHeight`, `canvasColor`          | `panorama.scale`, `panorama.maxWidth`, `panorama.maxHeight`, `panorama.canvasColor`                                        |
+    | `planarView`, `fullPlanarPanorama`, `planarWideAction`                             | `panorama.planarView`, `panorama.planarFullHeight`, `panorama.planarWideAction`                                              |
+    | `gainCompensation`, `sigmaN`, `sigmag`, `blockGains`                             | `gains.enabled`, `gains.sigmaN`, `gains.sigmaG`, `gains.perBlock`                                                          |
+    | `blending`, `seamFinder`, `seamBands`, `seamBase`                                | `blending.method`, `blending.seamFinder`, `blending.seamBands`, `blending.seamBase`                                        |
+    | `bands`, `MBBsigma`                                                                  | `blending.bands`, `blending.sigma`                                                                                             |
+    | `imageWrite`, `displayPanoramas`, `imageFormat`, `jpegQuality`                   | `output.save`, `output.show`, `output.format`, `output.jpegQuality`                                                        |
+    | `showPanoramaImgsNums`, `showCropBoundingBox`                                        | `output.imageNumbers`, `output.imageOutlines`                                                                                  |
+    | `cropPanorama`, `blackRange`, `whiteRange`                                         | `output.crop`, `output.blackRange`, `output.whiteRange`                                                                      |
 
   The older entries below use the names of their time.
 * [AutoPanoStitch release 3.4.1](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch/releases/tag/3.4.1):
+
   * The README compares AutoPanoStitch with AutoStitch, the OpenCV Stitcher and OpenPano on 22 image sets, with a conclusion for each program. The code is unchanged since release 3.4.0.
 * [AutoPanoStitch release 3.4.0](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch/releases/tag/3.4.0):
+
   * `input.cameraMotion = 'auto'` chooses the planar motion of a flat scan with the Bayesian information criterion (BIC): `'translation'`, `'planar'`, `'planarSkew'` or `'planarPerspective'`. Before, it always used `'planarPerspective'`, which made images drift in size on scans without perspective, such as microscope strips. File names contain the chosen motion.
   * `input.cameraMotion = 'auto'` detects flat scans more reliably: the limit for focal length / image size is 4 instead of 5. A narrow panorama of a rotating camera with a long lens (about 145 mm or more, full-frame equivalent) can be taken for a flat scan. Use `'rotating'` for it.
   * `estimateTransformationRANSAC` restores the previous warning state instead of turning all MATLAB warnings on.
 * [AutoPanoStitch release 3.3.0](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch/releases/tag/3.3.0):
+
   * `input.cameraMotion` replaces `input.AutoPlanar` and adds planar models with fewer parameters: `'planar'`, `'planarSkew'` and `'translation'`. Use `'auto'` for `input.AutoPlanar = true` (the results are the same) and `'rotating'` for `false`.
   * `input.transformationType` is removed. Image pairs are always matched with a projective transform, as with the previous default. Choose the model of a flat scene with `input.cameraMotion`.
   * The file names of saved panoramas contain the camera motion instead of the transformation type, e.g. `spherical_rotating_1_1_<set name>.jpg`. With `'auto'`, it is the detected motion. Existing files are not replaced.
@@ -1254,6 +1272,7 @@ Only in the Python version:
 * [AutoPanoStitch release 3.2.2](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch/releases/tag/3.2.2): Changed the thumbnail image on the MATLAB File Exchange page. No code changes.
 * [AutoPanoStitch release 3.2.1](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch/releases/tag/3.2.1): Documentation only, no code changes. Updated the MATLAB File Exchange title and link, corrected the list of feature detectors, and noted the MATLAB release used for testing.
 * [AutoPanoStitch release 3.2.0](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch/releases/tag/3.2.0):
+
   * Bundle adjustment: rewritten as `bundleAdjustmentRKfFast` (rotation and focal length) and `bundleAdjustmentHFast` (planar homography). Both compute the residuals and Jacobians in vectorized form. New safeguards prevent the focal length from collapsing, which used to produce tiny or distorted panoramas.
   * Planar scenes: `input.AutoPlanar` detects a camera moving over a flat scene and switches to the planar model.
   * Image matching: `imageMatching` now also finds the individual panoramas. It keeps a weak image pair when that pair closes a loop, e.g. in a 360-degree panorama.
@@ -1322,28 +1341,28 @@ Global matching uses [OpenCV](https://opencv.org) 4.12 (Apache License 2.0). The
 
 The C++ version uses these libraries, which vcpkg downloads; their licenses are in `share/<library>/copyright` of the folder `vcpkg_installed`:
 
-| Library | License |
-| ------- | ------- |
-| [OpenCV](https://opencv.org) and its extra modules | Apache License 2.0; the SURF module is patented |
-| [Eigen](https://eigen.tuxfamily.org) | MPL 2.0 |
-| [oneTBB](https://github.com/uxlfoundation/oneTBB) | Apache License 2.0 |
-| [yaml-cpp](https://github.com/jbeder/yaml-cpp) | MIT |
-| [libjpeg-turbo](https://libjpeg-turbo.org) | IJG, BSD 3-Clause, zlib |
-| [libpng](http://www.libpng.org) | libpng License 2.0 |
-| [libtiff](https://libtiff.gitlab.io/libtiff) | libtiff license |
-| Libraries that these need: [hwloc](https://www.open-mpi.org/projects/hwloc), [libspng](https://libspng.org), [zlib](https://zlib.net) | BSD 3-Clause, BSD 2-Clause, zlib |
-| [GoogleTest](https://github.com/google/googletest), only for the tests | BSD 3-Clause |
+| Library                                                                                                                            | License                                         |
+| ---------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| [OpenCV](https://opencv.org) and its extra modules                                                                                  | Apache License 2.0; the SURF module is patented |
+| [Eigen](https://eigen.tuxfamily.org)                                                                                                | MPL 2.0                                         |
+| [oneTBB](https://github.com/uxlfoundation/oneTBB)                                                                                   | Apache License 2.0                              |
+| [yaml-cpp](https://github.com/jbeder/yaml-cpp)                                                                                      | MIT                                             |
+| [libjpeg-turbo](https://libjpeg-turbo.org)                                                                                          | IJG, BSD 3-Clause, zlib                         |
+| [libpng](http://www.libpng.org)                                                                                                     | libpng License 2.0                              |
+| [libtiff](https://libtiff.gitlab.io/libtiff)                                                                                        | libtiff license                                 |
+| Libraries that these need: [hwloc](https://www.open-mpi.org/projects/hwloc), [libspng](https://libspng.org), [zlib](https://zlib.net) | BSD 3-Clause, BSD 2-Clause, zlib                |
+| [GoogleTest](https://github.com/google/googletest), only for the tests                                                              | BSD 3-Clause                                    |
 
 The Python version uses these packages, which `pip` downloads with their licenses:
 
-| Package | License |
-| ------- | ------- |
-| [NumPy](https://numpy.org), [SciPy](https://scipy.org), [threadpoolctl](https://github.com/joblib/threadpoolctl) | BSD 3-Clause |
-| [OpenCV](https://opencv.org) and its extra modules | Apache License 2.0 |
-| [Numba](https://numba.pydata.org) | BSD 2-Clause |
-| [oneTBB](https://github.com/uxlfoundation/oneTBB) | Apache License 2.0 |
-| [PyYAML](https://pyyaml.org) | MIT |
-| [CuPy](https://cupy.dev), optional | MIT; the CUDA libraries have the license of NVIDIA |
+| Package                                                                                                       | License                                            |
+| ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| [NumPy](https://numpy.org), [SciPy](https://scipy.org), [threadpoolctl](https://github.com/joblib/threadpoolctl) | BSD 3-Clause                                       |
+| [OpenCV](https://opencv.org) and its extra modules                                                             | Apache License 2.0                                 |
+| [Numba](https://numba.pydata.org)                                                                              | BSD 2-Clause                                       |
+| [oneTBB](https://github.com/uxlfoundation/oneTBB)                                                              | Apache License 2.0                                 |
+| [PyYAML](https://pyyaml.org)                                                                                   | MIT                                                |
+| [CuPy](https://cupy.dev), optional                                                                             | MIT; the CUDA libraries have the license of NVIDIA |
 
 # Acknowledgements
 
