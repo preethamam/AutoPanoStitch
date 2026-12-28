@@ -64,6 +64,7 @@ scrachPaper.m
 
 # Folders
 archive/
+.vscode/
 
 # Markdown files (only the README.md in the root folder is tracked)
 *.md
