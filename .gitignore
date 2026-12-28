@@ -42,12 +42,7 @@ python/build/
 # Ignore files
 scrachPaper.m
 !Readme.txt
-!assets/dataset_samples_CMU0.png
-!assets/dataset_samples_grandcanyon.png
-!assets/dataset_samples_rio.png
-!assets/dataset_samples_shanghai.png
-!assets/dataset_samples_ucsb4.png
-!assets/dataset_samples_yellowstone.png
+!assets/dataset_samples/*.png
 !matlab/functional/requirements.txt
 !python/requirements.txt
 
@@ -59,6 +54,7 @@ scrachPaper.m
 
 # Folders
 archive/
+assets/thumbnails/
 .vscode/
 
 # Markdown files (only the README.md in the root folder is tracked)

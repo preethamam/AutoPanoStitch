@@ -1139,12 +1139,12 @@ Below are some samples from the datasets. There are 150+ `panorama` or `image st
 
 | Type         | Images                                                                 |
 | ------------ | ---------------------------------------------------------------------- |
-| CMU          | ![dataset_samples_CMU0](assets/dataset_samples_CMU0.png)               |
-| Grand Canyon | ![dataset_samples_grandcanyon](assets/dataset_samples_grandcanyon.png) |
-| Shanghai     | ![dataset_samples_shanghai](assets/dataset_samples_shanghai.png)       |
-| UCSB         | ![dataset_samples_ucsb4](assets/dataset_samples_ucsb4.png)             |
-| Yellowstone  | ![dataset_samples_yellowstone](assets/dataset_samples_yellowstone.png) |
-| Rio          | ![dataset_samples_rio](assets/dataset_samples_rio.png)                 |
+| CMU          | ![dataset_samples_CMU0](assets/dataset_samples/dataset_samples_CMU0.png)               |
+| Grand Canyon | ![dataset_samples_grandcanyon](assets/dataset_samples/dataset_samples_grandcanyon.png) |
+| Shanghai     | ![dataset_samples_shanghai](assets/dataset_samples/dataset_samples_shanghai.png)       |
+| UCSB         | ![dataset_samples_ucsb4](assets/dataset_samples/dataset_samples_ucsb4.png)             |
+| Yellowstone  | ![dataset_samples_yellowstone](assets/dataset_samples/dataset_samples_yellowstone.png) |
+| Rio          | ![dataset_samples_rio](assets/dataset_samples/dataset_samples_rio.png)                 |
 
 ## Known issues
 
