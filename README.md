@@ -1337,7 +1337,7 @@ note = {Condition assessment, Crack localization, Crack change detection, Synthe
 
 The original implementation of the automatic panaroma stitching by Dr. Matthew Brown was written in C++ and licensed under the University of British Columbia. This is being programmed and made available to public for academic and research purposes only. Please cite the relevant citations as provided in the main file.
 
-Global matching uses [OpenCV](https://opencv.org) 4.12 (Apache License 2.0). The licenses of OpenCV and its components are in the file `OPENCV_LICENSES` next to the compiled MEX functions.
+Global matching uses [OpenCV](https://opencv.org) 4.12 (Apache License 2.0). The licenses of OpenCV and its components are in the file [`OPENCV_LICENSES`](OPENCV_LICENSES) in the root folder of the project; the MATLAB toolbox has a copy next to its MEX functions.
 
 The C++ version uses these libraries, which vcpkg downloads; their licenses are in `share/<library>/copyright` of the folder `vcpkg_installed`:
 
