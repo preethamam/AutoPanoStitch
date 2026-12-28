@@ -203,38 +203,37 @@ std::vector<int> Stitcher::stitch_all(const std::vector<std::filesystem::path>& 
     if (file.is_open()) file << text << std::flush;
   }};
 
-  // Small sets first, several at the same time; the longest ones start first
-  std::mutex mutex;
   std::vector<int> failed;
-  std::vector<std::pair<std::size_t, int>> small;
-  const int at_once = sets_at_once(log);
   const auto folder_of = [&](int number) -> const std::filesystem::path& {
     return folders.at(static_cast<std::size_t>(number - 1));
   };
-  if (at_once > 1 && selected.size() > 1) {
-    std::erase_if(selected, [&](int number) {
-      const std::size_t images = ImageSet::image_files(folder_of(number)).size();
-      if (images > static_cast<std::size_t>(settings_.parallel.large_set.value())) return false;
-      small.emplace_back(images, number);
-      return true;
-    });
-    std::ranges::stable_sort(small, std::greater{}, &std::pair<std::size_t, int>::first);
+  const int at_once = selected.size() > 1 ? std::min(sets_at_once(log), static_cast<int>(selected.size())) : 1;
+  if (at_once == 1) {
+    for (const int number : selected)
+      if (!try_stitch(folder_of(number), number, log)) failed.push_back(number);
+  } else {
+    // Sets with the most images first, so that no long one is left for the end. The threads
+    // below only start the sets; the work of all sets shares the threads of TBB
+    std::vector<std::pair<std::size_t, int>> queue;
+    for (const int number : selected) queue.emplace_back(ImageSet::image_files(folder_of(number)).size(), number);
+    std::ranges::stable_sort(queue, std::greater{}, &std::pair<std::size_t, int>::first);
+    std::mutex mutex;
     std::atomic<std::size_t> next{0};
     std::vector<std::jthread> threads;
     for (int t = 0; t < at_once; ++t) {
       threads.emplace_back([&] {
-        for (std::size_t k = next++; k < small.size(); k = next++) {
+        for (std::size_t k = next++; k < queue.size(); k = next++) {
+          const int number = queue[k].second;
           MessageLog own;  // so that the messages of the sets do not mix
-          const bool is_done = try_stitch(folder_of(small[k].second), small[k].second, own);
+          const bool is_done = try_stitch(folder_of(number), number, own);
           log.append(own);
           const std::scoped_lock lock{mutex};
-          if (!is_done) failed.push_back(small[k].second);
+          if (!is_done) failed.push_back(number);
         }
       });
     }
+    threads.clear();  // waits for all sets
   }
-  for (const int number : selected)
-    if (!try_stitch(folder_of(number), number, log)) failed.push_back(number);
   std::ranges::sort(failed);
   return failed;
 }

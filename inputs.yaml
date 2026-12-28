@@ -13,7 +13,7 @@ files:
 parallel:
   numWorkers: 0                 # Number of threads | 0 - all processors
   imageSets: auto               # Image sets stitched at the same time: auto | N - up to N sets
-  largeSet: 10                  # Sets with more images: C++ - always stitched alone, with all threads | Python - get more threads than the others
+  largeSet: 10                  # Python only: sets with more images get more threads than the others
   maxGPUs: .inf                 # Largest number of GPUs that work together | .inf - all | 0 - CPU only
 
 images:

@@ -65,7 +65,7 @@ class ParallelSettings final : public SettingsGroup {
   Setting<int> num_workers = count("numWorkers", 0, 0);
   /// Image sets stitched at the same time: "auto" or a number.
   Setting<std::string> image_sets = count_or_auto("imageSets");
-  /// Sets with more images are stitched alone.
+  /// Used by the Python version only: there, sets with more images get more threads.
   Setting<int> large_set = count("largeSet", 10, 0);
   /// Largest number of GPUs that work together. The result is the same.
   Setting<int> max_gpus = count("maxGPUs", std::numeric_limits<int>::max(), 0);

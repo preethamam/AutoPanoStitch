@@ -649,7 +649,7 @@ The SURF detector is patented, and vcpkg marks its OpenCV module (`nonfree`) as 
 
 ## Build and compile
 
-Tested so far: the Windows commands on a new copy of the project (Windows 11, Visual Studio 2026 Build Tools, CUDA Toolkit 13), and on Ubuntu 24.04 (in WSL 2) with GCC 13 the presets `release` with CUDA 13.5 and `cpu-only`. Not tested yet: the `apt` line, and all macOS commands.
+Tested so far: the Windows commands on a new copy of the project (Windows 11, Visual Studio 2026 Build Tools, CUDA Toolkit 13), and on Ubuntu 24.04 (in WSL 2) with GCC 13 the commands below (without the CUDA Toolkit) and the presets `release` with CUDA 13.5 and `cpu-only`. Not tested yet: all macOS commands.
 
 **Windows.** In the Visual Studio Installer, select the workload **Desktop development with C++**, which includes CMake and Ninja. Then open the **x64 Native Tools Command Prompt for VS** from the Start menu and go to the folder of this project:
 
@@ -984,8 +984,7 @@ All 170 image sets (2-90 images each, 2370 images) with each version, on the sam
 | ------- | --------- | ---- | -------------------------------- |
 | MATLAB, functional | 192 | 1130-1331 s (about 19-22 minutes) | one after another |
 | MATLAB, object-oriented | 193 | 1082-1118 s (about 18-19 minutes) | one after another |
-| C++ | 192 | 206-251 s (about 4 minutes) | one after another |
-| C++ with `--parallel.largeSet 1000` | 192 | 99-125 s (about 2 minutes) | at the same time |
+| C++ | 192 | 96-98 s (less than 2 minutes) | at the same time |
 | Python | 193 | 105-112 s (about 2 minutes) | at the same time |
 
 The number of panoramas varies slightly because matching and RANSAC use random numbers.
@@ -994,9 +993,9 @@ The number of panoramas varies slightly because matching and RANSAC use random n
 
 Two things decide the total time: how fast a single set is, and how many sets run at the same time.
 
-* **Python is the fastest for all sets with the default settings, but not for a single one.** It stitches up to 8 sets at the same time (with four GPUs), including the 66 large ones, and starts with the largest. This matters because OpenCV builds the search trees for matching on one thread: with one large set at a time, most processor cores wait. In one run, the times of the single sets added up to 806 s, but the run took 112 s. Running the large sets at the same time cut the total from 261 s to 131-139 s; faster outlines and seams brought most of the rest. The slow parts are not run by Python itself, but by functions compiled with Numba, by OpenCV and by the GPUs.
-* **C++ is the fastest for a single set.** It is compiled, starts at once, and its threads share the images without copying them. But it stitches the large sets one after another, and these took about 233 s of a run of 251 s. The remaining 104 small sets run side by side and add little. With the option `--parallel.largeSet 1000`, the large sets run at the same time, too. This takes about half the time and gives the same pictures, but needs up to 13 GB of RAM instead of 5 GB. Use it on the command line and not in `inputs.yaml`, because the Python version uses the same value to give large sets more threads.
-* **MATLAB is the slowest, for a single set and for all sets.** Like C++, it stitches the large sets one after another, and each of them takes longer:
+* **C++ is the fastest, for a single set and for all sets.** It is compiled, starts at once, and its threads share the images without copying them. It stitches up to 8 sets at the same time (with four GPUs), the largest first. This matters because OpenCV builds the search trees for matching on one thread: with one large set at a time, most processor cores wait. When the 66 large sets were still stitched one after another, all sets took 206-251 s; the pictures are the same. More sets at the same time need more memory: up to 13 GB of RAM instead of 5 GB.
+* **Python is almost as fast.** It also stitches up to 8 sets at the same time, the largest first; this cut its total from 261 s to 131-139 s, and faster outlines and seams brought most of the rest. The slow parts are not run by Python itself, but by functions compiled with Numba, by OpenCV and by the GPUs. The sets run in separate processes, each with its own share of the threads, while all sets of the C++ version share the same threads.
+* **MATLAB is the slowest, for a single set and for all sets.** It stitches the large sets one after another, and each of them takes longer:
   * Its workers are separate processes, so images and features are copied between them.
   * Fewer steps run in parallel. Reading the images and checking the pairs use all workers, but the bundle adjustment runs in one process. Inside a worker, parallel loops run one after another, which slows down the small sets stitched at the same time.
   * Matching takes the most time: about 15 s of the 31-34 s for Rio, although all versions use the search trees of OpenCV. The C++ and Python versions need about 3 s for this step.

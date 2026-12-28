@@ -6,6 +6,8 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -116,6 +118,35 @@ TEST_F(StitcherTest, OneBadSetDoesNotStopTheOthers) {
   settings_.output.format = "jpg";
   const std::vector<int> failed = Stitcher{settings_}.stitch_all(folders, {1, 2});
   EXPECT_EQ(failed, (std::vector<int>{1}));
+}
+
+TEST_F(StitcherTest, SetsAtTheSameTimeGiveTheSameFiles) {
+  settings_.files.write_log = false;  // it holds the runtimes
+  std::vector<std::filesystem::path> folders;
+  for (const int count : {2, 5, 3}) {
+    std::vector<Matrix3> views(static_cast<std::size_t>(count), Matrix3::Identity());
+    for (int k = 0; k < count; ++k) views[static_cast<std::size_t>(k)](0, 2) = -200.0 * k - 10 * count;
+    const std::string name = "Set " + std::to_string(count);
+    write_views(name, views);
+    folders.push_back(folder_ / name);
+  }
+  const auto contents = [&](const std::string& at_once) {
+    settings_.parallel.image_sets = at_once;
+    const std::filesystem::path results = folder_ / ("results " + at_once);
+    settings_.files.save_folder = results.string();
+    EXPECT_TRUE(Stitcher{settings_}.stitch_all(folders, {1, 2, 3}).empty());
+    std::map<std::string, std::string> files;
+    for (const auto& entry : std::filesystem::directory_iterator{results}) {
+      std::ifstream file{entry.path(), std::ios::binary};
+      files[entry.path().filename().string()] = {std::istreambuf_iterator<char>{file}, {}};
+    }
+    return files;
+  };
+  const auto alone = contents("1");
+  EXPECT_GE(alone.size(), 3U);
+  const auto together = contents("3");
+  ASSERT_EQ(alone.size(), together.size());
+  for (const auto& [name, content] : alone) EXPECT_TRUE(together.contains(name) && together.at(name) == content) << name;
 }
 
 }  // namespace

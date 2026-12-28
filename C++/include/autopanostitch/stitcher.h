@@ -36,7 +36,7 @@ class Stitcher {
   /// Stitch the images of one folder. `number` is a part of the file names.
   std::vector<Result> stitch(const std::filesystem::path& folder, int number, bool keeps_pictures = false) const;
 
-  /// Stitch several image sets, small ones at the same time. `selected` holds the numbers of
+  /// Stitch several image sets at the same time. `selected` holds the numbers of
   /// the folders, from 1. An error stops only its own set; the numbers of these are returned.
   std::vector<int> stitch_all(const std::vector<std::filesystem::path>& folders, std::vector<int> selected) const;
 
