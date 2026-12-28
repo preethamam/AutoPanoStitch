@@ -926,7 +926,7 @@ These times and sizes were measured with the default `inputs.m`, without saving 
 
 ## Large image sets
 
-Total time per image set, from loading the images to the blended panorama:
+Total time per image set, from loading the images to the blended panorama. These sets were matched pair by pair (`input.matching.pairwise = true`); for the times with global matching, the default, see [Speed of the MATLAB version](#speed-of-the-matlab-version).
 
 | Image set | Images | Matching on the CPU | GPU matching, first set | GPU matching, later sets |
 | --------- | ------ | ------------------- | ----------------------- | ------------------------ |
@@ -985,6 +985,7 @@ All 170 image sets (2-90 images each, 2370 images) with each version, on the sam
 | MATLAB, functional | 192 | 1130-1331 s (about 19-22 minutes) | one after another |
 | MATLAB, object-oriented | 193 | 1082-1118 s (about 18-19 minutes) | one after another |
 | C++ | 192 | 206-251 s (about 4 minutes) | one after another |
+| C++ with `--parallel.largeSet 1000` | 192 | 99-125 s (about 2 minutes) | at the same time |
 | Python | 193 | 105-112 s (about 2 minutes) | at the same time |
 
 The number of panoramas varies slightly because matching and RANSAC use random numbers.
@@ -993,15 +994,28 @@ The number of panoramas varies slightly because matching and RANSAC use random n
 
 Two things decide the total time: how fast a single set is, and how many sets run at the same time.
 
-* **Python is the fastest for all sets, but not for a single one.** It stitches up to 8 sets at the same time (with four GPUs), including the 66 large ones, and starts with the largest. This matters because OpenCV builds the search trees for matching on one thread: with one large set at a time, most processor cores wait. In one run, the times of the single sets added up to 806 s, but the run took 112 s. Running the large sets at the same time cut the total from 261 s to 131-139 s; faster outlines and seams brought most of the rest. The slow parts are not run by Python itself, but by functions compiled with Numba, by OpenCV and by the GPUs.
-* **C++ is the fastest for a single set.** It is compiled, starts at once, and its threads share the images without copying them. But it stitches the large sets one after another, and these took about 233 s of a run of 251 s. The remaining 104 small sets run side by side and add little.
+* **Python is the fastest for all sets with the default settings, but not for a single one.** It stitches up to 8 sets at the same time (with four GPUs), including the 66 large ones, and starts with the largest. This matters because OpenCV builds the search trees for matching on one thread: with one large set at a time, most processor cores wait. In one run, the times of the single sets added up to 806 s, but the run took 112 s. Running the large sets at the same time cut the total from 261 s to 131-139 s; faster outlines and seams brought most of the rest. The slow parts are not run by Python itself, but by functions compiled with Numba, by OpenCV and by the GPUs.
+* **C++ is the fastest for a single set.** It is compiled, starts at once, and its threads share the images without copying them. But it stitches the large sets one after another, and these took about 233 s of a run of 251 s. The remaining 104 small sets run side by side and add little. With the option `--parallel.largeSet 1000`, the large sets run at the same time, too. This takes about half the time and gives the same pictures, but needs up to 13 GB of RAM instead of 5 GB. Use it on the command line and not in `inputs.yaml`, because the Python version uses the same value to give large sets more threads.
 * **MATLAB is the slowest, for a single set and for all sets.** Like C++, it stitches the large sets one after another, and each of them takes longer:
   * Its workers are separate processes, so images and features are copied between them.
   * Fewer steps run in parallel. Reading the images and checking the pairs use all workers, but the bundle adjustment runs in one process. Inside a worker, parallel loops run one after another, which slows down the small sets stitched at the same time.
-  * MATLAB code has more overhead than compiled code, mainly in steps with many small calculations. Without matching, Rio takes about 16 s in MATLAB; the C++ version needs 6-8 s with matching.
+  * Matching takes the most time: about 15 s of the 31-34 s for Rio, although all versions use the search trees of OpenCV. The C++ and Python versions need about 3 s for this step.
+  * MATLAB code has more overhead than compiled code, mainly in steps with many small calculations. Without matching, Rio still takes 16-19 s in MATLAB; the C++ version needs 6-8 s with matching.
 * **Both MATLAB versions are about equally fast.** They use the same algorithms, and the same version varied by up to 18% between two runs.
 
-The share of each MATLAB cause was not measured separately.
+The shares of the other MATLAB causes were not measured separately.
+
+## Speed of the MATLAB version
+
+Same PC, default settings (global matching), MATLAB R2025b with 32 workers, range of three runs per version in one MATLAB session. The workers were already started:
+
+| Image sets | Images | Functional | Object-oriented |
+| ---------- | ------ | ---------- | --------------- |
+| Rio, without saving | 56 | 31-36 s | 33-39 s |
+| Rio, without saving and without a GPU | 56 | 37-44 s | 40-49 s |
+| Grand Canyon 1, without saving | 35 | 22-23 s | 22-23 s |
+
+The first set of a session takes the longest: Rio needs 4-9 s more than in the following runs. The GPU speeds up only the rendering here, because global matching runs on the CPU. For the time of all 170 sets, see [All image sets](#all-image-sets).
 
 ## Speed of the C++ version
 
