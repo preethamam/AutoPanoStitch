@@ -802,7 +802,7 @@ The Python version runs the same steps as the MATLAB version, from the images to
 
 ## Installation
 
-Tested so far: the two `pip` commands and the example below on Windows 11 with Python 3.13 and four GPUs. Not tested yet: Ubuntu, macOS, conda, CUDA 12 and the installation from GitHub.
+Tested so far: the two `pip` commands and the example below on Windows 11 with Python 3.13 and on Ubuntu 24.04 (in WSL 2) with Python 3.12, both with NVIDIA GPUs. Not tested yet: the `apt` line, macOS, conda and CUDA 12.
 
 **Windows** (PowerShell):
 
@@ -814,9 +814,10 @@ pip install --no-cache-dir -r requirements.txt
 pip install -e .
 ```
 
-**Ubuntu and macOS:**
+**Ubuntu:**
 
 ```bash
+sudo apt install python3-venv
 cd Python
 python3 -m venv .venv
 source .venv/bin/activate
@@ -824,11 +825,23 @@ pip install --no-cache-dir -r requirements.txt
 pip install -e .
 ```
 
+**macOS** (with [Miniforge](https://conda-forge.org/download/) or another conda):
+
+```bash
+cd Python
+conda create -n autopanostitch -c conda-forge python=3.13 llvm-openmp
+conda activate autopanostitch
+pip install --no-cache-dir -r requirements.txt
+pip install -e .
+```
+
+Numba needs the OpenMP library for its threads on Macs with Apple silicon (M1 and later), and `pip` does not install it. This is why the commands use conda and the package `llvm-openmp`. Without it, the program stops with "No threading layer could be loaded".
+
 The first `pip` command installs the libraries, the second one AutoPanoStitch itself. `-e` uses the program in this folder instead of copying it, and `--no-cache-dir` keeps no second copy of the downloads.
 
 * **Without a GPU:** delete the line with `cupy` in `requirements.txt` first. This saves about 1.6 GB. On macOS, `pip` skips this line.
 * **For a driver that supports only CUDA 12:** replace this line by the one in the comment above it.
-* **conda:** create and activate an environment with `conda create -n autopanostitch python=3.13` and `conda activate autopanostitch` instead of the two lines with `venv`.
+* **conda on Windows or Ubuntu:** create and activate an environment with `conda create -n autopanostitch python=3.13` and `conda activate autopanostitch` instead of the two lines with `venv`.
 
 Then stitch the three photos of a church that come with the project, to check the installation. The panorama is saved in the folder `results`:
 
@@ -856,7 +869,7 @@ The package is not on PyPI, so `pip install autopanostitch` without a folder or 
 
 ### Remove everything
 
-Delete the folder `.venv` and the folder of compiled functions named in the next section.
+Delete the folder `.venv` (with conda: `conda env remove -n autopanostitch`) and the folder of compiled functions named in the next section.
 
 ## Build and compile
 

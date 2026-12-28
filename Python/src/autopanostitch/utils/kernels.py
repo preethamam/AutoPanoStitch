@@ -94,12 +94,16 @@ class Runtime:
             numba.config.THREADING_LAYER = "threadsafe"
         # Unusual tags in TIFF files are no reason for a message
         cv2.utils.logging.setLogLevel(cv2.utils.logging.LOG_LEVEL_ERROR)
+        # Python does not search the folder in which pip installs TBB
         if sys.platform == "win32":
-            # Python does not search the folder in which pip installs TBB
             library = Path(sys.prefix) / "Library" / "bin" / "tbb12.dll"
-            if library.is_file():
-                with contextlib.suppress(OSError):
-                    ctypes.WinDLL(str(library))
+        elif sys.platform == "darwin":
+            library = Path(sys.prefix) / "lib" / "libtbb.12.dylib"
+        else:
+            library = Path(sys.prefix) / "lib" / "libtbb.so.12"
+        if library.is_file():
+            with contextlib.suppress(OSError):
+                ctypes.CDLL(str(library), mode=ctypes.RTLD_GLOBAL)
 
     @classmethod
     def cache_folder(cls) -> Path:
