@@ -1,6 +1,6 @@
 # AutoPanoStitch: Automatic panorama stitching in MATLAB, C++ and Python
 
-[![View Automatic panoramic image stitcher (AutoPanoStitch) on File Exchange](https://www.mathworks.com/matlabcentral/images/matlab-file-exchange.svg)](https://www.mathworks.com/matlabcentral/fileexchange/105850-automatic-panoramic-image-stitcher-autopanostitch) [![Open in MATLAB Online](https://www.mathworks.com/images/responsive/global/open-in-matlab-online.svg)](https://matlab.mathworks.com/open/github/v1?repo=preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch)
+[![View Automatic panoramic image stitcher (AutoPanoStitch) on File Exchange](https://www.mathworks.com/matlabcentral/images/matlab-file-exchange.svg)](https://www.mathworks.com/matlabcentral/fileexchange/105850-automatic-panoramic-image-stitcher-autopanostitch) [![Open in MATLAB Online](https://www.mathworks.com/images/responsive/global/open-in-matlab-online.svg)](https://matlab.mathworks.com/open/github/v1?repo=preethamam/AutoPanoStitch)
 
 [Image stitching](https://en.wikipedia.org/wiki/Image_stitching) is the process of combining multiple images with overlapping fields of view into a single composite of wider coverage or higher resolution. Although best known for panoramic photography, it is an established technique in many scientific and engineering disciplines. In autonomous vision-based inspection, unmanned aerial vehicles and robotic platforms acquire close-range images of civil infrastructure such as bridges, tunnels, dams, buildings and pavements. Stitching these images places local defects, such as cracks, in the context of the entire surface and thereby supports their localization, measurement and long-term monitoring. The same approach applies to pipelines, wind turbines, aircraft, ship hulls and manufactured components. In mapping and remote sensing, aerial and satellite images are assembled into mosaics for cartography, land monitoring and precision agriculture. In medical imaging and microscopy, adjacent fields of view are merged so that large tissue sections or mineral specimens can be examined at high magnification. In document digitization and archiving, partial scans of oversized blueprints, maps, newspapers and manuscripts are combined into a single planar image, for which a rigid transformation is often sufficient. In autonomous systems and defense, stitching extends the field of view for situational awareness, the detection of unmanned aerial vehicles and target tracking. The underlying image registration is also a fundamental step in super-resolution and video stabilization. AutoPanoStitch addresses the stitching of still images; video processing, target tracking, super-resolution and stabilization are beyond its scope.
 
@@ -290,7 +290,7 @@ Features can be matched in two ways:
 
 * Global (`input.matching.pairwise = false`, default): matches the features of all images together, as in AutoStitch. `input.matching.k` applies only to this mode. It uses compiled MEX files. Those for 64-bit Windows are included; on macOS and Linux, [compile them](#compile-the-mex-functions-on-macos-and-linux) first. On Windows, it also needs `opencv_world4120.dll`. The DLL (about 61 MB, from [OpenCV 4.12.0](https://github.com/opencv/opencv/releases/tag/4.12.0)) is in the root folder of the project, once for all versions, and is stored with [Git LFS](https://git-lfs.com):
   * Cloning: install Git LFS before you clone. In an existing clone, run `git lfs install` and then `git lfs pull`.
-  * Downloading a ZIP file: check the size of `opencv_world4120.dll` in the root folder of the project. It should be about 61 MB. If it is only about 130 bytes, it is a placeholder: download the DLL from the assets of [release 3.2.3](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch/releases/tag/3.2.3) and replace the placeholder with it.
+  * Downloading a ZIP file: check the size of `opencv_world4120.dll` in the root folder of the project. It should be about 61 MB. If it is only about 130 bytes, it is a placeholder: download the DLL from the assets of [release 3.2.3](https://github.com/preethamam/AutoPanoStitch/releases/tag/3.2.3) and replace the placeholder with it.
 * Pairwise (`input.matching.pairwise = true`): matches the images pair by pair and needs no extra files. Use it on macOS and Linux if you do not want to compile the MEX files, and on Windows if you do not want to download the DLL.
 
 Below is the full `inputs.m` with its default values. Apart from the folders, you can keep the defaults and change them only if needed.
@@ -506,7 +506,7 @@ It needs the MATLAB release and toolboxes listed under [Requirements](#requireme
 To run `main.m`, clone the repository; nothing else is needed. To use the classes in your own code, either
 
 * open the project `matlab/oop/AutoPanoStitch.prj` in MATLAB, which sets the path, or
-* download `AutoPanoStitch.mltbx` from the assets of [release 4.0.0](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch/releases/tag/4.0.0) and open it in MATLAB to install it. You can also create this file yourself with `buildtool package` (see below); it is then in the folder `release`. Then enter `openDemo` and click **Run** in `main.m` to stitch the three example images; the panorama is shown and saved in the folder `AutoPanoStitch Panoramas` inside your MATLAB folder. The first `openDemo` copies the demo to the folder `AutoPanoStitch Demo` inside your MATLAB folder. Change `inputs.m` there as you like: later calls open your copy and never replace it.
+* download `AutoPanoStitch.mltbx` from the assets of [release 4.0.0](https://github.com/preethamam/AutoPanoStitch/releases/tag/4.0.0) and open it in MATLAB to install it. You can also create this file yourself with `buildtool package` (see below); it is then in the folder `release`. Then enter `openDemo` and click **Run** in `main.m` to stitch the three example images; the panorama is shown and saved in the folder `AutoPanoStitch Panoramas` inside your MATLAB folder. The first `openDemo` copies the demo to the folder `AutoPanoStitch Demo` inside your MATLAB folder. Change `inputs.m` there as you like: later calls open your copy and never replace it.
 
 Global matching is the default. On macOS and Linux, [compile its MEX function](#compile-the-mex-functions-on-macos-and-linux) or set `settings.Matching.Pairwise = true`. On Windows, it needs `opencv_world4120.dll`; without the DLL, use pairwise matching as well. In the repository, the DLL is in the root folder and stored with Git LFS, as described [above](#run-the-matlab-version). The toolbox file contains its own copy, so that an installed toolbox needs no download.
 
@@ -867,8 +867,8 @@ AutoPanoStitch can also be installed like any other Python package, for example 
 | The folder `python`, CPU only                                         | `pip install .`                                                                                                                                 |
 | The folder `python`, with GPU                                         | `pip install ".[gpu]"`                                                                                                                          |
 | The folder `python`, with GPU and a driver that supports only CUDA 12 | `pip install ".[gpu-cuda12]"`                                                                                                                   |
-| GitHub, CPU only                                                        | `pip install "autopanostitch @ git+https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch.git#subdirectory=Python"`      |
-| GitHub, with GPU                                                        | `pip install "autopanostitch[gpu] @ git+https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch.git#subdirectory=Python"` |
+| GitHub, CPU only                                                        | `pip install "autopanostitch @ git+https://github.com/preethamam/AutoPanoStitch.git#subdirectory=python"`      |
+| GitHub, with GPU                                                        | `pip install "autopanostitch[gpu] @ git+https://github.com/preethamam/AutoPanoStitch.git#subdirectory=python"` |
 
 The package is not on PyPI, so `pip install autopanostitch` without a folder or address does not install this program.
 
@@ -1177,7 +1177,7 @@ Only in the Python version:
 
 ## Version history
 
-* [AutoPanoStitch release 4.0.0](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch/releases/tag/4.0.0):
+* [AutoPanoStitch release 4.0.0](https://github.com/preethamam/AutoPanoStitch/releases/tag/4.0.0):
 
   * Global matching is now the default (`input.matching.pairwise = false`). Set it to `true` to do without the MEX functions and the OpenCV DLL.
   * The MEX functions can be compiled for macOS and Linux, which makes global matching available there, see [Compile the MEX functions on macOS and Linux](#compile-the-mex-functions-on-macos-and-linux). One toolbox file can hold those of several systems.
@@ -1234,15 +1234,15 @@ Only in the Python version:
     | `cropPanorama`, `blackRange`, `whiteRange`                                         | `output.crop`, `output.blackRange`, `output.whiteRange`                                                                      |
 
   The older entries below use the names of their time.
-* [AutoPanoStitch release 3.4.1](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch/releases/tag/3.4.1):
+* [AutoPanoStitch release 3.4.1](https://github.com/preethamam/AutoPanoStitch/releases/tag/3.4.1):
 
   * The README compares AutoPanoStitch with AutoStitch, the OpenCV Stitcher and OpenPano on 22 image sets, with a conclusion for each program. The code is unchanged since release 3.4.0.
-* [AutoPanoStitch release 3.4.0](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch/releases/tag/3.4.0):
+* [AutoPanoStitch release 3.4.0](https://github.com/preethamam/AutoPanoStitch/releases/tag/3.4.0):
 
   * `input.cameraMotion = 'auto'` chooses the planar motion of a flat scan with the Bayesian information criterion (BIC): `'translation'`, `'planar'`, `'planarSkew'` or `'planarPerspective'`. Before, it always used `'planarPerspective'`, which made images drift in size on scans without perspective, such as microscope strips. File names contain the chosen motion.
   * `input.cameraMotion = 'auto'` detects flat scans more reliably: the limit for focal length / image size is 4 instead of 5. A narrow panorama of a rotating camera with a long lens (about 145 mm or more, full-frame equivalent) can be taken for a flat scan. Use `'rotating'` for it.
   * `estimateTransformationRANSAC` restores the previous warning state instead of turning all MATLAB warnings on.
-* [AutoPanoStitch release 3.3.0](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch/releases/tag/3.3.0):
+* [AutoPanoStitch release 3.3.0](https://github.com/preethamam/AutoPanoStitch/releases/tag/3.3.0):
 
   * `input.cameraMotion` replaces `input.AutoPlanar` and adds planar models with fewer parameters: `'planar'`, `'planarSkew'` and `'translation'`. Use `'auto'` for `input.AutoPlanar = true` (the results are the same) and `'rotating'` for `false`.
   * `input.transformationType` is removed. Image pairs are always matched with a projective transform, as with the previous default. Choose the model of a flat scene with `input.cameraMotion`.
@@ -1268,10 +1268,10 @@ Only in the Python version:
   * `estimateTransformationRANSAC` fits rotated images with `'similarity'` and `'rigid'`, and `estimateTransformationMLESAC` no longer stops with an error when no valid model is found. The default settings use neither, so results do not change.
   * Captions, scale bars, logos and time stamps printed at the same place on every image no longer align the images. Before, such images could be stacked on top of each other, which gave a small, distorted panorama.
   * Wrong matches between images with a narrow overlap are found and dropped. They used to pass the match test at random and could distort the alignment.
-* [AutoPanoStitch release 3.2.3](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch/releases/tag/3.2.3): Added `opencv_world4120.dll`, which global feature matching needs on 64-bit Windows, to the repository (with Git LFS) and to the release assets. No code changes.
-* [AutoPanoStitch release 3.2.2](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch/releases/tag/3.2.2): Changed the thumbnail image on the MATLAB File Exchange page. No code changes.
-* [AutoPanoStitch release 3.2.1](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch/releases/tag/3.2.1): Documentation only, no code changes. Updated the MATLAB File Exchange title and link, corrected the list of feature detectors, and noted the MATLAB release used for testing.
-* [AutoPanoStitch release 3.2.0](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch/releases/tag/3.2.0):
+* [AutoPanoStitch release 3.2.3](https://github.com/preethamam/AutoPanoStitch/releases/tag/3.2.3): Added `opencv_world4120.dll`, which global feature matching needs on 64-bit Windows, to the repository (with Git LFS) and to the release assets. No code changes.
+* [AutoPanoStitch release 3.2.2](https://github.com/preethamam/AutoPanoStitch/releases/tag/3.2.2): Changed the thumbnail image on the MATLAB File Exchange page. No code changes.
+* [AutoPanoStitch release 3.2.1](https://github.com/preethamam/AutoPanoStitch/releases/tag/3.2.1): Documentation only, no code changes. Updated the MATLAB File Exchange title and link, corrected the list of feature detectors, and noted the MATLAB release used for testing.
+* [AutoPanoStitch release 3.2.0](https://github.com/preethamam/AutoPanoStitch/releases/tag/3.2.0):
 
   * Bundle adjustment: rewritten as `bundleAdjustmentRKfFast` (rotation and focal length) and `bundleAdjustmentHFast` (planar homography). Both compute the residuals and Jacobians in vectorized form. New safeguards prevent the focal length from collapsing, which used to produce tiny or distorted panoramas.
   * Planar scenes: `input.AutoPlanar` detects a camera moving over a flat scene and switches to the planar model.
@@ -1285,8 +1285,8 @@ Only in the Python version:
   * The Optimization Toolbox is no longer required.
   * Code quality: functions validate their inputs with `arguments` blocks and have MATLAB-style help, e.g. `help matchFeaturesScratch`.
   * Upgrading: `input.forcePlanarScan` and `input.resizeImagePanoramaCluster` were removed. If you use your own `inputs.m`, add the new options listed above.
-* [AutoPanoStitch release 3.0.0](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch/releases) and later releases: Bundle adjustment optimization was performed to solve for all of the camera parameters, [θ1,θ2,θ3,f], jointly.
-* [AutoPanoStitch release 2.9.2](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch/releases/tag/2.9.2) and earlier releases: Bundle adjustment optimization was performed on the homography matrix.
+* [AutoPanoStitch release 3.0.0](https://github.com/preethamam/AutoPanoStitch/releases) and later releases: Bundle adjustment optimization was performed to solve for all of the camera parameters, [θ1,θ2,θ3,f], jointly.
+* [AutoPanoStitch release 2.9.2](https://github.com/preethamam/AutoPanoStitch/releases/tag/2.9.2) and earlier releases: Bundle adjustment optimization was performed on the homography matrix.
 
 ## Citation
 
