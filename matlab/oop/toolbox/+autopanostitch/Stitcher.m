@@ -79,6 +79,8 @@ classdef Stitcher < handle
             obj.Log.add('Camera motion: %s | Panorama projection: %s\n', settings.Panorama.CameraMotion, ...
                 strjoin(settings.Panorama.Projection, ', '));
 
+            obj.startPool();
+
             stage = tic;
             imageSet = autopanostitch.images.ImageSet.load(folder, settings);
             obj.Log.add('Loaded %d images (+ features): %f seconds\n', numel(imageSet.Images), toc(stage));
@@ -444,7 +446,7 @@ classdef Stitcher < handle
         end
 
         function startPool(obj)
-            %STARTPOOL Start the workers, unless a pool is open already.
+            %STARTPOOL Start the workers, unless a pool is open already or this is a worker.
             %
             % Syntax
             %   obj.startPool()
@@ -452,6 +454,8 @@ classdef Stitcher < handle
             arguments
                 obj (1, 1)
             end
+
+            if ~isempty(getCurrentWorker), return, end % a worker cannot open a pool
 
             % Rendering and saving use the background pool. Starting it takes a few
             % seconds, so do it while the images are loaded

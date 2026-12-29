@@ -70,6 +70,18 @@ classdef StitcherTest < SyntheticTestCase
             testCase.verifyGreaterThan(corr2(imresize(picture, size(part)), part), 0.9);
         end
 
+        function testPoolSettings(testCase)
+            % Without an open pool, stitch starts the one of the settings
+            delete(gcp('nocreate'));
+            testCase.addTeardown(@() testCase.openPool());
+            testCase.addTeardown(@() delete(gcp('nocreate')));
+            testCase.Settings.Parallel.NumWorkers = 1;
+            folder = testCase.rotatingSet('Pool', 900); %#ok<NASGU> used by evalc
+            stitcher = autopanostitch.Stitcher(testCase.Settings); %#ok<NASGU> used by evalc
+            [~, panorama] = evalc('stitcher.stitch(folder)');
+            testCase.verifyNumElements(panorama, 1);
+            testCase.verifyEqual(gcp('nocreate').NumWorkers, 1);
+        end
         function testManySets(testCase)
             % A set that fails does not stop the others, one by one and at the same time.
             % Both ways, and any number of workers, give the same panoramas
