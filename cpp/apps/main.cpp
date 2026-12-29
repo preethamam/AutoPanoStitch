@@ -30,7 +30,7 @@ constexpr const char* usage = R"(Stitches the images of each folder to panoramas
 Usage: autopanostitch [settings file] [options]
 
   --group.name value   change a setting, for example --panorama.projection planar
-  --sets 1,5,8-10      stitch only these image sets (numbers in the sorted list of folders)
+  --sets 1,5,8-10      stitch only these image sets (numbers as shown by --list)
   --list               list the image sets and their numbers
   --help               show this text
 
@@ -99,7 +99,8 @@ int run(int argc, char* argv[]) {
       }
     }
     settings.apply_arguments(arguments);
-    if (settings.files.image_folder.value().empty()) {
+    const std::string& set_list = settings.files.set_list.value();
+    if (settings.files.image_folder.value().empty() && set_list.empty()) {
       std::fputs(usage, stderr);
       std::fputs("\nThe setting files.imageFolder is missing.\n", stderr);
       return 2;
@@ -107,14 +108,17 @@ int run(int argc, char* argv[]) {
 
     const std::filesystem::path root =
         std::filesystem::path{settings.files.image_folder.value()} / settings.files.subfolder.value();
-    const std::vector<std::filesystem::path> folders = ImageSet::folders(root);
+    const std::vector<std::filesystem::path> folders =
+        set_list.empty() ? ImageSet::folders(root) : ImageSet::listed_folders(set_list, root);
     if (lists) {
       for (std::size_t k = 0; k < folders.size(); ++k)
         std::printf("%4zu  %s\n", k + 1, folders[k].filename().string().c_str());
       return 0;
     }
     const auto most = static_cast<int>(folders.size());
-    if (most == 0) throw std::runtime_error("There are no folders with images in " + root.string() + ".");
+    if (most == 0)
+      throw std::runtime_error("There are no folders with images in " + (set_list.empty() ? root.string() : set_list) +
+                               ".");
     const std::vector<int> selected = parse_numbers(sets.empty() ? "1-" + std::to_string(most) : sets, most);
 
     const Stitcher stitcher{settings, [](std::string_view text) {

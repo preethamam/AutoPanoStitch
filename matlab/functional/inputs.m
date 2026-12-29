@@ -21,6 +21,7 @@ else
 end
 
 input.files.subfolder = '';                             % Folder inside imageFolder that holds the image sets | '' - imageFolder itself
+input.files.setList = '';                               % Text file with one folder per line, inside imageFolder or complete | '' - all folders
 input.files.saveFolder = '..\..\..\..\..\..\..\Team Work\Team CrackSTITCH\Results\AutoPanoStitch\MATLAB Functional Program\Spherical 1 - MyTforms Maxmatches 500 MaxIter 100 Fglobal';
 input.files.writeLog = true;                            % Write command window output to log.txt: true | false
 

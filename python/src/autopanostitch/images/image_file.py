@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import ClassVar, NoReturn
+from typing import TYPE_CHECKING, ClassVar, Literal, NoReturn
 
 import cv2
 import numpy as np
+
+if TYPE_CHECKING:
+    from .tone_range import ToneRange
 
 
 class ImageFileError(RuntimeError):
@@ -71,18 +74,102 @@ class ExifReader:
         return 1
 
 
+class BitDepth:
+    """Finds the bits per channel of an image file without decoding it."""
+
+    #: So many bytes from the start are enough, except for TIFF files.
+    HEAD = 26
+
+    @staticmethod
+    def is_tiff(data: bytes) -> bool:
+        """Check whether a file begins like a TIFF file.
+
+        Args:
+            data: Content of the file, or its first bytes.
+
+        Returns:
+            True for TIFF files.
+        """
+        return data[:4] in (b"II*\0", b"MM\0*", b"II+\0", b"MM\0+")
+
+    @classmethod
+    def of(cls, data: bytes) -> int:
+        """Find the bits per channel.
+
+        Args:
+            data: Content of the file; for PNG files, the first `HEAD` bytes are enough.
+
+        Returns:
+            Bits per channel; 8 for JPEG files and if the number cannot be found.
+        """
+        if data[:8] == b"\x89PNG\r\n\x1a\n" and len(data) >= cls.HEAD:
+            return data[24]
+        return cls._of_tiff(data) if cls.is_tiff(data) else 8
+
+    @staticmethod
+    def _of_tiff(data: bytes) -> int:
+        """Find the bits per channel of the first image in a TIFF file.
+
+        Args:
+            data: Content of the file.
+
+        Returns:
+            Bits of the first channel; 8 if the file does not tell them.
+        """
+        order: Literal["little", "big"] = "little" if data[:2] == b"II" else "big"
+
+        def number(at: int, size: int) -> int:
+            return int.from_bytes(data[at : at + size], order)
+
+        # Files of more than 4 GB (BigTIFF) have longer numbers
+        is_big = number(2, 2) == 43
+        size, count_size, entry_size = (8, 8, 20) if is_big else (4, 2, 12)
+        directory = number(size, size)
+        first = directory + count_size
+        for entry in range(first, first + entry_size * number(directory, count_size), entry_size):
+            if entry + entry_size > len(data):
+                break
+            if number(entry, 2) == 0x0102:
+                value = entry + 4 + size
+                fits = 2 * number(entry + 4, size) <= size
+                return number(value if fits else number(value, size), 2)
+        return 8
+
+
 class ImageFile:
     """A JPEG, PNG or TIFF file."""
 
     EXTENSIONS: ClassVar[set[str]] = {".jpg", ".jpeg", ".png", ".tif", ".tiff"}
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, data: bytes | None = None) -> None:
         """Initialize the file without opening it.
 
         Args:
-            path: Path of the file.
+            path: Path of the file; for an image in a container, only a name for the messages.
+            data: Content of the file; None: `read` reads it from the disk.
         """
         self.path = path
+        self.data = data
+
+    @classmethod
+    def content(cls, path: Path, most: int | None = None) -> bytes:
+        """Read a file without decoding it.
+
+        Args:
+            path: Path of the file.
+            most: Read only so many bytes from the start; None: the whole file.
+
+        Returns:
+            Content of the file.
+
+        Raises:
+            ImageFileError: The file cannot be opened.
+        """
+        try:
+            with path.open("rb") as file:
+                return file.read() if most is None else file.read(most)
+        except OSError:
+            cls(path)._fail("the file cannot be opened")
 
     @classmethod
     def is_supported(cls, path: Path) -> bool:
@@ -96,11 +183,13 @@ class ImageFile:
         """
         return path.suffix.lower() in cls.EXTENSIONS
 
-    def read(self, auto_orientation: bool = True) -> np.ndarray:
+    def read(self, auto_orientation: bool = True, tones: ToneRange | None = None) -> np.ndarray:
         """Read the image.
 
         Args:
             auto_orientation: Whether to turn the image upright with its EXIF data.
+            tones: Brightness range that 16-bit images are reduced to; None: all 65536 values.
+                Images with 8 bits never change.
 
         Returns:
             RGB image (height x width x 3, uint8).
@@ -108,10 +197,7 @@ class ImageFile:
         Raises:
             ImageFileError: The file is missing, damaged or has another format.
         """
-        try:
-            data = self.path.read_bytes()
-        except OSError:
-            self._fail("the file cannot be opened")
+        data = self.content(self.path) if self.data is None else self.data
         if len(data) < 8:
             self._fail("the file is damaged")
         is_tiff = data[:2] in (b"II", b"MM")
@@ -119,15 +205,55 @@ class ImageFile:
             self._fail("it is not a JPEG, PNG or TIFF file")
         # OpenCV applies the orientation of TIFF files itself
         flags = cv2.IMREAD_COLOR if is_tiff and auto_orientation else self._flags()
+        is_deep = tones is not None and BitDepth.of(data) == 16
+        image = self._decode(data, flags | cv2.IMREAD_ANYDEPTH if is_deep else flags)
+        if tones is not None and image.dtype == np.uint16:
+            image = tones.reduce(image)
+        elif image.dtype != np.uint8:  # numbers with a sign
+            image = self._decode(data, flags)
+        image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB, dst=image)
+        if auto_orientation and not is_tiff:
+            image = self.upright(image, ExifReader.jpeg_orientation(data))
+        return image
+
+    def tone_counts(self) -> np.ndarray | None:
+        """Count how often every brightness occurs in a 16-bit image.
+
+        Returns:
+            65536 numbers for all color channels together; None if the image has other values.
+
+        Raises:
+            ImageFileError: The file is missing or damaged.
+        """
+        data = self.content(self.path) if self.data is None else self.data
+        if BitDepth.of(data) != 16:
+            return None
+        image = self._decode(data, cv2.IMREAD_UNCHANGED)
+        if image.dtype != np.uint16:
+            return None
+        if image.ndim == 3:
+            image = image[..., :3]  # without the transparency
+        return np.bincount(image.ravel(), minlength=65536)
+
+    def _decode(self, data: bytes, flags: int) -> np.ndarray:
+        """Decode the content of a file with OpenCV.
+
+        Args:
+            data: Content of the file.
+            flags: Flags of `cv2.imdecode`.
+
+        Returns:
+            Image with the channels in the order of OpenCV.
+
+        Raises:
+            ImageFileError: The image data are damaged.
+        """
         try:
             image = cv2.imdecode(np.frombuffer(data, np.uint8), flags)
         except cv2.error:
             image = None
         if image is None:
             self._fail("the image data are damaged")
-        image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB, dst=image)
-        if auto_orientation and not is_tiff:
-            image = self.upright(image, ExifReader.jpeg_orientation(data))
         return image
 
     @staticmethod

@@ -34,7 +34,7 @@ function stitchImageSets(input, folders, selected)
     small = [];
 
     if atOnce > 1
-        numImages = arrayfun(@(folder) numel(imageDatastore(folder).Files), folders(selected));
+        numImages = arrayfun(@countImages, folders(selected));
         [numImages, order] = sort(numImages, 'descend'); % long ones first
         small = reshape(selected(order(numImages <= input.parallel.largeSet)), 1, []);
         selected = setdiff(selected, small, 'stable');
@@ -53,6 +53,30 @@ function stitchImageSets(input, folders, selected)
 
     for number = selected
         stitchImageSet(input, folders(number), number);
+    end
+
+end
+
+function count = countImages(folder)
+    %COUNTIMAGES Number of images of a set.
+    %
+    % Syntax
+    %   count = countImages(folder)
+    %
+    % Inputs
+    %   folder - Folder of the image set.
+    %
+    % Outputs
+    %   count - Number of images, 0 if they cannot be read.
+
+    arguments
+        folder (1, 1) string
+    end
+
+    try
+        count = numel(imageSource(folder).names);
+    catch
+        count = 0; % the error is reported when the set is stitched
     end
 
 end

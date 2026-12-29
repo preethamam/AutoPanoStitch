@@ -7,8 +7,11 @@ classdef ImageSet
     % Description
     %   Every worker reads an image, reduces it to the size limits and extracts its
     %   features in one go. Images are therefore sent between processes only once.
+    %   16-bit images are reduced to 8 bits with one brightness range for the whole set.
+    %   They are read twice: first to find the range.
     %
-    % See also: autopanostitch.images.Image, autopanostitch.features.FeatureDetector
+    % See also: autopanostitch.images.Image, autopanostitch.images.ImageSource,
+    %   autopanostitch.images.ToneRange, autopanostitch.features.FeatureDetector
 
     properties
         % Name of the folder, used in the file names
@@ -43,7 +46,8 @@ classdef ImageSet
             %   obj = ImageSet.load(folder, settings)
             %
             % Inputs
-            %   folder   - Folder with the images of one set.
+            %   folder   - Folder with the images of one set, or with an HDF5 file or Arrow
+            %              files that contain them.
             %   settings - Settings object; uses Images, Features and Panorama.FullSize.
             %
             % Outputs
@@ -57,14 +61,30 @@ classdef ImageSet
             [~, name, extension] = fileparts(folder);
             obj = autopanostitch.images.ImageSet();
             obj.Name = name + extension; % a folder name can contain a dot
-            files = imageDatastore(folder).Files;
+            source = autopanostitch.images.ImageSource.open(folder);
+            numImages = numel(source.Names);
+            assert(numImages > 0, 'autopanostitch:ImageSet:NoImages', 'There are no images in %s.', folder);
             detector = autopanostitch.features.FeatureDetector.create(settings.Features);
             limits = settings.Images;
             keepOriginal = settings.Panorama.FullSize;
-            images = repmat(autopanostitch.images.Image(), 1, numel(files));
+            images = repmat(autopanostitch.images.Image(), 1, numImages);
+            counts = zeros(65536, 1);
 
-            parfor i = 1:numel(files)
-                images(i) = autopanostitch.images.ImageSet.loadImage(files{i}, limits, detector, keepOriginal);
+            parfor i = 1:numImages
+                [images(i), imageCounts] = autopanostitch.images.ImageSet.loadImage(source, i, limits, detector, keepOriginal);
+                counts = counts + imageCounts;
+            end
+
+            if any(counts) % 16-bit images: now their common range is known
+                range = autopanostitch.images.ToneRange.ofCounts(counts);
+                numbers = find(arrayfun(@(image) isempty(image.Pixels), images));
+                deep = images(numbers);
+
+                parfor k = 1:numel(numbers)
+                    deep(k) = autopanostitch.images.ImageSet.loadImage(source, numbers(k), limits, detector, keepOriginal, range);
+                end
+
+                images(numbers) = deep;
             end
 
             obj.Images = images;
@@ -102,33 +122,61 @@ classdef ImageSet
     end
 
     methods (Static, Access = private)
-        function image = loadImage(file, limits, detector, keepOriginal)
+        function [image, counts] = loadImage(source, index, limits, detector, keepOriginal, range)
             %LOADIMAGE Read one image, reduce it and extract its features.
             %
             % Syntax
-            %   image = ImageSet.loadImage(file, limits, detector, keepOriginal)
+            %   [image, counts] = ImageSet.loadImage(source, index, limits, detector, keepOriginal)
+            %   image = ImageSet.loadImage(source, index, limits, detector, keepOriginal, range)
             %
             % Inputs
-            %   file         - Image file.
+            %   source       - ImageSource object.
+            %   index        - Number of the image.
             %   limits       - Settings group Images.
             %   detector     - FeatureDetector object.
             %   keepOriginal - true: keep the image at its original size as well.
+            %   range        - ToneRange object for 16-bit images; empty: not known yet.
             %
             % Outputs
-            %   image - Image object.
+            %   image  - Image object; without pixels for a 16-bit image without range.
+            %   counts - How often each value occurs in such an image, otherwise 0.
 
             arguments
-                file {mustBeTextScalar}
+                source (1, 1) autopanostitch.images.ImageSource
+                index (1, 1) double
                 limits (1, 1) autopanostitch.settings.Images
                 detector (1, 1) autopanostitch.features.FeatureDetector
                 keepOriginal (1, 1) logical
+                range autopanostitch.images.ToneRange {mustBeScalarOrEmpty} = autopanostitch.images.ToneRange.empty
             end
 
-            original = autopanostitch.images.ImageSet.readUpright(file, limits.AutoOrientation);
-            if size(original, 3) == 1, original = repmat(original, 1, 1, 3); end % grayscale
-            [~, name, extension] = fileparts(file);
             image = autopanostitch.images.Image();
-            image.Name = [name, extension];
+            image.Name = source.Names(index);
+            counts = 0;
+            [file, removeFile] = source.localFile(index);
+
+            try
+                original = autopanostitch.images.ImageSet.readUpright(file, limits.AutoOrientation);
+            catch ME
+                if isempty(removeFile), rethrow(ME); end % the name of a temporary file does not help
+                error('autopanostitch:ImageSet:Unreadable', 'Cannot read the image %s in %s: %s', ...
+                    source.Names(index), source.Files(index), ME.message);
+            end
+
+            clear removeFile
+            if ismember(size(original, 3), [2, 4]), original = original(:, :, 1:end - 1); end % transparency
+
+            if isa(original, 'uint16')
+
+                if isempty(range)
+                    counts = autopanostitch.images.ToneRange.count(original);
+                    return
+                end
+
+                original = range.reduce(original);
+            end
+
+            if size(original, 3) == 1, original = repmat(original, 1, 1, 3); end % grayscale
             image.Pixels = autopanostitch.images.ImageSet.resizeToLimits(original, limits.MaxHeight, limits.MaxWidth);
             image.Size = size(image.Pixels);
             [image.Descriptors, image.Keypoints] = detector.extract(image.Pixels);

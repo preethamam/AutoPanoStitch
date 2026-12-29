@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, ClassVar, TextIO
 
 from autopanostitch.gpu.device_pool import DevicePool
-from autopanostitch.images.image_set import ImageSet
+from autopanostitch.images.image_source import ImageSource
 from autopanostitch.settings.settings import Settings
 from autopanostitch.utils.kernel_loader import KernelLoader
 from autopanostitch.utils.kernels import Runtime
@@ -132,7 +132,7 @@ class SetRunner:
             Numbers of the sets that failed.
         """
         WarmUp(self._settings).run_once(self._stitcher.devices, log)
-        counts = {number: len(ImageSet.image_files(folders[number - 1])) for number in selected}
+        counts = {number: ImageSource.count(folders[number - 1]) for number in selected}
         largest = self._settings.parallel.large_set
         at_once = self._sets_at_once(log) if len(selected) > 1 else 1
         if at_once == 1:

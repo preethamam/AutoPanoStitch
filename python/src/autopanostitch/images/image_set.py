@@ -5,32 +5,36 @@ from __future__ import annotations
 from pathlib import Path
 
 from autopanostitch.features.feature_detector import FeatureDetector
-from autopanostitch.settings.settings import Settings
+from autopanostitch.settings.settings import Settings, SettingsError
 from autopanostitch.utils.kernels import Runtime
 
 from .image import Image
-from .image_file import ImageFile
 from .image_resizer import ImageResizer
+from .image_source import ImageSource
+from .tone_range import ToneRange
 
 
 class ImageLoader:
     """Reads one image, reduces it and extracts its features."""
 
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Settings, source: ImageSource) -> None:
         """Initialize the loader.
 
         Args:
             settings: Settings of the program.
+            source: Images of the set.
         """
+        self._source = source
+        self._tones = ToneRange.of(source)
         self._images = settings.images
         self._keeps_original = settings.panorama.full_size
         self._detector = FeatureDetector.create(settings.features)
 
-    def __call__(self, path: Path) -> Image:
+    def __call__(self, index: int) -> Image:
         """Load one image.
 
         Args:
-            path: Path of the file.
+            index: Position of the image in the source.
 
         Returns:
             Image with its features.
@@ -38,9 +42,9 @@ class ImageLoader:
         Raises:
             ImageFileError: The file cannot be read.
         """
-        original = ImageFile(path).read(self._images.auto_orientation)
+        original = self._source.image(index).read(self._images.auto_orientation, self._tones)
         limits = self._images.max_height, self._images.max_width
-        image = Image(path.name, ImageResizer.reduce_to_limits(original, *limits))
+        image = Image(self._source.names[index], ImageResizer.reduce_to_limits(original, *limits))
         if self._keeps_original:
             image.original = original
         image.features = self._detector.extract(image.pixels)
@@ -49,20 +53,6 @@ class ImageLoader:
 
 class ImageSet:
     """Finds and loads the images of a folder."""
-
-    @staticmethod
-    def image_files(folder: str | Path) -> list[Path]:
-        """List the image files of a folder.
-
-        Args:
-            folder: Path of the folder.
-
-        Returns:
-            Files, sorted by name without regard to case, as Windows does.
-        """
-        files = [path for path in Path(folder).iterdir() if ImageFile.is_supported(path)]
-        files = [path for path in files if path.is_file()]
-        return sorted(files, key=lambda path: (path.name.upper(), path.name))
 
     @staticmethod
     def folders(folder: str | Path) -> list[Path]:
@@ -80,15 +70,50 @@ class ImageSet:
         found = [path for path in Path(folder).iterdir() if path.is_dir()]
         return sorted(found, key=lambda path: path.name.encode("utf-8"))
 
+    @staticmethod
+    def listed_folders(file: str | Path, root: str | Path) -> list[Path]:
+        """Read the folders of the image sets from a text file.
+
+        The file has one folder per line. Empty lines and lines that start with # are left out.
+
+        Args:
+            file: Path of the text file.
+            root: Folder at which relative folders start.
+
+        Returns:
+            Folders in the order of the file.
+
+        Raises:
+            SettingsError: The file cannot be read, or a folder does not exist.
+        """
+        try:
+            lines = Path(file).read_text(encoding="utf-8-sig").splitlines()
+        except (OSError, UnicodeDecodeError) as error:
+            raise SettingsError(f"Cannot read the list of image sets {file}: {error}") from error
+        found = []
+        for number, line in enumerate(lines, 1):
+            name = line.strip()
+            if not name or name.startswith("#"):
+                continue
+            folder = Path(root) / name.replace("\\", "/")
+            if not folder.is_dir():
+                raise SettingsError(f"{file}, line {number}: there is no folder {folder}.")
+            found.append(folder)
+        return found
+
     @classmethod
     def load(cls, folder: str | Path, settings: Settings) -> list[Image]:
-        """Load all images of a folder in threads.
+        """Load all images of a folder, or of the container in it, in threads.
 
         Args:
             folder: Path of the folder.
             settings: Settings of the program.
 
         Returns:
-            Images in the order of `image_files`.
+            Images, sorted by name without regard to case.
+
+        Raises:
+            ImageFileError: An image or its container cannot be read.
         """
-        return Runtime.map(ImageLoader(settings), cls.image_files(folder))
+        with ImageSource.open(folder) as source:
+            return Runtime.map(ImageLoader(settings, source), range(len(source)))

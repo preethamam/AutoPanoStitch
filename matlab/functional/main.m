@@ -46,9 +46,7 @@ Start = tic;
 
 %% Image sets
 %--------------------------------------------------------------------------
-imageSets = dir(fullfile(input.files.imageFolder, input.files.subfolder));
-imageSets = imageSets([imageSets.isdir] & ~ismember({imageSets.name}, {'.', '..'}));
-folders = string(fullfile({imageSets.folder}, {imageSets.name}));
+folders = imageSetFolders(input.files);
 
 % Log command window output
 if input.files.writeLog

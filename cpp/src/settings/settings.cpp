@@ -137,7 +137,7 @@ Setting<std::vector<std::string>> PanoramaSettings::projections(std::string key)
 // ---- Settings of each group ----
 
 std::vector<AnySetting*> FilesSettings::settings() {
-  return {&image_folder, &subfolder, &save_folder, &write_log, &log_folder};
+  return {&image_folder, &subfolder, &set_list, &save_folder, &write_log, &log_folder};
 }
 std::vector<AnySetting*> ParallelSettings::settings() { return {&num_workers, &image_sets, &large_set, &max_gpus}; }
 std::vector<AnySetting*> ImagesSettings::settings() { return {&auto_orientation, &max_height, &max_width}; }
@@ -212,8 +212,8 @@ void Settings::load(const std::filesystem::path& file) {
         }
         setting.assign_text(parts);
 
-        const bool is_folder = &setting == &loaded.files.image_folder || &setting == &loaded.files.save_folder ||
-                               &setting == &loaded.files.log_folder;
+        const bool is_folder = &setting == &loaded.files.image_folder || &setting == &loaded.files.set_list ||
+                               &setting == &loaded.files.save_folder || &setting == &loaded.files.log_folder;
         if (is_folder && !parts.front().empty()) {
           const std::u8string text{parts.front().begin(), parts.front().end()};
           const auto folder = std::filesystem::absolute(file).parent_path() / std::filesystem::path{text};

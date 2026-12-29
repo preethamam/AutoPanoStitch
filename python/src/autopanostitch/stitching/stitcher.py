@@ -13,6 +13,7 @@ from autopanostitch.adjustment.bundle_adjuster import BundleAdjuster
 from autopanostitch.gpu.device_pool import DevicePool
 from autopanostitch.images.image import Image
 from autopanostitch.images.image_set import ImageSet
+from autopanostitch.images.image_source import ImageSource
 from autopanostitch.matching.feature_matcher import FeatureMatcher
 from autopanostitch.output.match_viewer import MatchViewer
 from autopanostitch.output.panorama_writer import PanoramaWriter, Pictures
@@ -146,7 +147,7 @@ class Stitcher:
         time = Stopwatch()
         # Loading the compiled functions and starting the GPUs takes a second in the background,
         # but it slows the detection of features down if that needs all processors
-        has_idle_threads = len(ImageSet.image_files(folder)) < Runtime.threads()
+        has_idle_threads = ImageSource.count(folder) < Runtime.threads()
         if has_idle_threads:
             self._start_background()
         images = ImageSet.load(folder, settings)

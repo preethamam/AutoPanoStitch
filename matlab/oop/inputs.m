@@ -14,6 +14,7 @@ dataFolder = fullfile(fileparts(mfilename('fullpath')), '..', '..', '..', '..', 
 
 settings.Files.ImageFolder = fullfile(dataFolder, 'Datasets', 'Generic'); % Folder that holds one subfolder of images per panorama set
 settings.Files.Subfolder = '';                          % Folder inside ImageFolder that holds the image sets | '' - ImageFolder itself
+settings.Files.SetList = '';                            % Text file with one folder per line, inside ImageFolder or complete | '' - all folders
 settings.Files.SaveFolder = fullfile(dataFolder, 'Results', 'AutoPanoStitch', ...
     'MATLAB OO Program', 'Spherical 1 - MyTforms Maxmatches 500 MaxIter 100 Fglobal'); % Use a new folder for each run; files of the same name are replaced
 settings.Files.WriteLog = true;                         % Write command window output to log.txt: true | false

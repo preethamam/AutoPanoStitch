@@ -8,6 +8,7 @@ from autopanostitch.gpu.device_pool import DevicePool
 from autopanostitch.images.image_file import ExifReader, ImageFile, ImageFileError
 from autopanostitch.images.image_resizer import ImageResizer
 from autopanostitch.images.image_set import ImageSet
+from autopanostitch.images.image_source import ImageSource
 from autopanostitch.settings.settings import Settings
 from autopanostitch.utils.kernels import Runtime
 
@@ -86,7 +87,7 @@ class TestFeatureDetector:
     def test_one_descriptor_per_position(self, settings: Settings, church: Path, name: str) -> None:
         settings.features.detector = name
         detector = FeatureDetector.create(settings.features)
-        image = ImageFile(ImageSet.image_files(church)[0]).read()
+        image = ImageSource.open(church).image(0).read()
         features = detector.extract(ImageResizer.reduce_to_limits(image, 800, 800))
         assert len(features.keypoints) > 10
         assert len(features.keypoints) == len(features.descriptors)

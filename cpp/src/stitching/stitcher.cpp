@@ -11,6 +11,7 @@
 #include <thread>
 
 #include "autopanostitch/projection.h"
+#include "images/image_source.h"
 #include "output/match_viewer.h"
 #include "output/painter.h"
 #include "output/panorama_cropper.h"
@@ -215,7 +216,7 @@ std::vector<int> Stitcher::stitch_all(const std::vector<std::filesystem::path>& 
     // Sets with the most images first, so that no long one is left for the end. The threads
     // below only start the sets; the work of all sets shares the threads of TBB
     std::vector<std::pair<std::size_t, int>> queue;
-    for (const int number : selected) queue.emplace_back(ImageSet::image_files(folder_of(number)).size(), number);
+    for (const int number : selected) queue.emplace_back(ImageSource::count(folder_of(number)), number);
     std::ranges::stable_sort(queue, std::greater{}, &std::pair<std::size_t, int>::first);
     std::mutex mutex;
     std::atomic<std::size_t> next{0};

@@ -35,7 +35,7 @@ Start = tic;
 
 %% Image sets
 %--------------------------------------------------------------------------
-folders = autopanostitch.Stitcher.imageFolders(fullfile(settings.Files.ImageFolder, settings.Files.Subfolder));
+folders = autopanostitch.Stitcher.imageFolders(fullfile(settings.Files.ImageFolder, settings.Files.Subfolder), settings.Files.SetList);
 
 %% Panorama stitcher
 %--------------------------------------------------------------------------

@@ -3,7 +3,8 @@ include(GoogleTest)
 
 file(GLOB AUTOPANOSTITCH_TESTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*_test.cpp")
 add_executable(autopanostitch_tests main.cpp ${AUTOPANOSTITCH_TESTS})
-target_link_libraries(autopanostitch_tests PRIVATE autopanostitch TBB::tbb GTest::gtest)
+target_link_libraries(autopanostitch_tests PRIVATE autopanostitch TBB::tbb GTest::gtest
+  ${HDF5_TARGET} PNG::PNG TIFF::TIFF)
 target_include_directories(autopanostitch_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
 target_compile_definitions(autopanostitch_tests PRIVATE
   AUTOPANOSTITCH_INPUTS_FILE="${PROJECT_SOURCE_DIR}/../inputs.yaml"

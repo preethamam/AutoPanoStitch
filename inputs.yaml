@@ -6,6 +6,7 @@
 files:
   imageFolder: ../../../../../Team Work/Team CrackSTITCH/Datasets/Generic  # Folder that holds one subfolder of images per panorama set
   subfolder: ""                 # Folder inside imageFolder that holds the image sets | "" - imageFolder itself
+  setList: ""                   # Text file that selects the image sets, one folder per line (inside imageFolder/subfolder, or a full path) | "" - all folders
   saveFolder: ../../../../../Team Work/Team CrackSTITCH/Results/AutoPanoStitch/C++/Spherical 1 - MyTforms Maxmatches 500 MaxIter 100 Fglobal  # Folder for the panoramas
   writeLog: true                # Write the messages to log.txt: true | false
   logFolder: cpp                # Folder for log.txt | "" - saveFolder

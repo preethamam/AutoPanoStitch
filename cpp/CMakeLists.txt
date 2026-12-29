@@ -33,6 +33,7 @@ find_package(TBB REQUIRED)
 find_package(libjpeg-turbo REQUIRED CONFIG)
 find_package(PNG REQUIRED)
 find_package(TIFF REQUIRED)
+find_package(hdf5 CONFIG REQUIRED)
 
 if(NOT TARGET yaml-cpp::yaml-cpp)   # yaml-cpp before 0.8
   add_library(yaml-cpp::yaml-cpp ALIAS yaml-cpp)
@@ -41,6 +42,11 @@ endif()
 set(TURBOJPEG_TARGET libjpeg-turbo::turbojpeg)
 if(NOT TARGET ${TURBOJPEG_TARGET})   # static libraries only
   set(TURBOJPEG_TARGET libjpeg-turbo::turbojpeg-static)
+endif()
+
+set(HDF5_TARGET hdf5::hdf5-shared)
+if(NOT TARGET ${HDF5_TARGET})   # static libraries only
+  set(HDF5_TARGET hdf5::hdf5-static)
 endif()
 
 # GPU code; everything also works without it
@@ -75,7 +81,7 @@ target_include_directories(autopanostitch SYSTEM PRIVATE ${OpenCV_INCLUDE_DIRS})
 target_link_libraries(autopanostitch PUBLIC Eigen3::Eigen)
 target_link_libraries(autopanostitch PRIVATE
   ${OpenCV_LIBS} yaml-cpp::yaml-cpp TBB::tbb PNG::PNG TIFF::TIFF
-  ${TURBOJPEG_TARGET})
+  ${TURBOJPEG_TARGET} ${HDF5_TARGET})
 if(AUTOPANOSTITCH_HAS_CUDA)
   target_compile_definitions(autopanostitch PRIVATE AUTOPANOSTITCH_HAS_CUDA)
   target_compile_features(autopanostitch PRIVATE cuda_std_20)

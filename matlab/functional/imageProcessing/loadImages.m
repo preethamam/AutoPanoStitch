@@ -9,10 +9,14 @@ function images = loadImages(input, folder)
     %   features in one go. Images are therefore sent between processes only once,
     %   and the originals stay on the worker unless they are needed for rendering.
     %
+    %   16-bit images are reduced to 8 bits with one brightness range for the whole
+    %   set (see toneRange). They are read twice: first to find the range.
+    %
     % Inputs
     %   input  - Settings struct (see inputs.m). Uses the groups images and features,
     %            and panorama.fullSize.
-    %   folder - Folder with the images of one set.
+    %   folder - Folder with the images of one set, or with an HDF5 file or Arrow files
+    %            that contain them (see imageSource).
     %
     % Outputs
     %   images - 1-by-N struct array with the fields
@@ -28,49 +32,95 @@ function images = loadImages(input, folder)
     %   - Each image is resized with one scale factor, so its aspect ratio is kept
     %     and the images can differ in size (see resizeImageToLimits).
     %
-    % See also: getFeaturePoints, resizeImageToLimits, imageDatastore
+    % See also: getFeaturePoints, resizeImageToLimits, imageSource
 
     arguments
         input (1, 1) struct
         folder {mustBeTextScalar, mustBeFolder}
     end
 
-    files = imageDatastore(folder).Files;
+    source = imageSource(folder);
+    numImages = numel(source.names);
+    assert(numImages > 0, 'AutoPanoStitch:noImages', 'There are no images in %s.', folder);
     images = repmat(struct('name', '', 'image', [], 'original', [], 'size', [], ...
-        'keypoints', [], 'descriptors', []), 1, numel(files));
+        'keypoints', [], 'descriptors', []), 1, numImages);
+    counts = zeros(65536, 1);
 
-    parfor i = 1:numel(files)
-        images(i) = loadImage(input, files{i});
+    parfor i = 1:numImages
+        [images(i), imageCounts] = loadImage(input, source, i, []);
+        counts = counts + imageCounts;
     end
+
+    if ~any(counts), return, end
+
+    % 16-bit images: now their common range is known
+    range = toneRange(counts);
+    numbers = find(cellfun(@isempty, {images.image}));
+    deep = images(numbers);
+
+    parfor k = 1:numel(numbers)
+        deep(k) = loadImage(input, source, numbers(k), range);
+    end
+
+    images(numbers) = deep;
 
 end
 
-function item = loadImage(input, file)
+function [item, counts] = loadImage(input, source, index, range)
     %LOADIMAGE Read one image, reduce it and extract its features.
     %
     % Syntax
-    %   item = loadImage(input, file)
+    %   [item, counts] = loadImage(input, source, index, range)
     %
     % Inputs
-    %   input - Settings struct, see loadImages.
-    %   file  - Image file.
+    %   input  - Settings struct, see loadImages.
+    %   source - Struct from imageSource.
+    %   index  - Number of the image.
+    %   range  - Brightness range for 16-bit images, [] if it is not known yet.
     %
     % Outputs
-    %   item - One element of the struct array that loadImages returns.
+    %   item   - One element of the struct array that loadImages returns. Its field image
+    %            stays empty for a 16-bit image without range.
+    %   counts - How often each value occurs in a 16-bit image without range, otherwise 0.
 
     arguments
         input (1, 1) struct
-        file {mustBeTextScalar}
+        source (1, 1) struct
+        index (1, 1) double
+        range double
     end
 
-    original = imreadAutoRotate(file, input.images.autoOrientation);
+    name = char(source.names(index));
+    counts = 0;
+    [file, removeFile] = localImageFile(source, index);
+
+    try
+        original = imreadAutoRotate(file, input.images.autoOrientation);
+    catch ME
+        if isempty(removeFile), rethrow(ME); end % the name of a temporary file does not help
+        error('AutoPanoStitch:unreadableImage', 'Cannot read the image %s in %s: %s', name, source.files(index), ME.message);
+    end
+
+    clear removeFile
+    if ismember(size(original, 3), [2, 4]), original = original(:, :, 1:end - 1); end % transparency
+
+    if isa(original, 'uint16')
+
+        if isempty(range)
+            counts = accumarray(double(original(:)) + 1, 1, [65536, 1]);
+            item = struct('name', name, 'image', [], 'original', [], 'size', [], 'keypoints', [], 'descriptors', []);
+            return
+        end
+
+        original = reduceTones(original, range);
+    end
+
     if size(original, 3) == 1, original = repmat(original, 1, 1, 3); end % grayscale
     image = resizeImageToLimits(original, input.images.maxHeight, input.images.maxWidth);
     [descriptors, keypoints] = getFeaturePoints(input.features, image);
 
-    [~, name, extension] = fileparts(file);
     if ~input.panorama.fullSize, original = []; end
-    item = struct('name', [name extension], 'image', image, 'original', original, ...
+    item = struct('name', name, 'image', image, 'original', original, ...
         'size', size(image), 'keypoints', keypoints, 'descriptors', descriptors);
 end
 

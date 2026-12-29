@@ -27,7 +27,7 @@ Stitches the images of each folder to panoramas.
 Usage: autopanostitch [settings file] [options]
 
   --group.name value   change a setting, for example --panorama.projection planar
-  --sets 1,5,8-10      stitch only these image sets (numbers in the sorted list of folders)
+  --sets 1,5,8-10      stitch only these image sets (numbers as shown by --list)
   --list               list the image sets and their numbers
   --help               show this text
 
@@ -87,17 +87,18 @@ The settings file is written in YAML; inputs.yaml describes all settings.
             else:
                 others.append(argument)
         settings.apply_arguments(others)
-        if not settings.files.image_folder:
+        set_list = settings.files.set_list
+        if not (settings.files.image_folder or set_list):
             raise SettingsError(f"{cls.USAGE}\nThe setting files.imageFolder is missing.")
 
         root = Path(settings.files.image_folder) / settings.files.subfolder
-        folders = ImageSet.folders(root)
+        folders = ImageSet.listed_folders(set_list, root) if set_list else ImageSet.folders(root)
         if lists:
             for number, folder in enumerate(folders, 1):
                 print(f"{number:4d}  {folder.name}")
             return 0
         if not folders:
-            raise SettingsError(f"There are no folders with images in {root}.")
+            raise SettingsError(f"There are no folders with images in {set_list or root}.")
         numbers = cls.parse_numbers(sets or f"1-{len(folders)}", len(folders))
 
         def write(text: str) -> None:

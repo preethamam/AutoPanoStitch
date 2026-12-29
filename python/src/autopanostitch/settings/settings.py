@@ -390,6 +390,9 @@ class FilesSettings(SettingsGroup):
     image_folder = Text()
     #: Folder inside `image_folder` that holds the image sets; empty: `image_folder` itself.
     subfolder = Text()
+    #: Text file with one image set per line, as a folder inside `image_folder` and `subfolder`, or
+    #: with its full path; empty: all folders.
+    set_list = Text()
     #: Folder for the panoramas; needed if ``output.save`` is true.
     save_folder = Text()
     #: Write the messages of a run to log.txt.
@@ -646,7 +649,7 @@ class Settings:
     >>> settings.set("panorama.projection", "planar")    # as on the command line
     """
 
-    _FOLDERS: ClassVar[set[str]] = {"imageFolder", "saveFolder", "logFolder"}
+    _FOLDERS: ClassVar[set[str]] = {"imageFolder", "setList", "saveFolder", "logFolder"}
 
     def __init__(self) -> None:
         """Initialize all groups with their default values."""
@@ -691,7 +694,8 @@ class Settings:
     def load(self, file: str | Path) -> None:
         """Read a YAML file, which only needs the values that differ from the current ones.
 
-        Relative folders start at the folder of the file. A wrong file changes nothing.
+        Relative folders and the list of sets start at the folder of the file. A wrong file
+        changes nothing.
 
         Args:
             file: Path of the YAML file.

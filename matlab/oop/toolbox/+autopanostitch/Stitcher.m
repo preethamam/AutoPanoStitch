@@ -149,7 +149,7 @@ classdef Stitcher < handle
             failed = zeros(1, 0);
 
             if atOnce > 1
-                numImages = arrayfun(@obj.countImages, folders(selected));
+                numImages = arrayfun(@autopanostitch.images.ImageSource.count, folders(selected));
                 [numImages, order] = sort(numImages, 'descend'); % long ones first
                 small = reshape(selected(order(numImages <= settings.Parallel.LargeSet)), 1, []);
                 selected = setdiff(selected, small, 'stable');
@@ -184,25 +184,51 @@ classdef Stitcher < handle
     end
 
     methods (Static)
-        function folders = imageFolders(folder)
-            %IMAGEFOLDERS Folders of all image sets inside a folder, sorted by name.
+        function folders = imageFolders(folder, list)
+            %IMAGEFOLDERS Folders of the image sets.
             %
             % Syntax
             %   folders = Stitcher.imageFolders(folder)
+            %   folders = Stitcher.imageFolders(folder, list)
+            %
+            % Description
+            %   Without a list, these are all folders inside a folder. A list is a text file
+            %   with one folder per line, relative to that folder or complete. Empty lines and
+            %   lines that start with # are left out.
             %
             % Inputs
             %   folder - Folder that holds one subfolder per image set.
+            %   list   - Text file (default: "", all folders).
             %
             % Outputs
-            %   folders - 1-by-S string array.
+            %   folders - 1-by-S string array, sorted by name or in the order of the list.
 
             arguments
-                folder (1, 1) string {mustBeFolder}
+                folder (1, 1) string
+                list (1, 1) string = ""
             end
 
-            found = dir(folder);
-            found = found([found.isdir] & ~ismember({found.name}, {'.', '..'}));
-            folders = reshape(string(fullfile({found.folder}, {found.name})), 1, []);
+            if list == ""
+                mustBeFolder(folder);
+                found = dir(folder);
+                found = found([found.isdir] & ~ismember({found.name}, {'.', '..'}));
+                folders = reshape(string(fullfile({found.folder}, {found.name})), 1, []);
+                return
+            end
+
+            assert(isfile(list), 'autopanostitch:Stitcher:SetList', 'There is no list of image sets %s.', list);
+            text = erase(string(fileread(list, 'Encoding', 'UTF-8')), char(65279)); % byte order mark
+            lines = strip(splitlines(text));
+            folders = strings(1, 0);
+
+            for k = 1:numel(lines)
+                if lines(k) == "" || startsWith(lines(k), "#"), continue, end
+                name = regexprep(replace(lines(k), "\", "/"), '(?<=[^/:])/+$', ''); % the name is the last part
+                isComplete = startsWith(name, "/") || ~isempty(regexp(name, '^[A-Za-z]:', 'once'));
+                if ~isComplete, name = fullfile(folder, name); end
+                assert(isfolder(name), 'autopanostitch:Stitcher:SetList', '%s, line %d: there is no folder %s.', list, k, name);
+                folders(end + 1) = name; %#ok<AGROW>
+            end
         end
     end
 
@@ -507,29 +533,6 @@ classdef Stitcher < handle
             end
 
             if name ~= "auto", name = autopanostitch.projections.Projection.create(name).Name; end
-        end
-
-        function count = countImages(folder)
-            %COUNTIMAGES Number of images in a folder.
-            %
-            % Syntax
-            %   count = obj.countImages(folder)
-            %
-            % Inputs
-            %   folder - Folder of an image set.
-            %
-            % Outputs
-            %   count - Number of images, 0 if the folder has none.
-
-            arguments
-                folder (1, 1) string
-            end
-
-            try
-                count = numel(imageDatastore(folder).Files);
-            catch
-                count = 0; % the error is reported when the set is stitched
-            end
         end
 
         function text = failureText(ME, folder, number)

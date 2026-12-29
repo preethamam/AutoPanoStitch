@@ -13,6 +13,7 @@
 #include "autopanostitch/feature_detector.h"
 #include "images/image_file.h"
 #include "images/image_resizer.h"
+#include "images/image_source.h"
 
 namespace autopanostitch {
 namespace {
@@ -126,8 +127,7 @@ class DetectorTest : public ::testing::TestWithParam<const char*> {};
 TEST_P(DetectorTest, OneDescriptorPerPosition) {
   FeaturesSettings settings;
   settings.detector = GetParam();
-  const auto files = ImageSet::image_files(AUTOPANOSTITCH_CHURCH_FOLDER);
-  const Raster image = ImageResizer::reduce_to_limits(ImageFile{files.at(0)}.read(true), 800, 800);
+  const Raster image = ImageResizer::reduce_to_limits(ImageSource::open(AUTOPANOSTITCH_CHURCH_FOLDER)->image(0).read(true), 800, 800);
   const auto detector = FeatureDetector::create(settings);
   const Features features = detector->extract(image);
   EXPECT_GT(features.keypoints.size(), 10U);

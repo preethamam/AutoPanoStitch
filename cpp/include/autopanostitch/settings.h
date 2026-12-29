@@ -71,6 +71,9 @@ class FilesSettings final : public SettingsGroup {
   Setting<std::string> image_folder = any_text("imageFolder");
   /// Folder inside image_folder that holds the image sets; empty: image_folder itself.
   Setting<std::string> subfolder = any_text("subfolder");
+  /// Text file with one image set per line, as a folder inside image_folder and subfolder, or with its full path;
+  /// empty: all folders.
+  Setting<std::string> set_list = any_text("setList");
   /// Folder for the panoramas; needed if output.save is true.
   Setting<std::string> save_folder = any_text("saveFolder");
   /// Write the messages of a run to log.txt.

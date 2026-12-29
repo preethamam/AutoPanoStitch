@@ -29,9 +29,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+hdf5 = ["h5py>=3.5"]
 gpu = ["cupy-cuda13x[ctk]>=14; sys_platform != 'darwin'"]
 gpu-cuda12 = ["cupy-cuda12x[ctk]>=13.6; sys_platform != 'darwin'"]
-dev = ["mypy>=1.14", "pytest>=8", "pytest-xdist>=3.6", "ruff>=0.9", "types-PyYAML"]
+dev = ["h5py>=3.5", "mypy>=1.14", "pyarrow>=15", "pytest>=8", "pytest-xdist>=3.6", "ruff>=0.9", "types-PyYAML"]
 
 [project.scripts]
 autopanostitch = "autopanostitch.stitching.command_line:CommandLine.start"
@@ -78,7 +79,7 @@ disallow_untyped_defs = false
 check_untyped_defs = false
 
 [[tool.mypy.overrides]]
-module = ["numba.*", "llvmlite.*", "cupy.*", "scipy.*", "threadpoolctl.*"]
+module = ["numba.*", "llvmlite.*", "cupy.*", "scipy.*", "threadpoolctl.*", "h5py.*"]
 ignore_missing_imports = true
 follow_untyped_imports = false
 follow_imports = "skip"
