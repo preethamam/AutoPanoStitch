@@ -1231,6 +1231,15 @@ Only in the Python version:
 1. **There is no SURF detector** with the OpenCV packages of `pip`, because it is patented. Setting `features.detector: SURF` stops with a message. The other detectors work.
 2. **The first run is slow**, because Numba compiles the functions, see [Build and compile](#build-and-compile-2).
 
+## Future work
+
+Planned for version 4.1.0: image sets with thousands of images, for example from one large HDF5 or Arrow file. The size of the file is not a problem today, because only the image that is being loaded is read from it. The later steps, however, need more and more time and memory as the number of images in one set grows. The largest Arrow set tested has 235 images. If a file holds many separate scenes, save each scene in its own folder, so that it is an image set of its own.
+
+* **Image pairs:** keep only the pairs with matches instead of all possible ones.
+* **Bundle adjustment:** store and solve only the entries of linked images (sparse matrix).
+* **Matching:** search the features in parts if they do not fit into the memory.
+* **Images:** do not keep all of them in memory, and warn before the memory runs out.
+
 ## Version history
 
 * [AutoPanoStitch release 4.0.0](https://github.com/preethamam/AutoPanoStitch/releases/tag/4.0.0):
