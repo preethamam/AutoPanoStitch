@@ -21,6 +21,28 @@ Examples of image sets from scientific and engineering disciplines, stitched wit
     <th>Remarks</th>
   </tr>
   <tr>
+    <td><b>Civil infrastructure</b></td>
+    <td><b>Cracks - Pavement</b><br>19 close-range images of a cracked pavement (flat surface)</td>
+    <td align="center">
+      <a href="assets/comparison/cracks_pavement_autopanostitch.jpeg"><img src="assets/comparison/cracks_pavement_autopanostitch.jpeg" width="160" alt="Cracks - Pavement, AutoPanoStitch"></a>
+    </td>
+    <td align="center"><a href="assets/comparison/cracks_pavement_autostitch.jpeg"><img src="assets/comparison/cracks_pavement_autostitch.jpeg" width="160" alt="Cracks - Pavement, AutoStitch"></a></td>
+    <td align="center">No result</td>
+    <td align="center">No result</td>
+    <td>AutoStitch: part of the lower edge is missing.</td>
+  </tr>
+  <tr>
+    <td><b>Archeology</b></td>
+    <td><b>Archeological artifacts 1</b><br>28 images of amphorae on the seabed (flat scan). The images form two panoramas; one is shown</td>
+    <td align="center">
+      <a href="assets/comparison/archeological_artifacts_1_autopanostitch.jpeg"><img src="assets/comparison/archeological_artifacts_1_autopanostitch.jpeg" width="98" alt="Archeological artifacts 1, AutoPanoStitch"></a>
+    </td>
+    <td align="center"><a href="assets/comparison/archeological_artifacts_1_autostitch.jpeg"><img src="assets/comparison/archeological_artifacts_1_autostitch.jpeg" width="133" alt="Archeological artifacts 1, AutoStitch"></a></td>
+    <td align="center">No result</td>
+    <td align="center">No result</td>
+    <td>AutoStitch: the scan is distorted and widens toward the bottom.</td>
+  </tr>
+  <tr>
     <td><b>Materials</b></td>
     <td><b>ZirconBSE</b><br>4 backscattered electron (BSE) images of zircon grains, 250x magnification</td>
     <td align="center">
@@ -51,6 +73,17 @@ Examples of image sets from scientific and engineering disciplines, stitched wit
     <td align="center">No result</td>
     <td align="center"><a href="assets/comparison/prague_openpano.jpeg"><img src="assets/comparison/prague_openpano.jpeg" width="160" alt="Prague, OpenPano"></a></td>
     <td>OpenPano: the map is bent and distorted.</td>
+  </tr>
+  <tr>
+    <td><b>Drone imaging</b></td>
+    <td><b>UAV</b><br>19 aerial images of a sports field and its surroundings (360°)</td>
+    <td align="center">
+      <a href="assets/comparison/uav_autopanostitch.jpeg"><img src="assets/comparison/uav_autopanostitch.jpeg" width="160" alt="UAV, AutoPanoStitch"></a>
+    </td>
+    <td align="center"><a href="assets/comparison/uav_autostitch.jpeg"><img src="assets/comparison/uav_autostitch.jpeg" width="160" alt="UAV, AutoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/uav_opencv.jpeg"><img src="assets/comparison/uav_opencv.jpeg" width="160" alt="UAV, OpenCV Stitcher"></a></td>
+    <td align="center"><a href="assets/comparison/uav_openpano.jpeg"><img src="assets/comparison/uav_openpano.jpeg" width="160" alt="UAV, OpenPano"></a></td>
+    <td>All four programs stitch the set. AutoStitch: the markings of the field are blurred at the bottom. OpenCV Stitcher: a large empty area is left above the sky.</td>
   </tr>
 </table>
 
@@ -242,10 +275,10 @@ The same image sets stitched with AutoPanoStitch, [AutoStitch](https://mattabrow
 
 All four programs handle ordinary sets with good overlap, such as Grand Canyon and Rainier. They differ on the harder sets: 360° panoramas, flat scans, parallax and sets of only a few images.
 
-* **AutoPanoStitch** gives a complete, usable panorama for every set in both tables, including the flat scans and 360° panoramas. It is not perfect: large sets are slow to align, and difficult sets can still show artifacts. For example, its panorama of the Yellowstone 2 set (not shown) slopes down to the right. See [Known issues](#known-issues).
-* **AutoStitch** is the closest to AutoPanoStitch in these examples and also handles most of the flat scans. Its main problems are tilted panoramas (Stanford 1, Hanging Temple), blurred objects where there is parallax (Timestep 1) and failures on some 360° sets (CMU0, CMU2, University of Washington).
-* **OpenCV Stitcher** keeps close objects sharp (Timestep 1) and the horizon level (Stanford 1). Its main problems are misplaced or repeated parts (Half Dome, Newspaper, Baker Beach) and visible changes in brightness (University of Washington).
-* **OpenPano** works well on ordinary sets and on some 360° sets (NSH, Tiburon beach pier). On the harder sets, it often gives a badly distorted panorama or no result, and close objects can appear several times (Timestep 1).
+* **AutoPanoStitch** gives a usable result for every set in both tables, including the flat scans and 360° panoramas. It is not perfect: Archeological artifacts 1 is split into two panoramas, large sets are slow to align, and difficult sets can still show artifacts. For example, its panorama of the Yellowstone 2 set (not shown) slopes down to the right. See [Known issues](#known-issues).
+* **AutoStitch** is the closest to AutoPanoStitch in these examples and also handles most of the flat scans. Its main problems are tilted panoramas (Stanford 1, Hanging Temple, Tall buildings), incomplete or distorted flat scans (ZirconBSE, Archeological artifacts 1), blurred objects where there is parallax (Timestep 1) and failures on some 360° sets (CMU0, CMU2, University of Washington).
+* **OpenCV Stitcher** keeps close objects sharp (Timestep 1) and the horizon level (Stanford 1). Its main problems are misplaced or repeated parts (Half Dome, Newspaper, Baker Beach), distorted panoramas (Mountain 3, Hanging Temple), visible changes in brightness (University of Washington) and sets without a result (Bridge and three of the flat scans).
+* **OpenPano** works well on ordinary sets and on some 360° sets (NSH, Tiburon beach pier, UAV). On the harder sets, it often gives a badly distorted panorama (Stanford 1, Tall buildings, Bridge) or no result (CMU2, Baker Beach and three of the flat scans), and close objects can appear several times (Timestep 1).
 
 In these examples, AutoPanoStitch is the most reliable of the four. They were chosen to show differences, so they do not measure how often each program fails, and other settings or versions may give different results.
 
@@ -267,6 +300,28 @@ For both MATLAB versions (see also [C++ version](#c-version) and [Python version
 * Image Processing Toolbox
 * Parallel Computing Toolbox
 * Statistics and Machine Learning Toolbox
+
+# Image sets in HDF5 and Arrow files
+
+All versions read these files. The folder of an image set can hold one of the following; the program finds out by itself which one it is, in this order:
+
+| Folder contains                                          | Content                                                                                                                                                                                                          |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Image files                                              | JPEG, PNG and TIFF; the MATLAB versions also read the other formats of `imread`                                                                                                                                                                                             |
+| One HDF5 file (`.h5`, `.hdf5`)                           | Whole image files, not pixels: `data` (all files one after another, `uint8`), `offsets` (start of each file, and the end of the last one) and `names`. The Python version needs `h5py`, which is in `requirements.txt`             |
+| Arrow files (`.arrow`), also in a subfolder named `train` | Data sets saved with the library `datasets` of Hugging Face, with a column of the type `Image` (fields `bytes` and `path`), not compressed. All files of the folder are one image set. No other library is needed |
+
+The panoramas are the same as from the single image files. Upper and lower case of the extensions do not matter (`.H5` works, too). Other container files, such as `.he5`, `.feather` and `.parquet`, are not read.
+
+`files.setList` (`input.files.setList` in the functional and `settings.Files.SetList` in the object-oriented MATLAB version) names a text file that selects the image sets, for example from several folders. It has one folder per line, as a full path or starting at `files.imageFolder`; empty lines and lines with `#` at the start are left out. The number of a set is then its position in this list. For example, in C++ or Python:
+
+```bash
+autopanostitch --files.imageFolder "D:/Data sets" --files.setList sets.txt --files.saveFolder results
+```
+
+## Images with 16 bits
+
+16-bit images are reduced to 8 bits with one brightness range for all 16-bit images of a set, which leaves out the darkest and the brightest 0.1% of the pixels. Microscopes and other scientific cameras often use only a small part of the 65,536 values. Images with 8 bits do not change. All versions use the same formula.
 
 # Run the MATLAB version
 
@@ -319,6 +374,7 @@ else
 end
 
 input.files.subfolder = '';                             % Folder inside imageFolder that holds the image sets | '' - imageFolder itself
+input.files.setList = '';                               % Text file with one folder per line, inside imageFolder or complete | '' - all folders
 input.files.saveFolder = '..\..\..\..\..\..\..\Team Work\Team CrackSTITCH\Results\AutoPanoStitch\MATLAB Functional Program\Spherical 1 - MyTforms Maxmatches 500 MaxIter 100 Fglobal';
 input.files.writeLog = true;                            % Write command window output to log.txt: true | false
 
@@ -649,7 +705,7 @@ The C++ version runs the same steps as the MATLAB version, from the images to th
 
 * CMake 3.25 or later and Ninja
 * A C++20 compiler: Visual Studio 2022 or later, GCC 11 or later, or a recent Clang
-* [vcpkg](https://github.com/microsoft/vcpkg), which downloads and compiles the libraries listed in `vcpkg.json`: OpenCV with its extra modules, Eigen, oneTBB, yaml-cpp, libjpeg-turbo, libpng, libtiff and GoogleTest. The first time, this takes a while.
+* [vcpkg](https://github.com/microsoft/vcpkg), which downloads and compiles the libraries listed in `vcpkg.json`: OpenCV with its extra modules, Eigen, oneTBB, yaml-cpp, libjpeg-turbo, libpng, libtiff, HDF5 and GoogleTest. The first time, this takes a while.
 * A processor with AVX2 instructions (Intel since 2013, AMD since 2015). For older ones, add `-DAUTOPANOSTITCH_USE_AVX2=OFF` to the first `cmake` command.
 * Optional: an NVIDIA GPU of the Turing generation or later (for example GeForce GTX 16 or RTX 20), a current driver, and the [CUDA Toolkit](https://developer.nvidia.com/cuda-toolkit) 13 to compile the GPU code. Without the toolkit, or with the preset `cpu-only`, the program uses the CPU for everything. macOS always uses the CPU.
 
@@ -905,7 +961,7 @@ autopanostitch --files.imageFolder images --files.saveFolder results --panorama.
 
 Every setting can be given on the command line, where it replaces the one of the file. The exit code is 0 if all sets were stitched, 1 if some failed, and 2 for wrong settings. `python -m autopanostitch` does the same as `autopanostitch`.
 
-In your own program:
+### In your own program
 
 ```python
 from autopanostitch import Settings, Stitcher
@@ -1179,6 +1235,7 @@ Only in the Python version:
 
 * [AutoPanoStitch release 4.0.0](https://github.com/preethamam/AutoPanoStitch/releases/tag/4.0.0):
 
+  * The README has new examples from civil infrastructure, archeology and drone imaging, compared with the other programs.
   * Global matching is now the default (`input.matching.pairwise = false`). Set it to `true` to do without the MEX functions and the OpenCV DLL.
   * The MEX functions can be compiled for macOS and Linux, which makes global matching available there, see [Compile the MEX functions on macOS and Linux](#compile-the-mex-functions-on-macos-and-linux). One toolbox file can hold those of several systems.
   * The exhaustive search for binary features with several threads (`matchFeaturesScratch`, `'Approximate'`) is about six times as fast, with the same result.
@@ -1187,6 +1244,7 @@ Only in the Python version:
   * `opencv_world4120.dll` is now in the root folder of the project, once for all versions, instead of the `mex` folder of the functional version.
   * New C++ version in `cpp`, see [C++ version](#c-version). `inputs.yaml` holds its settings.
   * New Python version in `python`, see [Python version](#python-version). It uses `inputs.yaml`, too.
+  * All versions read image sets in HDF5 and Arrow files, can stitch the sets of a list (`files.setList`) and use the full brightness range of 16-bit images, see [Image sets in HDF5 and Arrow files](#image-sets-in-hdf5-and-arrow-files).
   * Fixed: with more than about 46,000 matches between two images, RANSAC could stop after its first sample and lose the pair.
   * Fixed: `estimateTransformationRANSAC` with `'rigid'` no longer changes the scale. The stitching uses only `'projective'`, so panoramas do not change.
   * The settings in `inputs.m` are grouped by stage and have clearer names, see the table below. An `inputs.m` from an older release does not work any more. The defaults are the same. On/off settings are `true` or `false` instead of 1 or 0.
@@ -1350,6 +1408,7 @@ The C++ version uses these libraries, which vcpkg downloads; their licenses are 
 | [libjpeg-turbo](https://libjpeg-turbo.org)                                                                                          | IJG, BSD 3-Clause, zlib                         |
 | [libpng](http://www.libpng.org)                                                                                                     | libpng License 2.0                              |
 | [libtiff](https://libtiff.gitlab.io/libtiff)                                                                                        | libtiff license                                 |
+| [HDF5](https://www.hdfgroup.org/solutions/hdf5)                                                                                     | BSD 3-Clause                                    |
 | Libraries that these need: [hwloc](https://www.open-mpi.org/projects/hwloc), [libspng](https://libspng.org), [zlib](https://zlib.net) | BSD 3-Clause, BSD 2-Clause, zlib                |
 | [GoogleTest](https://github.com/google/googletest), only for the tests                                                              | BSD 3-Clause                                    |
 
@@ -1362,6 +1421,7 @@ The Python version uses these packages, which `pip` downloads with their license
 | [Numba](https://numba.pydata.org)                                                                              | BSD 2-Clause                                       |
 | [oneTBB](https://github.com/uxlfoundation/oneTBB)                                                              | Apache License 2.0                                 |
 | [PyYAML](https://pyyaml.org)                                                                                   | MIT                                                |
+| [h5py](https://www.h5py.org), optional                                                                         | BSD 3-Clause; the HDF5 library has the same        |
 | [CuPy](https://cupy.dev), optional                                                                             | MIT; the CUDA libraries have the license of NVIDIA |
 
 # Acknowledgements
