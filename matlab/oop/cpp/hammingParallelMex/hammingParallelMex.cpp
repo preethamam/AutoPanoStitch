@@ -1,5 +1,5 @@
 // Two nearest neighbors of binary descriptors, with several threads
-// Compile: "buildtool mex" in matlab/oop, see README.md
+// Compile: "buildtool mex" in matlab/oop, see docs/matlab.md
 
 #include "mex.h"
 #include <algorithm>

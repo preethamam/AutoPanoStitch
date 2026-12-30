@@ -1,5 +1,5 @@
 // Nearest neighbors with FLANN or the brute-force matcher of OpenCV 4.12.0
-// Compile: "buildtool mex(OpenCV=<folder>)" in matlab/oop, see README.md
+// Compile: "buildtool mex(OpenCV=<folder>)" in matlab/oop, see docs/matlab.md
 //
 // Windows: needs opencv_world4120.dll at run time.
 // macOS and Linux: OpenCV is a part of the MEX file (static libraries of buildOpenCv.sh).

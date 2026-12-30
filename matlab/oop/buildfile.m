@@ -107,7 +107,7 @@ function mexTask(context, options)
     mex('-O', parallelFlags{:}, '-outdir', char(output), source("hammingParallelMex"));
 
     if options.OpenCV == ""
-        fprintf('flannKnnMex was not compiled. It needs OpenCV 4.12: buildtool mex(OpenCV="folder"), see README.md.\n');
+        fprintf('flannKnnMex was not compiled. It needs OpenCV 4.12: buildtool mex(OpenCV="folder"), see docs/matlab.md.\n');
     else
         libraries = openCvFlags(options.OpenCV);
         mex('-O', libraries{:}, '-outdir', char(output), source("flannKnnMex"));

@@ -19,7 +19,7 @@ classdef OpenCvLibrary
 
             if exist('flannKnnMex', 'file') ~= 3
                 error('autopanostitch:OpenCvLibrary:Mex', ['Global matching needs flannKnnMex, which is not compiled ', ...
-                    'for this system. Compile it as described in README.md, or use Matching.Pairwise = true.']);
+                    'for this system. Compile it as described in docs/matlab.md, or use Matching.Pairwise = true.']);
             end
 
             if ~ispc, return, end % OpenCV is a part of the MEX function

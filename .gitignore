@@ -57,6 +57,7 @@ archive/
 assets/thumbnails/
 .vscode/
 
-# Markdown files (only the README.md in the root folder is tracked)
+# Markdown files (only the README.md in the root folder and the folder docs are tracked)
 *.md
 !/README.md
+!/docs/*.md
