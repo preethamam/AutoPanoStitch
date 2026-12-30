@@ -132,7 +132,7 @@ classdef (Abstract) SyntheticTestCase < matlab.unittest.TestCase
                 start.G(:, :, k) = truth.G(:, :, k) + (k > 1) * [zeros(2), 4 * rand(2, 1) - 2; 0 0 0];
             end
 
-            links = struct('i', {}, 'j', {}, 'Ui', {}, 'Uj', {});
+            links = repmat(struct('i', 0, 'j', 0, 'Ui', [], 'Uj', []), 1, 3 * N); made = 0;
             isClosed = strcmp(motion, 'rotating') && columns == 40;
 
             for step = [1 0; 0 1; 1 1]'
@@ -156,10 +156,13 @@ classdef (Abstract) SyntheticTestCase < matlab.unittest.TestCase
                     if nnz(both) < 8, continue, end
                     Ui = Ui(both, :) + noise * randn(nnz(both), 2);
                     Uj = Uj(both, :) + noise * randn(nnz(both), 2);
-                    links(end + 1) = struct('i', i, 'j', j, 'Ui', Ui, 'Uj', Uj); %#ok<AGROW>
+                    made = made + 1;
+                    links(made) = struct('i', i, 'j', j, 'Ui', Ui, 'Uj', Uj);
                 end
 
             end
+
+            links = links(1:made);
 
         end
 

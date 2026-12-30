@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import os
 
 import numpy as np
 
@@ -54,6 +55,16 @@ class GridScene:
                     column %= columns
                 if row < rows and column < columns:
                     self._link(i, columns * row + column, is_flat, noise)
+
+    @staticmethod
+    def large(motion: str, noise: float = 0) -> GridScene:
+        """Make a grid with many images.
+
+        It has 1040 images, or the size in the environment variable AUTOPANOSTITCH_GRID, for example
+        100x100. More than 10,000 images take minutes to hours.
+        """
+        columns, rows = map(int, os.environ.get("AUTOPANOSTITCH_GRID", "40x26").split("x"))
+        return GridScene(motion, columns, rows, noise)
 
     def _link(self, i: int, j: int, is_flat: bool, noise: float) -> None:
         a, b = self.cameras[i], self.cameras[j]

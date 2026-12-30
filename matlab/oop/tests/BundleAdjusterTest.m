@@ -119,8 +119,9 @@ classdef BundleAdjusterTest < SyntheticTestCase
         end
 
         function testManyCameras(testCase)
-            % 1040 turned cameras, which are adjusted with sparse equations
-            [truth, start, links] = testCase.gridScene('rotating', 40, 26);
+            % Many turned cameras, which are adjusted with sparse equations
+            [columns, rows] = testCase.largeGrid();
+            [truth, start, links] = testCase.gridScene('rotating', columns, rows);
             sparseFrom = autopanostitch.adjustment.NormalEquations.SparseFrom;
             cameras = testCase.refineGrid(start, links, sparseFrom, [false false]);
             testCase.verifyEqual([cameras.F], truth.f, 'RelTol', 1e-4);
@@ -129,8 +130,9 @@ classdef BundleAdjusterTest < SyntheticTestCase
         end
 
         function testManyHomographies(testCase, flatMotion)
-            % Flat scenes of 1040 images, which are adjusted with sparse equations
-            [truth, start, links] = testCase.gridScene(flatMotion, 40, 26, 0.01);
+            % Flat scenes of many images, which are adjusted with sparse equations
+            [columns, rows] = testCase.largeGrid();
+            [truth, start, links] = testCase.gridScene(flatMotion, columns, rows, 0.01);
             G = testCase.optimizerOf(flatMotion).refine(links, start.sizes, 1, start.G);
             testCase.verifyLessThan(testCase.neighborError(G, truth.G, links), 0.1);
         end
@@ -153,7 +155,12 @@ classdef BundleAdjusterTest < SyntheticTestCase
         function [cameras, rmse] = refineGrid(~, start, links, sparseFrom, variant)
             % Adjust all cameras of a grid together; variant: [PaperExact OneDirection]
             N = numel(start.f);
-            cameras = arrayfun(@(k) autopanostitch.rendering.Camera(start.f(k), 400, 300, start.R(:, :, k)), 1:N);
+            cameras = repmat(autopanostitch.rendering.Camera(), 1, N);
+
+            for k = 1:N % arrayfun is slow for thousands of objects
+                cameras(k) = autopanostitch.rendering.Camera(start.f(k), 400, 300, start.R(:, :, k));
+            end
+
             edges = links;
 
             for k = 1:numel(edges)
@@ -175,6 +182,15 @@ classdef BundleAdjusterTest < SyntheticTestCase
     end
 
     methods (Static, Access = private)
+        function [columns, rows] = largeGrid()
+            % Size of the grid with many images: 1040, or that of the environment variable
+            % AUTOPANOSTITCH_GRID, for example 100x100. More than 10,000 images take minutes to hours
+            value = getenv('AUTOPANOSTITCH_GRID');
+            if isempty(value), value = '40x26'; end
+            number = sscanf(value, '%dx%d');
+            columns = number(1); rows = number(2);
+        end
+
         function optimizer = optimizerOf(motion)
             % Optimizer for a flat camera motion
             models = autopanostitch.adjustment.MotionModel.simplerThan(motion, true);

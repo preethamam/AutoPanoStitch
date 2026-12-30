@@ -8,6 +8,8 @@
 #include <cmath>
 #include <limits>
 #include <numbers>
+#include <queue>
+#include <utility>
 
 #include "utils/random_stream.h"
 #include "utils/statistics.h"
@@ -155,22 +157,32 @@ int HomographyOptimizer::optimize(std::vector<Matrix3>& to_seed, const std::vect
 }
 
 std::vector<int> HomographyOptimizer::adding_order(const std::vector<LinkedPoints>& links, int image_count, int seed) {
-  std::vector<int> order{seed};
-  std::vector<char> is_added(static_cast<std::size_t>(image_count), 0);
-  is_added[static_cast<std::size_t>(seed)] = 1;
-  for (;;) {
-    std::vector<int> score(is_added.size(), 0);
-    for (const LinkedPoints& link : links) {
-      const auto i = static_cast<std::size_t>(link.i);
-      const auto j = static_cast<std::size_t>(link.j);
-      if (is_added[i] != 0 && is_added[j] == 0) score[j] += link.count();
-      if (is_added[j] != 0 && is_added[i] == 0) score[i] += link.count();
-    }
-    const auto best = std::ranges::max_element(score);
-    if (*best == 0) return order;
-    order.push_back(static_cast<int>(best - score.begin()));
-    is_added[static_cast<std::size_t>(order.back())] = 1;
+  const auto count = static_cast<std::size_t>(image_count);
+  std::vector<std::vector<std::pair<int, int>>> near(count);  // linked image, matches
+  for (const LinkedPoints& link : links) {
+    near[static_cast<std::size_t>(link.i)].emplace_back(link.j, link.count());
+    near[static_cast<std::size_t>(link.j)].emplace_back(link.i, link.count());
   }
+  std::vector<int> order;
+  std::vector<char> is_added(count, 0);
+  std::vector<int> score(count, 0);
+  // Most matches first, then the first image. An image is in the queue once for each of its scores
+  std::priority_queue<std::pair<int, int>> queue;
+  queue.emplace(0, -seed);
+  while (!queue.empty()) {
+    const int image = -queue.top().second;
+    queue.pop();
+    if (is_added[static_cast<std::size_t>(image)] != 0) continue;
+    is_added[static_cast<std::size_t>(image)] = 1;
+    order.push_back(image);
+    for (const auto& [other, matches] : near[static_cast<std::size_t>(image)]) {
+      const auto at = static_cast<std::size_t>(other);
+      if (is_added[at] != 0 || matches == 0) continue;
+      score[at] += matches;
+      queue.emplace(score[at], -other);
+    }
+  }
+  return order;
 }
 
 HomographyOptimizer::Result HomographyOptimizer::refine(std::vector<LinkedPoints> links,
@@ -206,13 +218,18 @@ HomographyOptimizer::Result HomographyOptimizer::refine(std::vector<LinkedPoints
   // Simple motions start with a chain of their own fits instead of the measured homographies
   std::vector<char> is_placed(sizes.size(), 0);
   is_placed[at_seed] = 1;
+  std::vector<std::vector<const LinkedPoints*>> links_of(sizes.size());
+  for (const LinkedPoints& link : links) {
+    links_of[static_cast<std::size_t>(link.i)].push_back(&link);
+    links_of[static_cast<std::size_t>(link.j)].push_back(&link);
+  }
   for (std::size_t k = 1; k < order.size(); ++k) {
     const int image = order[k];
     const LinkedPoints* strongest = nullptr;
-    for (const LinkedPoints& link : links) {
-      const bool is_link = (link.i == image && is_placed[static_cast<std::size_t>(link.j)] != 0) ||
-                           (link.j == image && is_placed[static_cast<std::size_t>(link.i)] != 0);
-      if (is_link && (strongest == nullptr || link.count() > strongest->count())) strongest = &link;
+    for (const LinkedPoints* link : links_of[static_cast<std::size_t>(image)]) {
+      const int other = link->i == image ? link->j : link->i;
+      if (is_placed[static_cast<std::size_t>(other)] == 0) continue;
+      if (strongest == nullptr || link->count() > strongest->count()) strongest = link;
     }
     is_placed[static_cast<std::size_t>(image)] = 1;
     const bool is_first = strongest->i == image;

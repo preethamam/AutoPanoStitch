@@ -263,15 +263,15 @@ class TestCameraMotions:
             homographies = [camera.plane_homography for camera in full]
             assert scene.neighbor_error(homographies, scene.to_first) < 2
 
-    def test_finds_1040_cameras(self, settings: Settings) -> None:
-        scene = GridScene("rotating", 40, 26)
+    def test_finds_many_cameras(self, settings: Settings) -> None:
+        scene = GridScene.large("rotating")
         self.expect_true(self.adjust_cameras(settings, scene)[0], scene, 1e-4, 1e-4)
 
     @pytest.mark.parametrize("motion", GridScene.FLAT_MOTIONS)
-    def test_finds_1040_homographies(self, settings: Settings, motion: str) -> None:
-        scene = GridScene(motion, 40, 26, noise=0.01)
+    def test_finds_many_homographies(self, settings: Settings, motion: str) -> None:
+        scene = GridScene.large(motion, noise=0.01)
         fit = self.adjust_homographies(settings, scene, motion)
-        assert fit.images == 1040
+        assert fit.images == len(scene.sizes)
         assert scene.neighbor_error(fit.to_seed, scene.to_first) < 0.1
 
 

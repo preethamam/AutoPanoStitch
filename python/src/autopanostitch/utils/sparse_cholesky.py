@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import heapq
 from typing import NamedTuple
 
 import numpy as np
@@ -21,38 +22,40 @@ class SparseKernels(Kernels):
     SPARSE_FROM = 100  # number of images from which on the matrix is sparse
 
     @Jit.serial
-    def eliminate(is_linked):
+    def eliminate(near_starts, near):
         """Choose the order of the images: next is always the one with the fewest neighbors.
 
-        Eliminating an image links all of its neighbors with each other.
+        Eliminating an image links all of its neighbors with each other. The first one of several
+        images with the same number of neighbors is next.
 
         Args:
-            is_linked: Whether two images are linked, symmetric; changed in place (bool array,
-                images x images).
+            near_starts: First neighbor of each image in `near`, and the number of neighbors at
+                the end (int array, images + 1).
+            near: Neighbors of each image, ascending; each link is listed for both images (int
+                array).
 
         Returns:
             Images in the order of elimination (int array), first block of each image and the
             number of blocks at the end (int array, images + 1), and the image of the row of each
             block, starting with the block on the diagonal (int array).
         """
-        images = is_linked.shape[0]
-        neighbors = np.zeros(images, np.int64)
-        for a in range(images):
-            is_linked[a, a] = False
-            for b in range(images):
-                neighbors[a] += is_linked[a, b]
+        images = near_starts.size - 1
+        linked = [near[near_starts[a] : near_starts[a + 1]].copy() for a in range(images)]
+        # An image is in the queue once for each number of neighbors that it had
+        queue = [(linked[a].size, a) for a in range(images)]
+        heapq.heapify(queue)
+        is_done = np.zeros(images, np.bool_)
         order, starts = np.empty(images, np.int64), np.zeros(images + 1, np.int64)
-        rows, near = np.empty(16 * images + 16, np.int64), np.empty(images, np.int64)
-        for k in range(images):
-            best = -1
-            for a in range(images):
-                if neighbors[a] >= 0 and (best < 0 or neighbors[a] < neighbors[best]):
-                    best = a
-            count = 0
-            for a in range(images):
-                if is_linked[best, a] and neighbors[a] >= 0:
-                    near[count] = a
-                    count += 1
+        rows, merged = np.empty(16 * images + 16, np.int64), np.empty(images, near.dtype)
+        none = np.empty(0, near.dtype)
+        k = 0
+        while k < images:
+            count, best = heapq.heappop(queue)
+            if is_done[best] or linked[best].size != count:
+                continue
+            is_done[best] = True
+            own = linked[best]
+            linked[best] = none
             at = starts[k]
             if at + count + 1 > rows.size:
                 larger = np.empty(2 * rows.size + images, np.int64)
@@ -60,16 +63,27 @@ class SparseKernels(Kernels):
                 rows = larger
             order[k], rows[at] = best, best
             starts[k + 1] = at + count + 1
-            neighbors[best] = -1
             for p in range(count):
-                a = near[p]
+                a = own[p]
                 rows[at + 1 + p] = a
-                neighbors[a] -= 1
-                for q in range(count):
-                    b = near[q]
-                    if a != b and not is_linked[a, b]:
-                        is_linked[a, b] = True
-                        neighbors[a] += 1
+                # Merge both sorted lists, without the two images themselves
+                other = linked[a]
+                x = y = n = 0
+                while x < own.size or y < other.size:
+                    if y == other.size or (x < own.size and own[x] <= other[y]):
+                        b = own[x]
+                        y += y < other.size and other[y] == b
+                        x += 1
+                    else:
+                        b = other[y]
+                        y += 1
+                    if b not in (a, best):
+                        merged[n] = b
+                        n += 1
+                linked[a] = merged[:n].copy()
+                if n != other.size:
+                    heapq.heappush(queue, (n, np.int64(a)))
+            k += 1
         return order, starts, rows[: starts[images]].copy()
 
     @Jit.serial
@@ -268,9 +282,12 @@ class BlockLayout(NamedTuple):
         place = np.full(len(first), -1, np.int64)
         place[used] = np.arange(len(used))
         a, b = place[pairs[(first[pairs] >= 0).all(axis=1)]].T
-        is_linked = np.zeros((len(used), len(used)), np.bool_)
-        is_linked[a, b] = is_linked[b, a] = True
-        order, starts, images = SparseKernels.eliminate(is_linked)
+        # Each link once for both of its images, sorted
+        a, b = a[a != b], b[a != b]
+        both = np.unique(np.concatenate([a * len(used) + b, b * len(used) + a]))
+        near_starts = np.searchsorted(both, np.arange(len(used) + 1) * len(used))
+        near = both % max(1, len(used))
+        order, starts, images = SparseKernels.eliminate(near_starts.astype(np.int64), near)
         rank = np.empty(len(used), np.int64)
         rank[order] = np.arange(len(used))
         # The blocks of each panel, sorted by their ranks

@@ -56,10 +56,10 @@ class BlockCholesky {
     std::vector<Block> blocks;
   };
 
-  /// Chooses the order: next is always the image with the fewest neighbors.
-  /// @param is_linked One row per image, one flag per other image; changed.
+  /// Chooses the order: next is always the image with the fewest neighbors, the first one of several.
+  /// @param linked Neighbors of each image, in any order; each link is listed for both images.
   /// @return For each step, the image and its neighbors at that time.
-  [[nodiscard]] static std::vector<std::vector<std::size_t>> eliminate(std::vector<std::vector<char>>& is_linked);
+  [[nodiscard]] static std::vector<std::vector<std::size_t>> eliminate(std::vector<std::vector<std::size_t>> linked);
   /// Decomposes one panel.
   /// @param panel The panel.
   /// @return False if the matrix is not positive definite.

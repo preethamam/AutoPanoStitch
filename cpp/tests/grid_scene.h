@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <string>
 #include <utility>
 #include <vector>
@@ -65,6 +66,22 @@ class GridScene {
         const int column = is_closed ? (i % columns + right) % columns : i % columns + right;
         if (row < rows && column < columns) add_link(i, columns * row + column);
       }
+  }
+
+  /// Grid with many images: 1040, or the size in the environment variable AUTOPANOSTITCH_GRID, for
+  /// example 100x100. More than 10,000 images take minutes to hours.
+  /// @param motion Value of the setting panorama.cameraMotion, not "auto".
+  /// @param noise Standard deviation of the points in pixels.
+  /// @return The grid.
+  [[nodiscard]] static GridScene large(const std::string& motion, double noise = 0) {
+    int columns = 40;
+    int rows = 26;
+    if (const char* value = std::getenv("AUTOPANOSTITCH_GRID")) {
+      const std::string text{value};
+      columns = std::stoi(text);
+      rows = std::stoi(text.substr(text.find('x') + 1));
+    }
+    return {motion, columns, rows, noise};
   }
 
   /// Start values: up to 2% error in f and some tenths of a degree in the rotation.

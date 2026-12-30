@@ -124,20 +124,30 @@ function testEveryCameraMotion(testCase)
 end
 
 function testManyImages(testCase)
-    % 1040 images of every camera motion, which are adjusted with sparse equations
-    [truth, start, links] = syntheticGrid('rotating', 40, 26);
+    % Many images of every camera motion, which are adjusted with sparse equations
+    [columns, rows] = largeGrid();
+    [truth, start, links] = syntheticGrid('rotating', columns, rows);
     cameras = refineGrid(start, links, 1000, [false false]);
     verifyEqual(testCase, [cameras.f], truth.f, 'RelTol', 1e-4);
     verifyEqual(testCase, pagemtimes(cat(3, cameras.R), cameras(1).R'), ...
         pagemtimes(truth.R, truth.R(:, :, 1)'), 'AbsTol', 1e-4);
 
     for motion = flatMotions()
-        [truth, start, links] = syntheticGrid(motion{1}, 40, 26, 0.01);
+        [truth, start, links] = syntheticGrid(motion{1}, columns, rows, 0.01);
         G = bundleAdjustmentHFast(links, start.sizes, 1, reshape(num2cell(start.G, [1 2]), 1, []), ...
             Model = modelOf(motion{1}));
         verifyLessThan(testCase, neighborError(cat(3, G{:}), truth.G, links), 0.1, motion{1});
     end
 
+end
+
+function [columns, rows] = largeGrid()
+    % Size of the grid with many images: 1040, or that of the environment variable
+    % AUTOPANOSTITCH_GRID, for example 100x100. More than 10,000 images take minutes to hours
+    value = getenv('AUTOPANOSTITCH_GRID');
+    if isempty(value), value = '40x26'; end
+    number = sscanf(value, '%dx%d');
+    columns = number(1); rows = number(2);
 end
 
 function motions = flatMotions()

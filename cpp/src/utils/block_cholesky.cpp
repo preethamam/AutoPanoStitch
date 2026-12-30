@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
+#include <set>
+#include <utility>
 
 namespace autopanostitch {
 
@@ -14,14 +17,16 @@ BlockCholesky::BlockCholesky(const std::vector<Range>& images, const std::vector
     place[image] = used.size();
     used.push_back(image);
   }
-  std::vector<std::vector<char>> is_linked(used.size(), std::vector<char>(used.size(), 0));
+  std::vector<std::vector<std::size_t>> linked(used.size());
   for (const auto& [i, j] : links) {
     const std::size_t a = place[static_cast<std::size_t>(i)];
     const std::size_t b = place[static_cast<std::size_t>(j)];
-    if (a != none && b != none && a != b) is_linked[a][b] = is_linked[b][a] = 1;
+    if (a == none || b == none || a == b) continue;
+    linked[a].push_back(b);
+    linked[b].push_back(a);
   }
 
-  const std::vector<std::vector<std::size_t>> steps = eliminate(is_linked);
+  const std::vector<std::vector<std::size_t>> steps = eliminate(std::move(linked));
   for (std::size_t k = 0; k < steps.size(); ++k) rank_[used[steps[k].front()]] = k;
   std::size_t entries = 0;
   std::size_t largest = 0;
@@ -45,28 +50,33 @@ BlockCholesky::BlockCholesky(const std::vector<Range>& images, const std::vector
   turned_.resize(largest);
 }
 
-std::vector<std::vector<std::size_t>> BlockCholesky::eliminate(std::vector<std::vector<char>>& is_linked) {
-  const std::size_t count = is_linked.size();
-  std::vector<std::size_t> neighbors(count);
-  for (std::size_t a = 0; a < count; ++a)
-    neighbors[a] = static_cast<std::size_t>(std::ranges::count(is_linked[a], char{1}));
+std::vector<std::vector<std::size_t>> BlockCholesky::eliminate(std::vector<std::vector<std::size_t>> linked) {
+  std::set<std::pair<std::size_t, std::size_t>> queue;  // number of neighbors, image
+  for (std::size_t a = 0; a < linked.size(); ++a) {
+    std::ranges::sort(linked[a]);
+    linked[a].erase(std::ranges::unique(linked[a]).begin(), linked[a].end());
+    queue.emplace(linked[a].size(), a);
+  }
   std::vector<std::vector<std::size_t>> steps;
-  while (steps.size() < count) {
-    const auto best = static_cast<std::size_t>(std::ranges::min_element(neighbors) - neighbors.begin());
-    std::vector<std::size_t> step{best};
-    neighbors[best] = none;
-    for (std::size_t a = 0; a < count; ++a)
-      if (is_linked[best][a] != 0 && neighbors[a] != none) step.push_back(a);
+  steps.reserve(linked.size());
+  std::vector<std::size_t> merged;
+  while (!queue.empty()) {
+    const std::size_t best = queue.begin()->second;
+    queue.erase(queue.begin());
+    const std::vector<std::size_t> near = std::move(linked[best]);
     // Eliminating an image links all of its neighbors with each other
-    for (std::size_t p = 1; p < step.size(); ++p) {
-      const std::size_t a = step[p];
-      --neighbors[a];
-      for (std::size_t q = 1; q < step.size(); ++q) {
-        if (p == q || is_linked[a][step[q]] != 0) continue;
-        is_linked[a][step[q]] = 1;
-        ++neighbors[a];
-      }
+    for (const std::size_t a : near) {
+      const std::size_t before = linked[a].size();
+      merged.clear();
+      std::ranges::set_union(linked[a], near, std::back_inserter(merged));
+      std::erase_if(merged, [&](std::size_t b) { return b == a || b == best; });
+      linked[a].assign(merged.begin(), merged.end());
+      if (merged.size() == before) continue;
+      queue.erase({before, a});
+      queue.emplace(merged.size(), a);
     }
+    std::vector<std::size_t> step{best};
+    step.insert(step.end(), near.begin(), near.end());
     steps.push_back(std::move(step));
   }
   return steps;

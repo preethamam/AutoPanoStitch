@@ -659,23 +659,27 @@ function order = addOrder(pairs, N, seed)
         seed (1, 1) double {mustBeInteger, mustBePositive}
     end
 
-    C = zeros(N);
+    % Links of each image: those of image k are starts(k) to starts(k + 1) - 1
+    count = cellfun('size', {pairs.Ui}, 1);
+    [from, sorted] = sort([pairs.i, pairs.j]);
+    to = [pairs.j, pairs.i]; to = to(sorted);
+    count = [count, count]; count = count(sorted);
+    starts = cumsum([1, accumarray(from(:), 1, [N, 1])']);
 
-    for e = 1:numel(pairs)
-        m = size(pairs(e).Ui, 1);
-        C(pairs(e).i, pairs(e).j) = C(pairs(e).i, pairs(e).j) + m;
-        C(pairs(e).j, pairs(e).i) = C(pairs(e).j, pairs(e).i) + m;
+    score = zeros(1, N); order = zeros(1, N); new = seed;
+
+    for k = 1:N
+        order(k) = new; score(new) = -Inf;
+
+        for e = starts(new):starts(new + 1) - 1
+            score(to(e)) = score(to(e)) + count(e);
+        end
+
+        [best, new] = max(score);
+        if best <= 0, break; end
     end
 
-    inSet = false(1, N); inSet(seed) = true; order = seed;
-
-    while true
-        score = sum(C(inSet, :), 1); score(inSet) = 0;
-        [best, k] = max(score);
-        if best == 0, break; end
-        inSet(k) = true; order(end + 1) = k; %#ok<AGROW>
-    end
-
+    order = order(1:k);
 end
 
 function [B, sig] = modelBasis(model, sp, s)
@@ -747,20 +751,22 @@ function Gst = chainPairFits(Gst, pairs, order, model)
         model (1, :) char {mustBeMember(model, {'affine', 'similarity', 'translation'})}
     end
 
-    numPts = arrayfun(@(p) size(p.Ui, 1), pairs);
+    % For each image, the link with the most matches to an image before it in the order
+    count = cellfun('size', {pairs.Ui}, 1);
+    place = zeros(1, size(Gst, 3)); place(order) = 1:numel(order);
+    places = [place([pairs.i]); place([pairs.j])]; % 0: not in the order
+    [later, side] = max(places, [], 1);
+    strongest = sortrows([later; -count; 1:numel(pairs); side]');
+    strongest = strongest(all(places(:, strongest(:, 3)) > 0, 1), :);
+    strongest = strongest([true; diff(strongest(:, 1)) > 0], 3:4);
 
-    for k = 2:numel(order)
-        new = order(k); placed = order(1:k - 1);
-        links = ([pairs.i] == new & ismember([pairs.j], placed)) | ...
-            ([pairs.j] == new & ismember([pairs.i], placed));
-        [~, e] = max(numPts .* links);
+    for k = 1:size(strongest, 1)
+        pair = pairs(strongest(k, 1));
 
-        if pairs(e).i == new
-            T = fitModel(double(pairs(e).Ui), double(pairs(e).Uj), model);
-            Gst(:, :, new) = Gst(:, :, pairs(e).j) * T;
+        if strongest(k, 2) == 1
+            Gst(:, :, pair.i) = Gst(:, :, pair.j) * fitModel(double(pair.Ui), double(pair.Uj), model);
         else
-            T = fitModel(double(pairs(e).Uj), double(pairs(e).Ui), model);
-            Gst(:, :, new) = Gst(:, :, pairs(e).i) * T;
+            Gst(:, :, pair.j) = Gst(:, :, pair.i) * fitModel(double(pair.Uj), double(pair.Ui), model);
         end
 
     end

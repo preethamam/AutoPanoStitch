@@ -180,8 +180,8 @@ TEST(RotatingEquationsTest, SparseEqualsFull) {
   }
 }
 
-TEST(RotatingEquationsTest, Finds1040Cameras) {
-  GridScene scene{"rotating", 40, 26};
+TEST(RotatingEquationsTest, FindsManyCameras) {
+  GridScene scene = GridScene::large("rotating");
   std::vector<Camera> cameras = scene.wrong_cameras();
   adjust(scene, AdjustmentSettings{}, NormalEquations::sparse_from, cameras);
   expect_true_cameras(cameras, scene, 1e-4);
@@ -214,10 +214,10 @@ TEST_P(FlatEquationsTest, SparseEqualsFull) {
   EXPECT_LT(neighbor_error(full.to_seed, scene), 2);
 }
 
-TEST_P(FlatEquationsTest, Finds1040Homographies) {
-  GridScene scene{GetParam(), 40, 26, 0.01};
+TEST_P(FlatEquationsTest, FindsManyHomographies) {
+  GridScene scene = GridScene::large(GetParam(), 0.01);
   const auto fit = adjust_flat(scene, scene.wrong_homographies(), NormalEquations::sparse_from);
-  EXPECT_EQ(fit.images, 1040);
+  EXPECT_EQ(fit.images, static_cast<int>(scene.sizes.size()));
   EXPECT_LT(neighbor_error(fit.to_seed, scene), 0.1);
 }
 

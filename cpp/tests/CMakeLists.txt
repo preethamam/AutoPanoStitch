@@ -8,7 +8,8 @@ target_link_libraries(autopanostitch_tests PRIVATE autopanostitch TBB::tbb GTest
 target_include_directories(autopanostitch_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
 target_compile_definitions(autopanostitch_tests PRIVATE
   AUTOPANOSTITCH_INPUTS_FILE="${PROJECT_SOURCE_DIR}/../inputs.yaml"
-  AUTOPANOSTITCH_CHURCH_FOLDER="${PROJECT_SOURCE_DIR}/../matlab/oop/images/Church")
+  AUTOPANOSTITCH_CHURCH_FOLDER="${PROJECT_SOURCE_DIR}/../matlab/oop/images/Church"
+  _CRT_SECURE_NO_WARNINGS)   # std::getenv with Visual Studio
 gtest_discover_tests(autopanostitch_tests DISCOVERY_TIMEOUT 60 PROPERTIES TIMEOUT 300)
 
 # Comparison with the saved data of the MATLAB program, which is not in the repository

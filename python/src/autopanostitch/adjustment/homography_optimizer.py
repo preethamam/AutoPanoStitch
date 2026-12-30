@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import heapq
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
@@ -340,7 +341,7 @@ class HomographyOptimizer:
         moving = sorted(set(order) - {seed})
         column[moving] = len(basis) * np.arange(len(moving))
         # A link connects two placed images or none, because matches connect both ways
-        data = self._data([link for link in links if link.i in order])
+        data = self._data([link for link in links if column[link.i] >= 0 or link.i == seed])
         everything = self._data(links)
         layout = BlockLayout.full()
         if len(order) >= self._sparse_from:
@@ -404,15 +405,25 @@ class HomographyOptimizer:
         Returns:
             Indices of the images that are linked to the seed, directly or through others.
         """
-        counts = LinkedPoints.match_counts(links, images)
-        order = [seed]
-        while True:
-            score = counts[order].sum(axis=0)
-            score[order] = 0
-            best = int(score.argmax())
-            if score[best] == 0:
-                return order
-            order.append(best)
+        near: list[list[tuple[int, int]]] = [[] for _ in range(images)]
+        for link in links:
+            near[link.i].append((link.j, len(link)))
+            near[link.j].append((link.i, len(link)))
+        order: list[int] = []
+        score, is_added = [0] * images, [False] * images
+        # Most matches first, then the first image. An image is in the queue once per score
+        queue = [(0, seed)]
+        while queue:
+            image = heapq.heappop(queue)[1]
+            if is_added[image]:
+                continue
+            is_added[image] = True
+            order.append(image)
+            for other, matches in near[image]:
+                if not is_added[other] and matches > 0:
+                    score[other] += matches
+                    heapq.heappush(queue, (-score[other], other))
+        return order
 
     def _chain(
         self, links: Sequence[LinkedPoints], order: Sequence[int], to_seed: np.ndarray
@@ -427,13 +438,13 @@ class HomographyOptimizer:
             to_seed: Homography from each image to the seed image, changed in place (images x 3 x
                 3).
         """
+        links_of: list[list[LinkedPoints]] = [[] for _ in to_seed]
+        for link in links:
+            links_of[link.i].append(link)
+            links_of[link.j].append(link)
         placed = {order[0]}
         for image in order[1:]:
-            near = [
-                link
-                for link in links
-                if (link.i == image and link.j in placed) or (link.j == image and link.i in placed)
-            ]
+            near = [link for link in links_of[image] if link.i in placed or link.j in placed]
             strongest = max(near, key=len)
             placed.add(image)
             is_first = strongest.i == image
