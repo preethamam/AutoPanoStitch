@@ -32,6 +32,35 @@ What is adjusted depends on how the camera moved (`input.panorama.cameraMotion`)
 
 With `'auto'`, the program starts with a turning camera. If the focal length exceeds 4 times the image size and the panorama spans less than 60 degrees, the scene is probably flat, and all four flat motions are fitted. The Bayesian information criterion (BIC) selects the simplest one that explains the matches well.
 
+## Bundle adjustment compared with Brown and Lowe
+
+The bundle adjustment (`bundleAdjustmentRKfFast`) is based on Section 4 of [Brown and Lowe (2007)](https://link.springer.com/article/10.1007/s11263-006-0002-3).
+
+**Same as the paper**
+
+| Topic                      | Paper and AutoPanoStitch                                                                         |
+| -------------------------- | ------------------------------------------------------------------------------------------------ |
+| Camera parameters          | Three rotation angles and one focal length per image, [θ1,θ2,θ3,f]                            |
+| Residual (Eq. 14-15)       | Distance between a feature and its match projected from the other image, measured in both images |
+| Error function (Eq. 16-17) | Sum of Huber errors over all matching image pairs, with σ = 2 pixels for the final solution     |
+| Solver (Eq. 18-19)         | Levenberg-Marquardt, damped with σ_θ = π/16 and σ_f = mean focal length / 10                 |
+| Linear system (Eq. 24-25)  | Built directly from the image pairs, without forming the full Jacobian                           |
+| Order of images            | Added one by one, best match first, with all cameras optimized after each addition               |
+
+**Different from the paper**
+
+| Topic                           | Paper                                      | AutoPanoStitch                                                                                                                           |
+| ------------------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Rotation of a new image         | Copied from the best matching image        | Fitted to the matches with all images already added (the focal length is copied, as in the paper)                                        |
+| Huber σ while images are added | Infinite                                   | 2 pixels (`input.adjustment.huberSigma`)                                                                                               |
+| Rotation update                 | Derivative of the rotation vector (Eq. 23) | Small rotation multiplied onto the current one, with its exact derivative                                                                |
+| Reference image                 | Not described as fixed                     | Rotation is fixed, only the focal length is optimized                                                                                    |
+| Matches used                    | All consistent matches                     | Limited per image pair by `input.adjustment.maxMatches` (`Inf` uses all)                                                             |
+| Accepted steps                  | The error must decrease                    | In addition, no focal length may change by more than a factor of 2, and no more points may fall behind a camera                          |
+| Camera moving over a flat scene | Not covered                                | Detected automatically, switches to the planar model with the best BIC (`input.panorama.cameraMotion = 'auto'`), or chosen by the user |
+
+The `'PaperExact'` option of `bundleAdjustmentRKfFast` (`false` by default) uses the paper's choices for the first four differences. It is only for comparison, because it can fail on wide and 360-degree panoramas. In the object-oriented MATLAB version, it is a property of `autopanostitch.adjustment.RotatingAdjuster`; Python and C++ do not have it.
+
 ## Lessons from difficult image sets
 
 The method of the paper works well for most panoramas. These image sets needed more (measured during the development of the MATLAB version):
@@ -181,32 +210,3 @@ The MATLAB times are those of the object-oriented version. All times are from th
 * **Every camera motion is tested** in all versions with both solvers, on [synthetic grids](#synthetic-grids-with-up-to-100000-images).
 
 One limit remains: all cameras are adjusted again after each added image, which takes too long for thousands of images, see [Roadmap](roadmap.md).
-
-## Bundle adjustment compared with Brown and Lowe
-
-The bundle adjustment (`bundleAdjustmentRKfFast`) is based on Section 4 of [Brown and Lowe (2007)](https://link.springer.com/article/10.1007/s11263-006-0002-3).
-
-**Same as the paper**
-
-| Topic                      | Paper and AutoPanoStitch                                                                         |
-| -------------------------- | ------------------------------------------------------------------------------------------------ |
-| Camera parameters          | Three rotation angles and one focal length per image, [θ1,θ2,θ3,f]                            |
-| Residual (Eq. 14-15)       | Distance between a feature and its match projected from the other image, measured in both images |
-| Error function (Eq. 16-17) | Sum of Huber errors over all matching image pairs, with σ = 2 pixels for the final solution     |
-| Solver (Eq. 18-19)         | Levenberg-Marquardt, damped with σ_θ = π/16 and σ_f = mean focal length / 10                 |
-| Linear system (Eq. 24-25)  | Built directly from the image pairs, without forming the full Jacobian                           |
-| Order of images            | Added one by one, best match first, with all cameras optimized after each addition               |
-
-**Different from the paper**
-
-| Topic                           | Paper                                      | AutoPanoStitch                                                                                                                           |
-| ------------------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Rotation of a new image         | Copied from the best matching image        | Fitted to the matches with all images already added (the focal length is copied, as in the paper)                                        |
-| Huber σ while images are added | Infinite                                   | 2 pixels (`input.adjustment.huberSigma`)                                                                                               |
-| Rotation update                 | Derivative of the rotation vector (Eq. 23) | Small rotation multiplied onto the current one, with its exact derivative                                                                |
-| Reference image                 | Not described as fixed                     | Rotation is fixed, only the focal length is optimized                                                                                    |
-| Matches used                    | All consistent matches                     | Limited per image pair by `input.adjustment.maxMatches` (`Inf` uses all)                                                             |
-| Accepted steps                  | The error must decrease                    | In addition, no focal length may change by more than a factor of 2, and no more points may fall behind a camera                          |
-| Camera moving over a flat scene | Not covered                                | Detected automatically, switches to the planar model with the best BIC (`input.panorama.cameraMotion = 'auto'`), or chosen by the user |
-
-The `'PaperExact'` option of `bundleAdjustmentRKfFast` (`false` by default) uses the paper's choices for the first four differences. It is only for comparison, because it can fail on wide and 360-degree panoramas. In the object-oriented MATLAB version, it is a property of `autopanostitch.adjustment.RotatingAdjuster`; Python and C++ do not have it.
