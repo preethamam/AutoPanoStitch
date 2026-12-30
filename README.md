@@ -81,12 +81,14 @@ build\release\bin\autopanostitch.exe --files.imageFolder "D:/Pictures" --files.s
 | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
 | [Gallery](docs/gallery.md)                                           | Uses of image stitching, results and comparison with other programs                   |
 | [MATLAB](docs/matlab.md), [C++](docs/cpp.md), [Python](docs/python.md) | Installation, build, usage and tests                                                  |
-| [Settings](docs/settings.md)                                         | Camera motions, projections, where to find all settings, known issues in detail |
+| [Settings](docs/settings.md)                                         | Camera motions, projections, where to find all settings                               |
 | [Image sets](docs/image-sets.md)                                     | HDF5 and Arrow files, 16-bit images, public datasets to download                      |
 | [Speed and GPU memory](docs/performance.md)                          | Measured times and memory, advice for large and for many sets                         |
 | [Full-size panoramas](docs/full-size-panoramas.md)                   | Rendering from the original images, accuracy, ghosting                                |
 | [Bundle adjustment](docs/bundle-adjustment.md)                       | Method, large panoramas, differences from the paper                                   |
-| [Version history](docs/changelog.md)                                 | Changes of every release, new names of settings, plans                                |
+| [Known issues](docs/known-issues.md)                                 | Limits and remedies, for all versions and for single ones                             |
+| [Version history](docs/changelog.md)                                 | Changes of every release, new names of settings                                       |
+| [Roadmap](docs/roadmap.md)                                           | Plans for the next version                                                            |
 
 ## Known issues
 
@@ -97,11 +99,11 @@ build\release\bin\autopanostitch.exe --files.imageFolder "D:/Pictures" --files.s
 * **Pairwise matching** is strict and can lose images of low contrast; raise `input.matching.threshold`.
 * **White image borders** can leave dark bands along the seams.
 
-[Details and remedies](docs/settings.md#known-issues). Some issues concern only one version: [MATLAB](docs/matlab.md#known-issues), [C++](docs/cpp.md#known-issues), [Python](docs/python.md#known-issues).
+[Details and remedies](docs/known-issues.md), also for issues that concern only one version.
 
 ## Future work
 
-Planned for version 4.1.0 ([details](docs/changelog.md#future-work)):
+Planned for version 4.1.0 ([details](docs/roadmap.md)):
 
 * Image sets with thousands of images
 * Panoramas in the Large Document Format of Photoshop (`.psb`)

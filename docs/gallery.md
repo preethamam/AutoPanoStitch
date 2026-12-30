@@ -281,7 +281,7 @@ The same image sets stitched with AutoPanoStitch, [AutoStitch](https://mattabrow
 
 All four programs handle ordinary sets with good overlap, such as Grand Canyon and Rainier. They differ on 360° panoramas, flat scans, parallax and sets of only a few images.
 
-* **AutoPanoStitch** gives a usable result for every set in both tables. It is not perfect: Archeological artifacts 1 is split into two panoramas, large sets are slow to align, and the panorama of Yellowstone 2 (not shown) slopes down to the right. See [Known issues](settings.md#known-issues).
+* **AutoPanoStitch** gives a usable result for every set in both tables. It is not perfect: Archeological artifacts 1 is split into two panoramas, large sets are slow to align, and the panorama of Yellowstone 2 (not shown) slopes down to the right. See [Known issues](known-issues.md).
 * **AutoStitch** comes closest and also handles most of the flat scans. Problems: tilted panoramas (Stanford 1, Hanging Temple, Tall buildings), incomplete or distorted flat scans (ZirconBSE, Archeological artifacts 1), blur from parallax (Timestep 1) and failures on some 360° sets (CMU0, CMU2, University of Washington).
 * **OpenCV Stitcher** keeps close objects sharp (Timestep 1) and the horizon level (Stanford 1). Problems: misplaced or repeated parts (Half Dome, Newspaper, Baker Beach), distortion (Mountain 3, Hanging Temple), changes in brightness (University of Washington) and no result for Bridge and three of the flat scans.
 * **OpenPano** works well on ordinary sets and some 360° sets (NSH, Tiburon beach pier, UAV). Problems: strong distortion (Stanford 1, Tall buildings, Bridge), repeated objects (Timestep 1) and no result for CMU2, Baker Beach and three of the flat scans.

@@ -133,10 +133,7 @@ The tests take about one to two minutes, more in the first run. They use synthet
 
 ## Known issues
 
-These concern only the Python version. For those of all versions, see [Settings](settings.md#known-issues).
-
-1. **There is no SURF detector** with the OpenCV packages of `pip`, because it is patented. Setting `features.detector: SURF` stops with a message. The other detectors work.
-2. **The first run is slow**, because Numba compiles the functions, see [Build and compile](#build-and-compile).
+See [Known issues](known-issues.md#python) of this version and [those of all versions](known-issues.md#all-versions).
 
 ## Licenses of the packages
 

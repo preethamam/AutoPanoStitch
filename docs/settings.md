@@ -65,14 +65,3 @@ These files list and describe every setting with its default value. Apart from t
 | MATLAB, functional | [`matlab/functional/inputs.m`](../matlab/functional/inputs.m) |
 | MATLAB, object-oriented | [`matlab/oop/inputs.m`](../matlab/oop/inputs.m) |
 | C++ and Python | [`inputs.yaml`](../inputs.yaml) |
-
-## Known issues
-
-These concern all versions. The guides for [MATLAB](matlab.md#known-issues), [C++](cpp.md#known-issues) and [Python](python.md#known-issues) list the issues of single versions.
-
-1. **Parallax.** If the camera moves between the shots, near and far objects shift by different amounts, and no single camera model can align both. Objects can then look broken at the seams or, with `input.blending.seamFinder = 'none'`, appear twice.
-2. **Lens distortion** is not modeled, so small misalignments can remain.
-3. **Few or wrong matches** can split a set, lose an image or bend the panorama. Flat scans with a repeated pattern are the most likely to be linked wrongly, for example the set Cracks - Experiment 4 (dark). Increase `input.verification.maxTrials`, align at a higher resolution (`input.images.maxHeight`, `input.images.maxWidth`), or try another `verification.seed` (not in the functional MATLAB version; run the set again there).
-4. **Long lenses and flat scans can be confused** with `input.panorama.cameraMotion = 'auto'`, because they look nearly the same. If a panorama comes out wrong, set the motion yourself: `'rotating'` for a turned camera, or one of the planar motions for a scan.
-5. **Pairwise matching is strict.** With `input.matching.threshold = 1.5`, low-contrast scans can lose images; try 5 or more. Binary features (HARRIS, FAST, BRISK and ORB) need at least 10. Global matching, the default, does not use this setting.
-6. **White image borders can leave dark bands** along the seams with `input.blending.seamFinder = 'graphcut'`. Crop the borders from the images, or use `'none'`.

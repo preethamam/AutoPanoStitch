@@ -45,4 +45,4 @@ The full-size alignment was checked by eye on small sets only. It has not been m
 2. Keep `input.blending.seamFinder = 'graphcut'` (default), which hides small misalignments by cutting around them.
 3. For large sets, check the overlaps at 100% zoom, above all far from the reference image and where a loop closes.
 
-More accurate alignment is planned, see [Future work](changelog.md#future-work).
+More accurate alignment is planned, see [Roadmap](roadmap.md).

@@ -159,10 +159,7 @@ int main() {
 
 ## Known issues
 
-These concern only the C++ version. For those of all versions, see [Settings](settings.md#known-issues).
-
-1. **It can stop at the start if all GPUs are hidden.** The NVIDIA driver 621.24 crashes in its own start function when it finds no GPU, for example with `CUDA_VISIBLE_DEVICES=-1`. Add `--parallel.maxGPUs 0`, which does not use the driver.
-2. **Many large sets at the same time need a lot of memory**, up to 13 GB of RAM for all 170 image sets. Set `parallel.imageSets` to a smaller number if that is too much.
+See [Known issues](known-issues.md#c) of this version and [those of all versions](known-issues.md#all-versions).
 
 ## Licenses of the libraries
 

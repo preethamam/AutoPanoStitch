@@ -195,8 +195,4 @@ The approximate searches are partly random. On Ubuntu, they found slightly diffe
 
 ## Known issues
 
-These concern only the MATLAB versions. For those of all versions, see [Settings](settings.md#known-issues).
-
-1. **They are much slower than the C++ and Python versions**, mostly for large image sets, see [Why the times differ](performance.md#why-the-times-differ).
-2. **Results can differ between runs.** The functional version picks the matches for RANSAC and MLESAC at random. The object-oriented version starts from `Verification.Seed`, but the approximate searches can still find slightly different matches.
-3. **MATLAB's own functions keep fewer matches.** `matchFeatures` and `estgeotform2d` are stricter than the functions written from scratch, so image pairs can stay unconnected. If a panorama is distorted or incomplete, try the other setting of `input.matching.useMATLAB` (pairwise matching only) and `input.verification.useMATLAB`. Pairwise matching without MATLAB's functions is slower.
+See [Known issues](known-issues.md#matlab) of this version and [those of all versions](known-issues.md#all-versions).

@@ -180,7 +180,7 @@ The MATLAB times are those of the object-oriented version. All times are from th
 * **Ordinary panoramas did not change.** With and without the sparse solver, the C++ program made 372 byte-identical pictures from 170 image sets.
 * **Every camera motion is tested** in all versions with both solvers, on [synthetic grids](#synthetic-grids-with-up-to-100000-images).
 
-One limit remains: all cameras are adjusted again after each added image, which takes too long for thousands of images, see [Future work](changelog.md#future-work).
+One limit remains: all cameras are adjusted again after each added image, which takes too long for thousands of images, see [Roadmap](roadmap.md).
 
 ## Bundle adjustment compared with Brown and Lowe
 
