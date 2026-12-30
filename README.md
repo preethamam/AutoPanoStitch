@@ -9,7 +9,7 @@ AutoPanoStitch finds out which images belong together and stitches them into pan
     <td align="center" colspan="2"><a href="assets/comparison/grand_canyon_autopanostitch.jpeg"><img src="assets/comparison/grand_canyon_autopanostitch.jpeg" width="800" alt="Panorama of the Grand Canyon"></a><br>Grand Canyon, 35 images</td>
   </tr>
   <tr>
-    <td align="center"><a href="assets/comparison/nsh_autopanostitch.jpeg"><img src="assets/comparison/nsh_autopanostitch.jpeg" width="480" alt="360 degree panorama of the inside of a building"></a><br>NSH, a full turn of 360°</td>
+    <td align="center"><a href="assets/comparison/faculty_of_arts_and_design_2_autopanostitch.jpeg"><img src="assets/comparison/faculty_of_arts_and_design_2_autopanostitch.jpeg" width="480" alt="360 degree panorama of a road and a university building"></a><br>Faculty of Arts and Design II, a full turn of 360°, 56 images</td>
     <td align="center"><a href="assets/comparison/cracks_pavement_autopanostitch.jpeg"><img src="assets/comparison/cracks_pavement_autopanostitch.jpeg" width="300" alt="Mosaic of a cracked pavement"></a><br>Cracked pavement, 19 close-range images</td>
   </tr>
 </table>
