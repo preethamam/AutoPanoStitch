@@ -8,7 +8,7 @@ In short:
 
 * It is based on Brown and Lowe, with [changes](#bundle-adjustment-compared-with-brown-and-lowe) for wide and 360-degree panoramas.
 * It adjusts turning cameras and four kinds of flat scenes.
-* Large panoramas use a sparse solver, tested with synthetic grids of up to 100,000 images.
+* Large panoramas use a sparse solver, tested with synthetic grids of up to 250,000 images.
 * With real images, adding them one after another sets the limit, long before that number.
 
 ## How a panorama is adjusted
@@ -97,7 +97,7 @@ The limit of MATLAB is higher because its full solver uses all processor cores, 
 | 5,000, `rotating`                        | 14.7 / 0.76 s  | not run / 0.19 s | not run / 0.28 s |
 | 1,000, `planarPerspective`               | 1.17 / 0.27 s  | 11.2 / 0.10 s   | 55.6 / 0.15 s   |
 
-## Synthetic grids with up to 100,000 images
+## Synthetic grids with up to 250,000 images
 
 The bundle adjustment sees only camera positions and matched points, never pixels, so large tests need no photos:
 
@@ -110,28 +110,34 @@ The bundle adjustment sees only camera positions and matched points, never pixel
 | 10,000  | 100 x 100      | 29,601  |
 | 50,000  | 250 x 200      | 149,101 |
 | 100,000 | 400 x 250      | 298,701 |
+| 250,000 | 500 x 500      | 748,001 |
 
 Time of one adjustment of all images together, and peak memory of the program:
 
-| Images  | Motion              | MATLAB, functional | MATLAB, object-oriented | C++             | Python           |
-| ------- | ------------------- | ------------------ | ----------------------- | --------------- | ---------------- |
-| 10,000  | `rotating`          | 13 s, 2.2 GB       | 10 s, 2.2 GB            | 4 s, 0.8 GB     | 6 s, 2.7 GB      |
-| 10,000  | `translation`       | 15 s, 2.4 GB       | 13 s, 2.2 GB            | 1 s, 0.4 GB     | 2 s, 2.2 GB      |
-| 10,000  | `planar`            | 23 s, 2.6 GB       | 20 s, 2.5 GB            | 4 s, 0.4 GB     | 8 s, 2.2 GB      |
-| 10,000  | `planarSkew`        | 29 s, 3.0 GB       | 24 s, 2.8 GB            | 9 s, 0.5 GB     | 16 s, 2.3 GB     |
-| 10,000  | `planarPerspective` | 48 s, 3.3 GB       | 38 s, 3.2 GB            | 39 s, 0.7 GB    | 45 s, 2.5 GB     |
-| 50,000  | `rotating`          | 64 s, 7.2 GB       | 67 s, 7.2 GB            | 38 s, 4.0 GB    | 53 s, 5.9 GB     |
-| 50,000  | `translation`       | 93 s, 7.9 GB       | 92 s, 7.5 GB            | 17 s, 1.9 GB    | 25 s, 4.0 GB     |
-| 50,000  | `planar`            | 2.0 min, 8.8 GB    | 1.9 min, 8.4 GB         | 54 s, 2.3 GB    | 83 s, 4.0 GB     |
-| 50,000  | `planarSkew`        | 3.1 min, 10.2 GB   | 3.1 min, 9.8 GB         | 3.0 min, 3.0 GB | 4.5 min, 4.7 GB  |
-| 50,000  | `planarPerspective` | 3.9 min, 12.1 GB   | 4.1 min, 11.7 GB        | 41 min, 4.0 GB  | 25 min, 5.8 GB   |
-| 100,000 | `rotating`          | 2.5 min, 13.2 GB   | 2.5 min, 13.2 GB        | 2.0 min, 6.3 GB | 2.9 min, 10.0 GB |
-| 100,000 | `translation`       | 3.5 min, 14.7 GB   | 3.2 min, 13.9 GB        | 44 s, 3.8 GB    | 73 s, 6.2 GB     |
-| 100,000 | `planar`            | 5.0 min, 16.4 GB   | 5.0 min, 15.7 GB        | 3.5 min, 4.8 GB | 5.2 min, 6.2 GB  |
-| 100,000 | `planarSkew`        | 6.0 min, 19.3 GB   | 5.6 min, 18.6 GB        | 9.0 min, 6.3 GB | 14 min, 7.9 GB   |
-| 100,000 | `planarPerspective` | 12 min, 23.0 GB    | 11 min, 22.3 GB         | 41 min, 8.5 GB  | 51 min, 10.3 GB  |
+| Images  | Motion              | MATLAB, functional | MATLAB, object-oriented | C++              | Python           |
+| ------- | ------------------- | ------------------ | ----------------------- | ---------------- | ---------------- |
+| 10,000  | `rotating`          | 13 s, 2.2 GB       | 10 s, 2.2 GB            | 4 s, 0.8 GB      | 6 s, 2.7 GB      |
+| 10,000  | `translation`       | 15 s, 2.4 GB       | 13 s, 2.2 GB            | 1 s, 0.4 GB      | 2 s, 2.2 GB      |
+| 10,000  | `planar`            | 23 s, 2.6 GB       | 20 s, 2.5 GB            | 4 s, 0.4 GB      | 8 s, 2.2 GB      |
+| 10,000  | `planarSkew`        | 29 s, 3.0 GB       | 24 s, 2.8 GB            | 9 s, 0.5 GB      | 16 s, 2.3 GB     |
+| 10,000  | `planarPerspective` | 48 s, 3.3 GB       | 38 s, 3.2 GB            | 39 s, 0.7 GB     | 45 s, 2.5 GB     |
+| 50,000  | `rotating`          | 64 s, 7.2 GB       | 67 s, 7.2 GB            | 38 s, 4.0 GB     | 53 s, 5.9 GB     |
+| 50,000  | `translation`       | 93 s, 7.9 GB       | 92 s, 7.5 GB            | 17 s, 1.9 GB     | 25 s, 4.0 GB     |
+| 50,000  | `planar`            | 2.0 min, 8.8 GB    | 1.9 min, 8.4 GB         | 54 s, 2.3 GB     | 83 s, 4.0 GB     |
+| 50,000  | `planarSkew`        | 3.1 min, 10.2 GB   | 3.1 min, 9.8 GB         | 3.0 min, 3.0 GB  | 4.5 min, 4.7 GB  |
+| 50,000  | `planarPerspective` | 3.9 min, 12.1 GB   | 4.1 min, 11.7 GB        | 41 min, 4.0 GB   | 25 min, 5.8 GB   |
+| 100,000 | `rotating`          | 2.5 min, 13.2 GB   | 2.5 min, 13.2 GB        | 2.0 min, 6.3 GB  | 2.9 min, 10.0 GB |
+| 100,000 | `translation`       | 3.5 min, 14.7 GB   | 3.2 min, 13.9 GB        | 44 s, 3.8 GB     | 73 s, 6.2 GB     |
+| 100,000 | `planar`            | 5.0 min, 16.4 GB   | 5.0 min, 15.7 GB        | 3.5 min, 4.8 GB  | 5.2 min, 6.2 GB  |
+| 100,000 | `planarSkew`        | 6.0 min, 19.3 GB   | 5.6 min, 18.6 GB        | 9.0 min, 6.3 GB  | 14 min, 7.9 GB   |
+| 100,000 | `planarPerspective` | 12 min, 23.0 GB    | 11 min, 22.3 GB         | 41 min, 8.5 GB   | 51 min, 10.3 GB  |
+| 250,000 | `rotating`          | 5.5 min, 31.3 GB   | 5.7 min, 31.4 GB        | 8.2 min, 20.0 GB | 11 min, 22.5 GB  |
+| 250,000 | `translation`       | 7.3 min, 34.1 GB   | 7.1 min, 32.3 GB        | 3.3 min, 9.9 GB  | 4.8 min, 12.9 GB |
+| 250,000 | `planar`            | 12 min, 38.4 GB    | 11 min, 36.5 GB         | 17 min, 12.8 GB  | 22 min, 13.4 GB  |
+| 250,000 | `planarSkew`        | 14 min, 46.2 GB    | 14 min, 44.3 GB         | 41 min, 17.5 GB  | 56 min, 18.6 GB  |
+| 250,000 | `planarPerspective` | 25 min, 55.5 GB    | 25 min, 53.6 GB         | 3.0 h, 24.2 GB   | 7.1 h, 26.0 GB   |
 
-Every run found the true positions: the corners of linked images were at most 1.6 pixels off, and usually less than 0.3. Several runs shared the computer, so the times are approximate. MATLAB is ahead for large `planarPerspective` grids because its sparse solver uses all processor cores, while that of C++ and Python uses one.
+Every run found the true positions: the corners of linked images were at most 1.9 pixels off, and usually less than 0.3. Several runs shared the computer, so the times are approximate. The number of steps varies with the random data: for 250,000 images and `planarPerspective`, C++ needed 5 and Python 8. MATLAB is ahead for most of the largest grids because its sparse solver uses all processor cores, while that of C++ and Python uses one. In return, it needs more memory.
 
 These times do not include matching, adding the images one after another and rendering.
 
@@ -207,6 +213,6 @@ The MATLAB times are those of the object-oriented version. All times are from th
 
 * **Full and sparse agree.** The cameras of 19 real image sets differ by less than 1e-14, those of Aerial234 by at most about 1e-13.
 * **Ordinary panoramas did not change.** With and without the sparse solver, the C++ program made 372 byte-identical pictures from 170 image sets.
-* **Every camera motion is tested** in all versions with both solvers, on [synthetic grids](#synthetic-grids-with-up-to-100000-images).
+* **Every camera motion is tested** in all versions with both solvers, on [synthetic grids](#synthetic-grids-with-up-to-250000-images).
 
 One limit remains: all cameras are adjusted again after each added image, which takes too long for thousands of images, see [Roadmap](roadmap.md).
