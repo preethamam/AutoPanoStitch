@@ -141,7 +141,7 @@ Every run found the true positions: the corners of linked images were at most 1.
 
 These times do not include matching, adding the images one after another and rendering.
 
-**Try it yourself.** The unit tests of all versions adjust a grid of 40 x 26 = 1,040 images for every camera motion. The environment variable `AUTOPANOSTITCH_GRID`, which only these tests read, sets another number of columns and rows. `100x100` takes minutes, `400x250` up to an hour.
+**Try it yourself.** The unit tests of all versions adjust a grid of 40 x 26 = 1,040 images for every camera motion. The environment variable `AUTOPANOSTITCH_GRID`, which only these tests read, sets another number of columns and rows. `100x100` takes minutes, `400x250` up to an hour and `500x500` several hours; expect about as much memory as in the table above.
 
 Time of these unit tests, including making the grid and checking the result:
 
@@ -159,6 +159,12 @@ Time of these unit tests, including making the grid and checking the result:
 | 100,000, `planarSkew`          |                    | 4.6 min                 | 9.3 min | 9.6 min |
 | 100,000, `planarPerspective`   |                    | 5.9 min                 | 19 min  | 19 min  |
 | **100,000, all five motions**  | 41 min             | 36 min                  | 41 min  | 50 min  |
+| 250,000, `rotating`            |                    | 50 min                  | 38 min  | 56 min  |
+| 250,000, `translation`         |                    | 6.6 min                 | 2.7 min | 6.7 min |
+| 250,000, `planar`              |                    | 10 min                  | 13 min  | 21 min  |
+| 250,000, `planarSkew`          |                    | 16 min                  | 40 min  | 58 min  |
+| 250,000, `planarPerspective`   |                    | 17 min                  | 91 min  | 2.2 h   |
+| **250,000, all five motions**  | 1.7 h              | 1.7 h                   | 3.1 h   | 4.5 h   |
 
 The functional version checks all motions in one test, so only the total is known. The totals are sums; motions that ran at the same time finished sooner. Several tests shared the computer, so the times are approximate. They differ from the table above because the grids of these tests have less noise (`rotating`: none), which changes the number of steps, and because making and checking the grid is included.
 
@@ -213,6 +219,6 @@ The MATLAB times are those of the object-oriented version. All times are from th
 
 * **Full and sparse agree.** The cameras of 19 real image sets differ by less than 1e-14, those of Aerial234 by at most about 1e-13.
 * **Ordinary panoramas did not change.** With and without the sparse solver, the C++ program made 372 byte-identical pictures from 170 image sets.
-* **Every camera motion is tested** in all versions with both solvers, on [synthetic grids](#synthetic-grids-with-up-to-250000-images).
+* **Every camera motion is tested** in all versions: with both solvers on small [synthetic grids](#synthetic-grids-with-up-to-250000-images), and with the sparse solver on up to 250,000 images.
 
 One limit remains: all cameras are adjusted again after each added image, which takes too long for thousands of images, see [Roadmap](roadmap.md).

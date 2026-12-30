@@ -20,7 +20,7 @@ More examples, compared with AutoStitch, the OpenCV Stitcher and OpenPano, are i
 
 * Recognizes several panoramas in one image set
 * Features: SIFT, HARRIS, FAST, SURF, BRISK, ORB and KAZE (vl_SIFT only in MATLAB, no SURF in Python)
-* Image matching with RANSAC or MLESAC, and bundle adjustment of all cameras
+* Image matching with RANSAC or MLESAC, and [bundle adjustment](docs/bundle-adjustment.md) of all cameras, tested with synthetic grids of up to 250,000 images
 * Detects by itself whether the camera turned or moved over a flat scene
 * [Projections](docs/settings.md#projections): planar, cylindrical, spherical, stereographic, Mercator, Vedutismo (Panini), fisheye, orthographic, little planet and more
 * Gain compensation, graph-cut seams and multiband blending

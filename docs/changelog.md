@@ -12,7 +12,7 @@
   * MEX functions for [macOS and Linux](matlab.md#compile-the-mex-functions-on-macos-and-linux), which makes global matching available there.
   * `input.parallel.imageSets` stitches several small image sets at the same time (`'auto'` by default; `1`: one after another).
   * `input.matching.useGPU = true` runs pairwise matching on the GPUs. It compares all features, so the matches do not change between runs.
-  * Sparse [bundle adjustment](bundle-adjustment.md) for large panoramas, from 100 images on in Python and C++ and from 1,000 in MATLAB.
+  * Sparse [bundle adjustment](bundle-adjustment.md) for large panoramas, from 100 images on in Python and C++ and from 1,000 in MATLAB. It is tested with [synthetic grids of up to 250,000 images](bundle-adjustment.md#synthetic-grids-with-up-to-250000-images).
   * Tests for the functional version: `runAllTests` in the folder `tests`.
   * Documentation in the folder `docs`, with a much shorter README, and new examples in the [gallery](gallery.md).
 

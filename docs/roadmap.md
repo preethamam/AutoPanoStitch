@@ -7,7 +7,7 @@ Planned for version 4.1.0:
 **Image sets with thousands of images,** for example from one large HDF5 or Arrow file. The size of the file is not a problem today, but time and memory grow with the number of images in one set. The largest Arrow set tested has 235 images. If a file holds many separate scenes, save each scene in its own folder.
 
 * **Image pairs:** keep only the pairs with matches instead of all possible ones.
-* **Bundle adjustment:** avoid adjusting all images again after each added image.
+* **Bundle adjustment:** avoid adjusting all images again after each added image. One adjustment of all images together already works for [synthetic grids of 250,000 images](bundle-adjustment.md#synthetic-grids-with-up-to-250000-images).
 * **Matching:** search the features in parts if they do not fit into the memory.
 * **Images:** do not keep all of them in memory, and warn before the memory runs out.
 
