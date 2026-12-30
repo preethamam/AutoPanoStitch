@@ -277,7 +277,9 @@ The same image sets stitched with AutoPanoStitch, [AutoStitch](https://mattabrow
   </tr>
 </table>
 
-## Conclusion
+## Conclusion for both comparisons
+
+For flat scans, which are common in science and engineering, AutoPanoStitch is the best choice here: it gives a usable result for all five. AutoStitch is second, with missing or distorted parts in three of them. OpenCV Stitcher and OpenPano each give no result for three and a distorted or incomplete one for the other two.
 
 All four programs handle ordinary sets with good overlap, such as Grand Canyon and Rainier. They differ on 360° panoramas, flat scans, parallax and sets of only a few images.
 
