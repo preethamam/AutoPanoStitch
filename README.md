@@ -1268,13 +1268,14 @@ The limit of MATLAB is higher because its full solver uses all processor cores, 
 
 **Aerial234,** 235 images, the whole adjustment with both solvers. The solver that the program chooses by itself is in bold:
 
-| Version | Full        | Sparse    | Sparse is        |
-| ------- | ----------- | --------- | ---------------- |
-| MATLAB  | **40-42 s** | 39-40 s   | About as fast    |
-| C++     | 6.3 s       | **1.7 s** | 3.8 times faster |
-| Python  | 22.6 s      | **2.0 s** | 11 times faster  |
+| Version                 | Full        | Sparse    | Sparse is        |
+| ----------------------- | ----------- | --------- | ---------------- |
+| MATLAB, functional      | **40-42 s** | 37-40 s   | About as fast    |
+| MATLAB, object-oriented | **40-42 s** | 39-40 s   | About as fast    |
+| C++                     | 6.3 s       | **1.7 s** | 3.8 times faster |
+| Python                  | 22.6 s      | **2.0 s** | 11 times faster  |
 
-C++ and Python adjusted the same 844 links; MATLAB found 846 links with its own matching. MATLAB gains almost nothing here, because solving the equations is only a small part of its time.
+C++ and Python adjusted the same 844 links; both MATLAB versions found 846 links with their own matching (range of three runs). MATLAB gains almost nothing here, because solving the equations is only a small part of its time.
 
 **Ordinary image sets,** below 100 images and therefore with the full matrix. This is the time of the whole stage, from finding the panoramas to the final cameras, range of three runs with default settings:
 
@@ -1286,7 +1287,7 @@ C++ and Python adjusted the same 844 links; MATLAB found 846 links with its own 
 | Faculty of Engineering parking lot | 80     | `rotating`          | 8.8-10.3 s | 0.24-0.27 s | 0.46-0.55 s |
 | DendriticCrystal                   | 90     | `planar`            | 2.4-2.7 s  | 0.27-0.39 s | 0.41-0.43 s |
 
-The MATLAB times are those of the object-oriented version. C++ and Python gain most here because the adjustment consists of very many small steps, which suit compiled code. All times are from the PC described in [Speed and GPU memory](#speed-and-gpu-memory).
+The MATLAB times in this table are those of the object-oriented version. C++ and Python gain most here because the adjustment consists of very many small steps, which suit compiled code. All times are from the PC described in [Speed and GPU memory](#speed-and-gpu-memory).
 
 ## Is the result the same?
 
