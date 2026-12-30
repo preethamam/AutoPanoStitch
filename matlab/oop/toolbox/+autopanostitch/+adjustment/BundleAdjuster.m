@@ -13,6 +13,8 @@ classdef (Abstract) BundleAdjuster
         Settings (1, 1) autopanostitch.settings.Adjustment = autopanostitch.settings.Adjustment()
         % Messages
         Log (1, 1) autopanostitch.utils.MessageLog = autopanostitch.utils.MessageLog()
+        % Number of images from which on the normal equations are sparse
+        SparseFrom (1, 1) double {mustBePositive} = autopanostitch.adjustment.NormalEquations.SparseFrom
     end
 
     methods (Abstract)

@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 
+#include "adjustment/normal_equations.h"
 #include "autopanostitch/bundle_adjuster.h"
 
 namespace autopanostitch {
@@ -13,7 +14,8 @@ class FlatAdjuster final : public BundleAdjuster {
   /// `motion` is a flat motion, or "auto" to choose the simplest one that explains the matches.
   /// @param settings Settings of the user; the needed values are copied.
   /// @param motion Value of the setting panorama.cameraMotion.
-  FlatAdjuster(const AdjustmentSettings& settings, std::string motion);
+  /// @param sparse_from Number of images from which on the normal equations are sparse.
+  FlatAdjuster(const AdjustmentSettings& settings, std::string motion, int sparse_from = NormalEquations::sparse_from);
 
   [[nodiscard]] Result adjust(const std::vector<LinkedPoints>& links, const std::vector<ImageSize>& sizes,
                               MessageLog& log) const override;
@@ -44,6 +46,7 @@ class FlatAdjuster final : public BundleAdjuster {
 
   AdjustmentSettings settings_;
   std::string motion_;
+  int sparse_from_;
 };
 
 }  // namespace autopanostitch

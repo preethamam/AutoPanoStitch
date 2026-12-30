@@ -49,8 +49,8 @@ class MotionChoice {
 
 }  // namespace
 
-FlatAdjuster::FlatAdjuster(const AdjustmentSettings& settings, std::string motion)
-    : settings_{settings}, motion_{std::move(motion)} {}
+FlatAdjuster::FlatAdjuster(const AdjustmentSettings& settings, std::string motion, int sparse_from)
+    : settings_{settings}, motion_{std::move(motion)}, sparse_from_{sparse_from} {}
 
 BundleAdjuster::Result FlatAdjuster::adjust(const std::vector<LinkedPoints>& links, const std::vector<ImageSize>& sizes,
                                             MessageLog& log) const {
@@ -63,7 +63,7 @@ FlatAdjuster::Fit FlatAdjuster::adjust_from(const std::vector<LinkedPoints>& lin
   const CameraInitializer::Result start = CameraInitializer{settings_}.initialize(links, sizes, seed, log);
   const auto fit = [&](const MotionModel& model) {
     HomographyOptimizer::Result result =
-        HomographyOptimizer{model, settings_}.refine(links, sizes, seed, start.to_seed);
+        HomographyOptimizer{model, settings_, sparse_from_}.refine(links, sizes, seed, start.to_seed);
     if (settings_.verbose)
       log.add("Flat scene ({}): RMSE {:.4f} px at the start, {:.4f} px after {} iterations\n", model.name(),
               result.rmse_start, result.rmse, result.iterations);

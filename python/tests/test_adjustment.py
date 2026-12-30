@@ -4,13 +4,18 @@ import numpy as np
 import pytest
 
 from autopanostitch.adjustment.bundle_adjuster import BundleAdjuster
+from autopanostitch.adjustment.camera_optimizer import AdjustmentReport, CameraOptimizer
+from autopanostitch.adjustment.homography_optimizer import FlatFit, HomographyOptimizer
+from autopanostitch.adjustment.motion_model import MotionModel
 from autopanostitch.images.image import ImagePair
-from autopanostitch.rendering.camera import Panorama
+from autopanostitch.rendering.camera import Camera, Panorama
 from autopanostitch.settings.settings import Settings
 from autopanostitch.straightening.straightener import Straightener
 from autopanostitch.utils.algebra import Plane, Rotation
 from autopanostitch.utils.kernels import Runtime
 from autopanostitch.utils.message_log import MessageLog
+from autopanostitch.utils.sparse_cholesky import BlockLayout, SparseKernels
+from grid_scene import GridScene
 from known_scene import KnownScene
 
 
@@ -116,6 +121,158 @@ class TestFlatScenes:
             truth = np.linalg.solve(self.motion(name, panorama.reference), self.motion(name, k))
             error = Plane.map(camera.plane_homography, corners) - Plane.map(truth, corners)
             assert np.linalg.norm(error, axis=1).max() < 1.5
+
+
+class TestSparseKernels:
+    """The sparse solver has to find the solution of the full matrix."""
+
+    @staticmethod
+    def system(images: int) -> tuple[np.ndarray, BlockLayout, np.ndarray, np.ndarray]:
+        """Random links; image 2 has one parameter, image 5 none and the others four."""
+        random = np.random.default_rng(11)
+        pairs = np.array([(i, i + 1) for i in range(images - 1)])
+        pairs = np.vstack([pairs, random.integers(0, images, (images, 2))])
+        pairs = pairs[pairs[:, 0] != pairs[:, 1]]
+        width = np.full(images, 4)
+        width[2], width[5] = 1, 0
+        first = np.where(width > 0, np.cumsum(width) - width, -1)
+        layout = BlockLayout.create(pairs, first, width)
+        full = np.zeros((width.sum(), width.sum()))
+        values = np.zeros(layout.panels[-1])
+        for i, j in pairs:
+            if width[i] == 0 or width[j] == 0:
+                continue
+            half = random.normal(size=(width[i] + width[j], 9))
+            block = half @ half.T
+            at = np.concatenate([first[k] + np.arange(width[k]) for k in (i, j)])
+            full[np.ix_(at, at)] += block
+            for a, at_a in ((i, 0), (j, width[i])):
+                for b, at_b in ((i, 0), (j, width[i])):
+                    SparseKernels.add(values, layout, a, b, block, at_a, at_b)
+        return full, layout, values, random.normal(size=len(full))
+
+    @pytest.mark.parametrize("images", [7, 60])
+    def test_solves_like_a_full_matrix(self, images: int) -> None:
+        full, layout, values, right = self.system(images)
+        damping = np.linspace(0.1, 1, len(right))
+        expected = np.linalg.solve(full + np.diag(damping), right)
+        assert SparseKernels.solve(values, layout, damping, right)
+        assert np.allclose(right, expected, rtol=1e-10, atol=1e-12)
+
+    def test_refuses_a_matrix_that_is_not_positive_definite(self) -> None:
+        full, layout, values, right = self.system(20)
+        assert not SparseKernels.solve(values, layout, np.full(len(full), -1e3), right)
+
+    def test_stores_few_blocks(self) -> None:
+        scene = GridScene("planarPerspective", 40, 26)
+        pairs = np.array([(link.i, link.j) for link in scene.links])
+        layout = BlockLayout.create(pairs, 8 * np.arange(1040), np.full(1040, 8))
+        assert layout.panels[-1] < 0.05 * (8 * 1040) ** 2
+
+
+class TestCameraMotions:
+    """Every camera motion has to work with full and with sparse normal equations."""
+
+    MOTIONS = ("rotating", *GridScene.FLAT_MOTIONS)
+    #: Limits that make all normal equations full or sparse.
+    FULL, SPARSE = 10**9, 1
+
+    @staticmethod
+    def adjust_cameras(
+        settings: Settings, scene: GridScene, sparse_from: int | None = None
+    ) -> tuple[list[Camera], AdjustmentReport]:
+        cameras = scene.wrong_cameras()
+        optimizer = CameraOptimizer(scene.links, settings.adjustment, sparse_from)
+        report = optimizer.refine(cameras, np.ones(len(cameras), np.bool_), 0, 50)
+        return cameras, report
+
+    @staticmethod
+    def adjust_homographies(
+        settings: Settings,
+        scene: GridScene,
+        motion: str,
+        sparse_from: int | None = None,
+    ) -> FlatFit:
+        model = MotionModel.simpler_than(motion, True)[0]
+        optimizer = HomographyOptimizer(model, settings.adjustment, sparse_from)
+        return optimizer.refine(scene.links, scene.sizes, 0, scene.wrong_homographies())
+
+    @staticmethod
+    def expect_equal(found: list[Camera], expected: list[Camera], tolerance: float) -> None:
+        for a, b in zip(found, expected, strict=True):
+            assert a.flat_motion == b.flat_motion
+            assert a.focal == pytest.approx(b.focal, rel=tolerance)
+            assert np.allclose(a.rotation, b.rotation, atol=tolerance)
+            corners = Plane.corners(GridScene.SIZE)
+            distance = Plane.map(a.plane_homography, corners) - Plane.map(
+                b.plane_homography, corners
+            )
+            assert np.abs(distance).max() < 1e3 * tolerance
+
+    @staticmethod
+    def expect_true(cameras: list[Camera], scene: GridScene, focal: float, turn: float) -> None:
+        for found, truth in zip(cameras, scene.cameras, strict=True):
+            assert found.focal == pytest.approx(truth.focal, rel=focal)
+            relative = found.rotation @ cameras[0].rotation.T
+            expected = truth.rotation @ scene.cameras[0].rotation.T
+            assert np.allclose(relative, expected, atol=turn)
+
+    @pytest.mark.parametrize("one_direction", [False, True])
+    def test_sparse_cameras_equal_full_ones(self, settings: Settings, one_direction: bool) -> None:
+        settings.adjustment.one_direction = one_direction
+        scene = GridScene("rotating", 8, 5, noise=0.3)
+        full, full_report = self.adjust_cameras(settings, scene, 41)
+        sparse, sparse_report = self.adjust_cameras(settings, scene, 40)
+        assert sparse_report.iterations == full_report.iterations
+        assert sparse_report.rmse == pytest.approx(full_report.rmse, rel=1e-9)
+        self.expect_equal(sparse, full, 1e-8)
+        self.expect_true(full, scene, 0.01, 0.01)
+
+    @pytest.mark.parametrize("motion", GridScene.FLAT_MOTIONS)
+    def test_sparse_homographies_equal_full_ones(self, settings: Settings, motion: str) -> None:
+        scene = GridScene(motion, 8, 5, noise=0.3)
+        full = self.adjust_homographies(settings, scene, motion, 41)
+        sparse = self.adjust_homographies(settings, scene, motion, 40)
+        assert sparse.iterations == full.iterations
+        assert sparse.rmse == pytest.approx(full.rmse, rel=1e-9)
+        corners = Plane.corners(scene.SIZE)
+        for a, b in zip(sparse.to_seed, full.to_seed, strict=True):
+            assert np.allclose(Plane.map(a, corners), Plane.map(b, corners), atol=1e-5)
+        assert scene.neighbor_error(full.to_seed, scene.to_first) < 2
+
+    @pytest.mark.parametrize("is_detected", [False, True])
+    @pytest.mark.parametrize("motion", MOTIONS)
+    def test_whole_adjustment(
+        self, settings: Settings, motion: str, is_detected: bool, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The image number passes the usual limit, so the images start with full equations."""
+        settings.panorama.camera_motion = "auto" if is_detected else motion
+        scene = GridScene(motion, 16, 8, noise=0.3)
+        adjuster = BundleAdjuster.create(settings)
+        found = {}
+        for limit in (self.FULL, self.SPARSE, SparseKernels.SPARSE_FROM):
+            monkeypatch.setattr(SparseKernels, "SPARSE_FROM", limit)
+            found[limit] = adjuster.adjust(scene.links, scene.sizes, MessageLog())[0]
+        full = found[self.FULL]
+        for cameras in found.values():
+            self.expect_equal(cameras, full, 1e-6)
+        assert full[0].flat_motion == ("" if motion == "rotating" else motion)
+        if motion == "rotating":
+            self.expect_true(full, scene, 0.01, 0.01)
+        else:
+            homographies = [camera.plane_homography for camera in full]
+            assert scene.neighbor_error(homographies, scene.to_first) < 2
+
+    def test_finds_1040_cameras(self, settings: Settings) -> None:
+        scene = GridScene("rotating", 40, 26)
+        self.expect_true(self.adjust_cameras(settings, scene)[0], scene, 1e-4, 1e-4)
+
+    @pytest.mark.parametrize("motion", GridScene.FLAT_MOTIONS)
+    def test_finds_1040_homographies(self, settings: Settings, motion: str) -> None:
+        scene = GridScene(motion, 40, 26, noise=0.01)
+        fit = self.adjust_homographies(settings, scene, motion)
+        assert fit.images == 1040
+        assert scene.neighbor_error(fit.to_seed, scene.to_first) < 0.1
 
 
 class TestStraightener:

@@ -2,7 +2,6 @@
 
 #include <tbb/parallel_for.h>
 
-#include <Eigen/Cholesky>
 #include <Eigen/LU>
 #include <algorithm>
 #include <array>
@@ -15,11 +14,12 @@
 
 namespace autopanostitch {
 
-HomographyOptimizer::HomographyOptimizer(const MotionModel& model, const AdjustmentSettings& settings)
+HomographyOptimizer::HomographyOptimizer(const MotionModel& model, const AdjustmentSettings& settings, int sparse_from)
     : model_{model},
       huber_{settings.huber_sigma},
       max_matches_{settings.max_matches},
-      max_iterations_{settings.max_iterations} {}
+      max_iterations_{settings.max_iterations},
+      sparse_from_{sparse_from} {}
 
 Matrix3 HomographyOptimizer::normalized(const Matrix3& matrix) {
   return std::abs(matrix(2, 2)) > std::numeric_limits<double>::epsilon() ? Matrix3{matrix / matrix(2, 2)} : matrix;
@@ -46,7 +46,7 @@ HomographyOptimizer::Cost HomographyOptimizer::cost_of(const std::vector<Matrix3
 
 void HomographyOptimizer::linearize(const std::vector<Matrix3>& to_seed, const std::vector<LinkedPoints>& links,
                                     const std::vector<int>& column, const MotionModel::Basis& basis,
-                                    Eigen::MatrixXd& normal, Eigen::VectorXd& gradient) const {
+                                    NormalEquations& normal, Eigen::VectorXd& gradient) const {
   const int count = static_cast<int>(basis.sigma.size());
   std::vector<Block> blocks(links.size());
   std::vector<Gradient> gradients(links.size());
@@ -87,9 +87,10 @@ void HomographyOptimizer::linearize(const std::vector<Matrix3>& to_seed, const s
       gradients[p].noalias() += weight * (error_x * dx + error_y * dy);
     }
   });
-  normal.setZero();
+  normal.set_zero();
   gradient.setZero();
   for (std::size_t p = 0; p < links.size(); ++p) {
+    const std::array<int, 2> image{links[p].i, links[p].j};
     const std::array<int, 2> at{column[static_cast<std::size_t>(links[p].i)],
                                 column[static_cast<std::size_t>(links[p].j)]};
     for (int a = 0; a < 2; ++a) {
@@ -97,9 +98,9 @@ void HomographyOptimizer::linearize(const std::vector<Matrix3>& to_seed, const s
       if (at_a < 0) continue;
       gradient.segment(at_a, count) += gradients[p].segment(a * most_parameters, count);
       for (int b = 0; b < 2; ++b)
-        if (const int at_b = at[static_cast<std::size_t>(b)]; at_b >= 0)
-          normal.block(at_a, at_b, count, count) +=
-              blocks[p].block(a * most_parameters, b * most_parameters, count, count);
+        if (at[static_cast<std::size_t>(b)] >= 0)
+          normal.add(image[static_cast<std::size_t>(a)], image[static_cast<std::size_t>(b)],
+                     blocks[p].block(a * most_parameters, b * most_parameters, count, count));
     }
   }
 }
@@ -111,22 +112,22 @@ int HomographyOptimizer::optimize(std::vector<Matrix3>& to_seed, const std::vect
   const int count = static_cast<int>(basis.sigma.size());
   const int parameters = count * static_cast<int>(std::ranges::count_if(column, [](int at) { return at >= 0; }));
   if (parameters == 0 || links.empty()) return 0;
-  Eigen::MatrixXd normal(parameters, parameters);
+  std::vector<BlockCholesky::Range> ranges;
+  for (const int at : column) ranges.push_back({.first = at, .width = at < 0 ? 0 : count});
+  std::vector<std::array<int, 2>> pairs;
+  for (const LinkedPoints& link : links) pairs.push_back({link.i, link.j});
+  // The seed has no parameters, but it is an image, too
+  NormalEquations normal{std::move(ranges), pairs, parameters / count + 1 >= sparse_from_};
   Eigen::VectorXd gradient(parameters);
-  Eigen::MatrixXd system(parameters, parameters);
-  Eigen::LLT<Eigen::MatrixXd> solver(parameters);
+  Eigen::VectorXd step;
   std::vector<Matrix3> trial = to_seed;
   double lambda = lambda_;
   double cost = cost_of(to_seed, links).huber;
   linearize(to_seed, links, column, basis, normal, gradient);
   for (int iteration = 1; iteration <= max_iterations_; ++iteration) {
     for (;;) {
-      system = normal;
-      system.diagonal().array() += lambda;
-      solver.compute(system);
       double next = std::numeric_limits<double>::infinity();
-      if (solver.info() == Eigen::Success) {
-        const Eigen::VectorXd step = -solver.solve(gradient);
+      if (normal.solve(Eigen::VectorXd::Constant(parameters, lambda), gradient, step)) {
         for (std::size_t image = 0; image < column.size(); ++image) {
           if (column[image] < 0) continue;
           Matrix3 change = Matrix3::Identity();

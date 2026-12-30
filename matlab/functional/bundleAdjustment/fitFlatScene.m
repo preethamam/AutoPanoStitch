@@ -154,7 +154,7 @@ function [cameras, info] = switchToPlanar(input, pairs, imageSizes, seed, opts, 
     cameras = initializeCameraMatrices(input, pairs, imageSizes, seed);
     [H2refined, info] = bundleAdjustmentHFast(pairs, imageSizes, seed, {cameras.H2seed}, ...
         Model = model, MaxIters = opts.MaxLMIters, Huber = opts.SigmaHuber, ...
-        MaxMatches = opts.MaxMatches, Verbose = opts.Verbose);
+        MaxMatches = opts.MaxMatches, SparseFrom = opts.SparseFrom, Verbose = opts.Verbose);
     [cameras.H2refined] = H2refined{:};
     [cameras.isPlanar] = deal(true);          % renderPanorama uses the planar path
 

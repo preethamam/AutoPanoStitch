@@ -30,6 +30,8 @@ classdef HomographyOptimizer
         PriorSigma (1, 1) double {mustBePositive} = pi / 16
         % Smallest relative decrease of the cost
         FunctionTolerance (1, 1) double {mustBePositive} = 1e-6
+        % Number of images from which on the normal equations are sparse
+        SparseFrom (1, 1) double {mustBePositive} = autopanostitch.adjustment.NormalEquations.SparseFrom
     end
 
     methods
@@ -175,15 +177,14 @@ classdef HomographyOptimizer
                 accepted = false;
 
                 while ~accepted
-                    [R, p] = chol(A + lambda * eye(nPar));
+                    [phi, isSolved] = autopanostitch.adjustment.NormalEquations.solve(A, repmat(lambda, nPar, 1), g);
 
-                    if p ~= 0
+                    if ~isSolved
                         lambda = lambda * 10;
                         if lambda > 1e10, return; end
                         continue
                     end
 
-                    phi = -(R \ (R' \ g));
                     Gtry = obj.applyUpdate(Gst, free, phi, B, sig);
                     costTry = obj.evaluate(Gtry, sub, delta);
 
@@ -308,7 +309,7 @@ classdef HomographyOptimizer
             %   nPar  - Total number of free parameters.
             %
             % Outputs
-            %   A - NPar x nPar matrix J'WJ.
+            %   A - NPar x nPar matrix J'WJ, sparse for many images.
             %   g - NPar x 1 vector J'Wr.
 
             arguments
@@ -347,7 +348,10 @@ classdef HomographyOptimizer
             end
 
             r1 = res(1, :)'; r2 = res(2, :)';
-            A = zeros(nPar); g = zeros(nPar, 1);
+            n = nPar / P; g = zeros(nPar, 1);
+            own = zeros(P, P, n);             % blocks on the diagonal, one per image
+            shared = zeros(P, P, sub.nG);     % blocks of two linked images
+            isShared = false(1, sub.nG);
 
             for t = 1:sub.nG
                 m = sub.first(t):sub.last(t);
@@ -357,27 +361,33 @@ classdef HomographyOptimizer
                 if ca > 0
                     ia = P * (ca - 1) + (1:P);
                     Wa1 = w .* Ja1(m, :); Wa2 = w .* Ja2(m, :);
-                    A(ia, ia) = A(ia, ia) + Ja1(m, :)' * Wa1 + Ja2(m, :)' * Wa2;
+                    own(:, :, ca) = own(:, :, ca) + Ja1(m, :)' * Wa1 + Ja2(m, :)' * Wa2;
                     g(ia) = g(ia) + Wa1' * r1(m) + Wa2' * r2(m);
                 end
 
                 if cb > 0
                     ib = P * (cb - 1) + (1:P);
                     Wb1 = w .* Jb1(m, :); Wb2 = w .* Jb2(m, :);
-                    A(ib, ib) = A(ib, ib) + Jb1(m, :)' * Wb1 + Jb2(m, :)' * Wb2;
+                    own(:, :, cb) = own(:, :, cb) + Jb1(m, :)' * Wb1 + Jb2(m, :)' * Wb2;
                     g(ib) = g(ib) + Wb1' * r1(m) + Wb2' * r2(m);
 
                     if ca > 0
-                        Mab = Ja1(m, :)' * Wb1 + Ja2(m, :)' * Wb2;
-                        A(ia, ib) = A(ia, ib) + Mab;
-                        A(ib, ia) = A(ib, ia) + Mab';
+                        shared(:, :, t) = Ja1(m, :)' * Wb1 + Ja2(m, :)' * Wb2;
+                        isShared(t) = true;
                     end
 
                 end
 
             end
 
+            ca = reshape(col(sub.ga(isShared)), 1, []); cb = reshape(col(sub.gb(isShared)), 1, []);
+            shared = shared(:, :, isShared);
+            blocks = cat(3, own, shared, pagetranspose(shared));
+            rows = P * (reshape([1:n, ca, cb], 1, 1, []) - 1) + repmat((1:P)', 1, P);
+            cols = P * (reshape([1:n, cb, ca], 1, 1, []) - 1) + repmat(1:P, P, 1);
+            A = sparse(rows(:), cols(:), blocks(:), nPar, nPar);
             A = (A + A') / 2;
+            if n + 1 < obj.SparseFrom, A = full(A); end % faster for few images; the seed has no parameters
         end
 
         function [cost, rmse] = costOf(obj, Gst, obs, sel, delta)

@@ -14,6 +14,7 @@ from autopanostitch.settings.settings import AdjustmentSettings
 from autopanostitch.utils.algebra import Algebra, LinearKernels
 from autopanostitch.utils.kernels import Jit, Kernels
 from autopanostitch.utils.random_stream import RandomStream
+from autopanostitch.utils.sparse_cholesky import BlockLayout, SparseKernels
 
 from .linked_points import LinkedPoints
 from .motion_model import MotionModel
@@ -132,8 +133,8 @@ class HomographyKernels(Kernels):
                     block[r, c] += wx * dx[c] + wy * dy[c]
 
     @Jit.parallel
-    def linearize(points, limits, pairs, to_seed, column, basis, huber, normal, gradient):
-        """Compute the normal equations of all links.
+    def linearize(points, limits, pairs, to_seed, basis, huber, blocks):
+        """Compute the normal equations of each link.
 
         Args:
             points: Points of all links, one row per coordinate (float array, 4 x points).
@@ -141,23 +142,19 @@ class HomographyKernels(Kernels):
                 + 1).
             pairs: Images i and j of each link (int array, links x 2).
             to_seed: Homography from each image to the seed image (float array, images x 3 x 3).
-            column: First parameter of each image, -1 if it is fixed (int array).
             basis: Change of a homography for each parameter (float array, count x 3 x 3).
             huber: Error in pixels at which the Huber cost becomes linear (float).
-            normal: Receives the matrix (float array, parameters x parameters).
-            gradient: Receives the gradient (float array, parameters).
+            blocks: Receives the results of `linearize_link` (float array, links x 2 count x
+                (2 count + 1)).
         """
-        count = basis.shape[0]
-        blocks = np.empty((pairs.shape[0], 2 * count, 2 * count + 1))
         for p in prange(pairs.shape[0]):
             h = Algebra.product(Algebra.inverse(to_seed[pairs[p, 0]]), to_seed[pairs[p, 1]])
             HomographyKernels.linearize_link(
                 points[:, limits[p] : limits[p + 1]], h, basis, huber, blocks[p]
             )
-        HomographyKernels.assemble(blocks, pairs, column, count, normal, gradient)
 
     @Jit.serial
-    def assemble(blocks, pairs, column, count, normal, gradient):
+    def assemble(blocks, pairs, column, count, layout, normal, values, gradient):
         """Add the normal equations of all links in a fixed order.
 
         Args:
@@ -165,10 +162,13 @@ class HomographyKernels(Kernels):
             pairs: Images i and j of each link (int array, links x 2).
             column: First parameter of each image, -1 if it is fixed (int array).
             count: Number of parameters per image (int).
-            normal: Receives the matrix (float array, parameters x parameters).
+            layout: Places of the blocks of a sparse matrix (BlockLayout).
+            normal: Receives a full matrix (float array, parameters x parameters).
+            values: Receives the entries of a sparse matrix (float array).
             gradient: Receives the gradient (float array, parameters).
         """
         normal[:] = 0
+        values[:] = 0
         gradient[:] = 0
         for p in range(pairs.shape[0]):
             for a in range(2):
@@ -181,12 +181,18 @@ class HomographyKernels(Kernels):
                     at_b = column[pairs[p, b]]
                     if at_b < 0:
                         continue
+                    if layout.rows.size > 0:
+                        SparseKernels.add(
+                            values, layout, pairs[p, a], pairs[p, b],
+                            blocks[p], a * count, b * count,
+                        )  # fmt: skip
+                        continue
                     for r in range(count):
                         for c in range(count):
                             normal[at_a + r, at_b + c] += blocks[p, a * count + r, b * count + c]
 
     @Jit.serial
-    def optimize(points, limits, pairs, to_seed, column, basis, huber, max_iterations):
+    def optimize(points, limits, pairs, to_seed, column, layout, basis, huber, max_iterations):
         """Adjust the homographies with the Levenberg-Marquardt method.
 
         Args:
@@ -197,6 +203,7 @@ class HomographyKernels(Kernels):
             to_seed: Homography from each image to the seed image, changed in place (float array,
                 images x 3 x 3).
             column: First parameter of each image, -1 if it is fixed (int array).
+            layout: Places of the blocks of a sparse matrix, empty for a full one (BlockLayout).
             basis: Change of a homography for each parameter (float array, count x 3 x 3).
             huber: Error in pixels at which the Huber cost becomes linear (float).
             max_iterations: Largest number of iterations (int).
@@ -208,20 +215,32 @@ class HomographyKernels(Kernels):
         parameters = count * np.count_nonzero(column >= 0)
         if parameters == 0 or pairs.shape[0] == 0:
             return 0
-        normal, gradient = np.empty((parameters, parameters)), np.empty(parameters)
+        is_sparse = layout.rows.size > 0
+        side = 0 if is_sparse else parameters
+        normal, gradient = np.empty((side, side)), np.empty(parameters)
+        values = np.empty(layout.panels[-1] if is_sparse else 0)
+        blocks = np.empty((pairs.shape[0], 2 * count, 2 * count + 1))
         damping = HomographyKernels.FIRST_LAMBDA
         cost = HomographyKernels.cost(points, limits, pairs, to_seed, huber)[0]
         for iteration in range(1, max_iterations + 1):
-            HomographyKernels.linearize(
-                points, limits, pairs, to_seed, column, basis, huber, normal, gradient
+            HomographyKernels.linearize(points, limits, pairs, to_seed, basis, huber, blocks)
+            HomographyKernels.assemble(
+                blocks, pairs, column, count, layout, normal, values, gradient
             )
             while True:
-                system, step = normal.copy(), -gradient
-                for k in range(parameters):
-                    system[k, k] += damping
+                step = -gradient
+                if is_sparse:
+                    is_solved = SparseKernels.solve(
+                        values.copy(), layout, np.full(parameters, damping), step
+                    )
+                else:
+                    system = normal.copy()
+                    for k in range(parameters):
+                        system[k, k] += damping
+                    is_solved = LinearKernels.solve(system, step)
                 following = np.inf
                 trial = to_seed.copy()
-                if LinearKernels.solve(system, step):
+                if is_solved:
                     for image in range(images):
                         if column[image] < 0:
                             continue
@@ -266,14 +285,22 @@ class FlatFit:
 class HomographyOptimizer:
     """Adjusts the homographies of a flat scene together."""
 
-    def __init__(self, model: MotionModel, settings: AdjustmentSettings) -> None:
+    def __init__(
+        self,
+        model: MotionModel,
+        settings: AdjustmentSettings,
+        sparse_from: int | None = None,
+    ) -> None:
         """Initialize the optimizer for one motion model.
 
         Args:
             model: Motion model of the homographies.
             settings: Settings of the adjustment.
+            sparse_from: Number of images from which on the normal equations are sparse;
+                None: `SparseKernels.SPARSE_FROM`.
         """
         self._model = model
+        self._sparse_from = SparseKernels.SPARSE_FROM if sparse_from is None else sparse_from
         self._huber = float(settings.huber_sigma)
         self._max_matches = settings.max_matches
         self._max_iterations = settings.max_iterations
@@ -315,10 +342,13 @@ class HomographyOptimizer:
         # A link connects two placed images or none, because matches connect both ways
         data = self._data([link for link in links if link.i in order])
         everything = self._data(links)
+        layout = BlockLayout.full()
+        if len(order) >= self._sparse_from:
+            layout = BlockLayout.create(data[2], column, np.full(len(sizes), len(basis)))
         observations = sum(map(len, links))
         squares = HomographyKernels.cost(*everything, to_seed, self._huber)[1]
         iterations = HomographyKernels.optimize(
-            *data, to_seed, column, basis, self._huber, self._max_iterations
+            *data, to_seed, column, layout, basis, self._huber, self._max_iterations
         )
         cost, squares_after = HomographyKernels.cost(*everything, to_seed, self._huber)
         return FlatFit(

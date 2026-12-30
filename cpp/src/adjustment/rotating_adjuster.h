@@ -3,6 +3,7 @@
 #include <vector>
 
 #include "adjustment/flat_adjuster.h"
+#include "adjustment/normal_equations.h"
 #include "autopanostitch/bundle_adjuster.h"
 
 namespace autopanostitch {
@@ -14,7 +15,9 @@ class RotatingAdjuster final : public BundleAdjuster {
   /// With `detect_flat` flat scenes are recognized; otherwise the camera always rotates.
   /// @param settings Settings of the user; the needed values are copied.
   /// @param detect_flat Whether flat scenes are looked for.
-  RotatingAdjuster(const AdjustmentSettings& settings, bool detect_flat);
+  /// @param sparse_from Number of images from which on the normal equations are sparse.
+  RotatingAdjuster(const AdjustmentSettings& settings, bool detect_flat,
+                   int sparse_from = NormalEquations::sparse_from);
 
   [[nodiscard]] Result adjust(const std::vector<LinkedPoints>& links, const std::vector<ImageSize>& sizes,
                               MessageLog& log) const override;
@@ -56,6 +59,7 @@ class RotatingAdjuster final : public BundleAdjuster {
   AdjustmentSettings settings_;
   bool detect_flat_;
   FlatAdjuster flat_;
+  int sparse_from_;
 };
 
 }  // namespace autopanostitch

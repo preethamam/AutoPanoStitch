@@ -18,6 +18,8 @@ classdef CameraOptimizer
         PaperExact (1, 1) logical = false
         % Smallest relative decrease of the cost
         FunctionTolerance (1, 1) double {mustBePositive} = 1e-3
+        % Number of cameras from which on the normal equations are sparse
+        SparseFrom (1, 1) double {mustBePositive} = autopanostitch.adjustment.NormalEquations.SparseFrom
     end
 
     methods
@@ -86,11 +88,11 @@ classdef CameraOptimizer
             [cost, H, g, rmse, nBehind] = obj.evaluate(state, prep, pidx, P, sigHuber, true);
 
             for it = 1:maxIters
-                [Rc, flag] = chol(H + lambda * diag(D));
+                [step, isSolved] = autopanostitch.adjustment.NormalEquations.solve(H, lambda * D, g);
                 accepted = false;
 
-                if flag == 0 % positive definite
-                    trial = obj.applyDelta(state, -(Rc \ (Rc.' \ g)), camList, pidx);
+                if isSolved % positive definite
+                    trial = obj.applyDelta(state, step, camList, pidx);
 
                     % Trust region on focal length: a step that changes any f by more
                     % than 2x (e.g. an undamped Gauss-Newton jump to the f = 1 floor) is
@@ -194,7 +196,8 @@ classdef CameraOptimizer
             %
             % Outputs
             %   cost    - Total Huber cost.
-            %   H       - P-by-P Gauss-Newton matrix J'WJ ([] when needJ is false).
+            %   H       - P-by-P Gauss-Newton matrix J'WJ, sparse for many cameras
+            %             ([] when needJ is false).
             %   g       - P-by-1 gradient J'Wr ([] when needJ is false).
             %   rmse    - Root mean square residual per coordinate in pixels.
             %   nBehind - Number of matched points behind the observing camera.
@@ -287,8 +290,9 @@ classdef CameraOptimizer
             index = reshape([pidx(o, :), pidx(s, :)].', 8, 1, []);
             rows = repmat(index, 1, 8, 1); cols = repmat(pagetranspose(index), 8, 1, 1);
             m = rows > 0 & cols > 0;
-            H = full(sparse(rows(m), cols(m), blocks(m), P, P));
+            H = sparse(rows(m), cols(m), blocks(m), P, P);
             H = (H + H.') / 2;
+            if nnz(pidx(:, 4)) < obj.SparseFrom, H = full(H); end % faster for few cameras
             m = index > 0;
             g = accumarray(index(m), gradients(m), [P, 1]);
         end

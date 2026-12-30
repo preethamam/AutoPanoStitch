@@ -101,6 +101,7 @@ classdef RotatingAdjuster < autopanostitch.adjustment.BundleAdjuster
             optimizer.Lambda = options.Lambda;
             optimizer.OneDirection = options.OneDirection;
             optimizer.PaperExact = obj.PaperExact;
+            optimizer.SparseFrom = obj.SparseFrom;
             stepSigma = options.HuberSigma;
             if obj.PaperExact, stepSigma = Inf; end
 
@@ -259,7 +260,9 @@ classdef RotatingAdjuster < autopanostitch.adjustment.BundleAdjuster
 
             obj.Log.add('%s f/size = %.1f (per-image FOV %.1f deg), span %.1f deg.\n', ...
                 message, focalRatio, 2 * atand(0.5 / focalRatio), span);
-            [flat, isFlat] = obj.Flat.adjustPairs(pairs, imageSizes, seed);
+            flatAdjuster = obj.Flat;
+            flatAdjuster.SparseFrom = obj.SparseFrom;
+            [flat, isFlat] = flatAdjuster.adjustPairs(pairs, imageSizes, seed);
 
             if isFlat
                 cameras = flat;

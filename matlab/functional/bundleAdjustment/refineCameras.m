@@ -15,7 +15,7 @@ function [cameras, rmse, it] = refineCameras(cameras, camList, seed, edges, opts
     %   seed     - Index of the gauge camera (R fixed unless PaperExact).
     %   edges    - Struct array of matched points from buildEdges.
     %   opts     - Options struct (PaperExact, PriorSigmaF, OneDirection, Lambda0,
-    %              FunctionTolerance).
+    %              FunctionTolerance, SparseFrom).
     %   maxIters - Maximum number of LM iterations.
     %   sigHuber - Huber sigma in pixels (Inf = plain least squares).
     %
@@ -68,15 +68,15 @@ function [cameras, rmse, it] = refineCameras(cameras, camList, seed, edges, opts
 
     lambda = opts.Lambda0;
     [cost, H, g, rmse, nBehind] = evaluateAll(cameras, prep, pidx, P, sigHuber, true, paper);
+    isFull = numel(camList) < opts.SparseFrom; % a full matrix is faster for few cameras
+    if isFull, H = full(H); end
     for it = 1:maxIters
-        A = H + lambda * diag(D);
-        [Rc, flag] = chol(A);
-        if flag ~= 0                       % not positive definite: damp more
+        [delta, isSolved] = solveNormalEquations(H, lambda * D, g);
+        if ~isSolved                       % not positive definite: damp more
             lambda = lambda * 10;
             if lambda > 1e12, break; end
             continue
         end
-        delta = -(Rc \ (Rc.' \ g));
 
         camT = applyDelta(cameras, delta, camList, pidx, paper);
 
@@ -105,6 +105,7 @@ function [cameras, rmse, it] = refineCameras(cameras, camList, seed, edges, opts
             rmse = rmseT;
             if rel < opts.FunctionTolerance || it == maxIters, break; end
             [cost, H, g, ~, nBehind] = evaluateAll(cameras, prep, pidx, P, sigHuber, true, paper);
+            if isFull, H = full(H); end
         else
             lambda = lambda * 10;
             if lambda > 1e12, break; end
@@ -234,7 +235,8 @@ function [cost, H, g, rmse, nBehind] = evaluateAll(cams, prep, pidx, P, sig, nee
     %
     % Outputs
     %   cost    - Total Huber cost.
-    %   H       - P-by-P Gauss-Newton matrix J'WJ ([] when needJ is false).
+    %   H       - P-by-P Gauss-Newton matrix J'WJ, sparse ([] when needJ is
+    %             false).
     %   g       - P-by-1 gradient J'Wr ([] when needJ is false).
     %   rmse    - Root mean square residual per coordinate in pixels.
     %   nBehind - Number of matched points behind the observing camera.
@@ -327,7 +329,7 @@ function [cost, H, g, rmse, nBehind] = evaluateAll(cams, prep, pidx, P, sig, nee
     index = reshape([pidx(o, :), pidx(s, :)].', 8, 1, []);
     rows = repmat(index, 1, 8, 1); cols = repmat(pagetranspose(index), 8, 1, 1);
     m = rows > 0 & cols > 0;
-    H = full(sparse(rows(m), cols(m), blocks(m), P, P));
+    H = sparse(rows(m), cols(m), blocks(m), P, P);
     H = (H + H.') / 2;
     m = index > 0;
     g = accumarray(index(m), gradients(m), [P, 1]);

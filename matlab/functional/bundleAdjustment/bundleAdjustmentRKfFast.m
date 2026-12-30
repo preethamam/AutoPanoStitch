@@ -53,6 +53,9 @@ function [cameras, seed] = bundleAdjustmentRKfFast(input, links, keypoints, imag
     %                       Notes).
     %   FunctionTolerance - Stop when the relative cost drop is smaller (1e-3).
     %   MaxLMItersPerStep - Iterations after each added image (10).
+    %   SparseFrom        - Number of images from which on the normal equations are
+    %                       stored and solved as a sparse matrix (1000). A full matrix
+    %                       is faster for fewer images.
     %   PlanarFocalRatio  - Flat scenes have a larger f / image size (4, a field of
     %                       view below about 14 deg) and.
     %   PlanarMaxSpanDeg  - A smaller angle between the cameras (60). While images are
@@ -96,6 +99,7 @@ function [cameras, seed] = bundleAdjustmentRKfFast(input, links, keypoints, imag
         opts.PaperExact (1, 1) logical = false
         opts.FunctionTolerance (1, 1) double {mustBePositive} = 1e-3
         opts.MaxLMItersPerStep (1, 1) double {mustBePositive} = 10
+        opts.SparseFrom (1, 1) double {mustBePositive} = 1000        % images from which on the equations are sparse
         opts.PlanarFocalRatio (1, 1) double {mustBePositive} = 4     % f / image size (FOV < ~14 deg)
         opts.PlanarMaxSpanDeg (1, 1) double {mustBePositive} = 60    % total panorama span
     end

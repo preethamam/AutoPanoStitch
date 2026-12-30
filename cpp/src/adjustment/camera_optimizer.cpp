@@ -3,8 +3,8 @@
 #include <tbb/blocked_range.h>
 #include <tbb/parallel_for.h>
 
-#include <Eigen/Cholesky>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <numbers>
@@ -14,8 +14,9 @@
 
 namespace autopanostitch {
 
-CameraOptimizer::CameraOptimizer(const std::vector<LinkedPoints>& links, const AdjustmentSettings& settings)
-    : lambda_{settings.lambda}, huber_{settings.huber_sigma} {
+CameraOptimizer::CameraOptimizer(const std::vector<LinkedPoints>& links, const AdjustmentSettings& settings,
+                                 int sparse_from)
+    : lambda_{settings.lambda}, huber_{settings.huber_sigma}, sparse_from_{sparse_from} {
   const double most = settings.max_matches;
   std::vector<Eigen::Index> chosen;
   std::vector<std::vector<Eigen::Index>> all;
@@ -139,7 +140,7 @@ CameraOptimizer::Evaluation CameraOptimizer::evaluate(const State& state) {
   double squares = 0;
   double count = 0;
   if constexpr (Derivatives) {
-    normal_.setZero();
+    normal_->set_zero();
     gradient_.setZero();
   }
   for (std::size_t k = 0; k < active_.size(); ++k) {
@@ -152,13 +153,12 @@ CameraOptimizer::Evaluation CameraOptimizer::evaluate(const State& state) {
       const std::array<int, 2> camera{active_[k]->observer, active_[k]->source};
       for (int a = 0; a < 2; ++a) {
         const int fixed_a = camera[static_cast<std::size_t>(a)] == seed_ ? 3 : 0;  // the seed has only f
-        const int at_a = first_parameter_[static_cast<std::size_t>(camera[static_cast<std::size_t>(a)])];
+        const int at_a = parameters_[static_cast<std::size_t>(camera[static_cast<std::size_t>(a)])].first;
         gradient_.segment(at_a, 4 - fixed_a) += sums.gradient.segment(4 * a + fixed_a, 4 - fixed_a);
         for (int b = 0; b < 2; ++b) {
           const int fixed_b = camera[static_cast<std::size_t>(b)] == seed_ ? 3 : 0;
-          const int at_b = first_parameter_[static_cast<std::size_t>(camera[static_cast<std::size_t>(b)])];
-          normal_.block(at_a, at_b, 4 - fixed_a, 4 - fixed_b) +=
-              sums.normal.block(4 * a + fixed_a, 4 * b + fixed_b, 4 - fixed_a, 4 - fixed_b);
+          normal_->add(camera[static_cast<std::size_t>(a)], camera[static_cast<std::size_t>(b)],
+                       sums.normal.block(4 * a + fixed_a, 4 * b + fixed_b, 4 - fixed_a, 4 - fixed_b));
         }
       }
     }
@@ -169,7 +169,7 @@ CameraOptimizer::Evaluation CameraOptimizer::evaluate(const State& state) {
 
 void CameraOptimizer::move(const State& from, const Eigen::VectorXd& step, State& to) const {
   for (std::size_t c = 0; c < from.focal.size(); ++c) {
-    int at = first_parameter_[c];
+    int at = parameters_[c].first;
     to.rotation[c] = from.rotation[c];
     to.focal[c] = from.focal[c];
     if (at < 0) continue;
@@ -196,7 +196,7 @@ CameraOptimizer::Report CameraOptimizer::refine(std::vector<Camera>& cameras, co
 
   State state;
   centers_.clear();
-  first_parameter_.assign(cameras.size(), -1);
+  parameters_.assign(cameras.size(), {});
   int parameters = 0;
   double focal_sum = 0;
   int active_cameras = 0;
@@ -205,8 +205,8 @@ CameraOptimizer::Report CameraOptimizer::refine(std::vector<Camera>& cameras, co
     state.focal.push_back(cameras[c].focal());
     centers_.emplace_back(cameras[c].center_x(), cameras[c].center_y());
     if (is_active[c] == 0) continue;
-    first_parameter_[c] = parameters;
-    parameters += static_cast<int>(c) == seed ? 1 : 4;
+    parameters_[c] = {.first = parameters, .width = static_cast<int>(c) == seed ? 1 : 4};
+    parameters += parameters_[c].width;
     focal_sum += cameras[c].focal();
     ++active_cameras;
   }
@@ -214,25 +214,23 @@ CameraOptimizer::Report CameraOptimizer::refine(std::vector<Camera>& cameras, co
   const double focal_sigma = focal_sum / active_cameras / 10;
   Eigen::VectorXd damping = Eigen::VectorXd::Constant(parameters, 256 / (std::numbers::pi * std::numbers::pi));
   for (std::size_t c = 0; c < cameras.size(); ++c)
-    if (first_parameter_[c] >= 0)
-      damping[first_parameter_[c] + (static_cast<int>(c) == seed ? 0 : 3)] = 1 / (focal_sigma * focal_sigma);
-  normal_.resize(parameters, parameters);
+    if (parameters_[c].first >= 0)
+      damping[parameters_[c].first + parameters_[c].width - 1] = 1 / (focal_sigma * focal_sigma);
+  std::vector<std::array<int, 2>> links;
+  for (const Direction* direction : active_) links.push_back({direction->observer, direction->source});
+  normal_.emplace(parameters_, links, active_cameras >= sparse_from_);
   gradient_.resize(parameters);
 
   State trial = state;
-  Eigen::MatrixXd system(parameters, parameters);
-  Eigen::LLT<Eigen::MatrixXd> solver(parameters);
+  Eigen::VectorXd step;
   double lambda = lambda_;
   Evaluation current = evaluate<true>(state);
   report.rmse = current.rmse;
   for (report.iterations = 1;; ++report.iterations) {
-    system = normal_;
-    system.diagonal() += lambda * damping;
-    solver.compute(system);
     bool is_accepted = false;
     Evaluation next;
-    if (solver.info() == Eigen::Success) {
-      move(state, -solver.solve(gradient_), trial);
+    if (normal_->solve(lambda * damping, gradient_, step)) {
+      move(state, step, trial);
       // A step that changes any f by more than 2x counts as failed. Otherwise such a step can
       // be accepted (the Huber cost drops), and the result is a degenerate f of 1 pixel
       bool is_moderate = true;

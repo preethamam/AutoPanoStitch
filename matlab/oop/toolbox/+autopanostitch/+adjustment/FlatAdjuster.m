@@ -187,6 +187,7 @@ classdef FlatAdjuster < autopanostitch.adjustment.BundleAdjuster
             optimizer.Huber = obj.Settings.HuberSigma;
             optimizer.MaxIters = obj.Settings.MaxIterations;
             optimizer.MaxMatches = obj.Settings.MaxMatches;
+            optimizer.SparseFrom = obj.SparseFrom;
             [G, info] = optimizer.refine(pairs, imageSizes, seed, toSeed);
 
             for k = 1:numel(cameras)

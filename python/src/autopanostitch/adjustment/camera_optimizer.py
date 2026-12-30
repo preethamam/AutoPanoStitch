@@ -12,6 +12,7 @@ from autopanostitch.rendering.camera import Camera
 from autopanostitch.settings.settings import AdjustmentSettings
 from autopanostitch.utils.algebra import Algebra, LinearKernels
 from autopanostitch.utils.kernels import Jit, Kernels, Runtime
+from autopanostitch.utils.sparse_cholesky import BlockLayout, SparseKernels
 
 from .linked_points import LinkedPoints
 
@@ -205,7 +206,7 @@ class CameraKernels(Kernels):
             )  # fmt: skip
 
     @Jit.serial
-    def assemble(pairs, systems, first, seed, normal, gradient):
+    def assemble(pairs, systems, first, seed, layout, normal, values, gradient):
         """Add the systems of all directions in a fixed order.
 
         The result is the same with any number of threads.
@@ -215,10 +216,13 @@ class CameraKernels(Kernels):
             systems: Systems of `sum_up` (float array, directions x 8 x 9).
             first: First parameter of each camera, -1 if it is not used (int array).
             seed: Index of the camera whose rotation is fixed (int).
-            normal: Receives the matrix (float array, parameters x parameters).
+            layout: Places of the blocks of a sparse matrix (BlockLayout).
+            normal: Receives a full matrix (float array, parameters x parameters).
+            values: Receives the entries of a sparse matrix (float array).
             gradient: Receives the gradient (float array, parameters).
         """
         normal[:] = 0
+        values[:] = 0
         gradient[:] = 0
         for d in range(pairs.shape[0]):
             for a in range(2):
@@ -226,9 +230,16 @@ class CameraKernels(Kernels):
                 at_a = first[pairs[d, a]] - fixed_a
                 for r in range(fixed_a, 4):
                     gradient[at_a + r] += systems[d, 4 * a + r, 8]
-                    for b in range(2):
-                        fixed_b = 3 if pairs[d, b] == seed else 0
-                        at_b = first[pairs[d, b]] - fixed_b
+                for b in range(2):
+                    fixed_b = 3 if pairs[d, b] == seed else 0
+                    if layout.rows.size > 0:
+                        SparseKernels.add(
+                            values, layout, pairs[d, a], pairs[d, b],
+                            systems[d], 4 * a + fixed_a, 4 * b + fixed_b,
+                        )  # fmt: skip
+                        continue
+                    at_b = first[pairs[d, b]] - fixed_b
+                    for r in range(fixed_a, 4):
                         for c in range(fixed_b, 4):
                             normal[at_a + r, at_b + c] += systems[d, 4 * a + r, 4 * b + c]
 
@@ -259,8 +270,8 @@ class CameraKernels(Kernels):
         return Algebra.product(change, rotation)
 
     @Jit.serial
-    def refine(points, limits, pairs, rotation, focal, centers, first, seed, huber, damping,
-               max_iterations, in_parallel):  # fmt: skip
+    def refine(points, limits, pairs, rotation, focal, centers, first, seed, layout, huber,
+               damping, max_iterations, in_parallel):  # fmt: skip
         """Adjust the cameras with the Levenberg-Marquardt method.
 
         Args:
@@ -273,6 +284,7 @@ class CameraKernels(Kernels):
             centers: Principal points of all cameras as x, y (float array, cameras x 2).
             first: First parameter of each camera, -1 if it is not used (int array).
             seed: Index of the camera whose rotation is fixed (int).
+            layout: Places of the blocks of a sparse matrix, empty for a full one (BlockLayout).
             huber: Error in pixels at which the Huber cost becomes linear (float).
             damping: Damping factor at the start (float).
             max_iterations: Largest number of iterations (int).
@@ -296,7 +308,10 @@ class CameraKernels(Kernels):
                 weight[first[c] + (0 if c == seed else 3)] = (10 * active / focal_sum) ** 2
         systems, next_systems = np.empty((directions, 8, 9)), np.empty((directions, 8, 9))
         sums, next_sums = np.empty((directions, 3)), np.empty((directions, 3))
-        normal, gradient = np.empty((parameters, parameters)), np.empty(parameters)
+        is_sparse = layout.rows.size > 0
+        side = 0 if is_sparse else parameters
+        normal, gradient = np.empty((side, side)), np.empty(parameters)
+        values = np.empty(layout.panels[-1] if is_sparse else 0)
         trial_rotation, trial_focal = rotation.copy(), focal.copy()
 
         if in_parallel:
@@ -307,14 +322,18 @@ class CameraKernels(Kernels):
             CameraKernels.sum_up_serial(
                 points, limits, pairs, rotation, focal, centers, huber, systems, sums
             )
-        CameraKernels.assemble(pairs, systems, first, seed, normal, gradient)
+        CameraKernels.assemble(pairs, systems, first, seed, layout, normal, values, gradient)
         cost, squares, behind = np.sum(sums[:, 0]), np.sum(sums[:, 1]), np.sum(sums[:, 2])
         iterations = 1
         while True:
-            system, step = normal.copy(), -gradient
-            for k in range(parameters):
-                system[k, k] += damping * weight[k]
-            is_accepted = LinearKernels.solve(system, step)
+            step = -gradient
+            if is_sparse:
+                is_accepted = SparseKernels.solve(values.copy(), layout, damping * weight, step)
+            else:
+                system = normal.copy()
+                for k in range(parameters):
+                    system[k, k] += damping * weight[k]
+                is_accepted = LinearKernels.solve(system, step)
             if is_accepted:
                 for c in range(cameras):
                     at = first[c]
@@ -356,7 +375,9 @@ class CameraKernels(Kernels):
             cost, squares, behind = next_cost, np.sum(next_sums[:, 1]), next_behind
             if decrease < CameraKernels.TOLERANCE or iterations >= max_iterations:
                 break
-            CameraKernels.assemble(pairs, next_systems, first, seed, normal, gradient)
+            CameraKernels.assemble(
+                pairs, next_systems, first, seed, layout, normal, values, gradient
+            )
             iterations += 1
         count = np.sum(limits[:, 1] - limits[:, 0])
         return np.sqrt(squares / (2 * count)), iterations
@@ -381,13 +402,21 @@ class CameraOptimizer:
     #: Fewer directions are faster in one thread; one with 500 matches takes some microseconds.
     PARALLEL_DIRECTIONS = 48
 
-    def __init__(self, links: Sequence[LinkedPoints], settings: AdjustmentSettings) -> None:
+    def __init__(
+        self,
+        links: Sequence[LinkedPoints],
+        settings: AdjustmentSettings,
+        sparse_from: int | None = None,
+    ) -> None:
         """Collect the points of all links.
 
         Args:
             links: Matched points of the linked image pairs.
             settings: Settings of the adjustment.
+            sparse_from: Number of cameras from which on the normal equations are sparse;
+                None: `SparseKernels.SPARSE_FROM`.
         """
+        self._sparse_from = SparseKernels.SPARSE_FROM if sparse_from is None else sparse_from
         self._lambda = float(settings.lambda_)
         self._huber = float(settings.huber_sigma)
         chosen = [link.spread(settings.max_matches) for link in links]
@@ -426,6 +455,7 @@ class CameraOptimizer:
         parameters = np.where(is_active, 4, 0)
         parameters[seed] = 1
         first = np.where(is_active, np.cumsum(parameters) - parameters, -1)
+        is_sparse = np.count_nonzero(is_active) >= self._sparse_from
         rotation = np.stack([camera.rotation for camera in cameras])
         focal = np.array([camera.focal for camera in cameras])
         centers = np.stack([camera.intrinsics[:2, 2] for camera in cameras])
@@ -438,6 +468,9 @@ class CameraOptimizer:
             centers,
             first,
             seed,
+            BlockLayout.create(self._pairs[used], first, parameters)
+            if is_sparse
+            else BlockLayout.full(),
             self._huber,
             self._lambda,
             max_iterations,

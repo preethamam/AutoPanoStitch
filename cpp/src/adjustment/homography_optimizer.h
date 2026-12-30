@@ -3,6 +3,7 @@
 #include <vector>
 
 #include "adjustment/motion_model.h"
+#include "adjustment/normal_equations.h"
 #include "autopanostitch/bundle_adjuster.h"
 
 namespace autopanostitch {
@@ -25,7 +26,9 @@ class HomographyOptimizer {
   /// `model` must exist as long as the optimizer.
   /// @param model Flat motion of the images.
   /// @param settings Settings of the user; the needed values are copied.
-  HomographyOptimizer(const MotionModel& model, const AdjustmentSettings& settings);
+  /// @param sparse_from Number of images from which on the normal equations are sparse.
+  HomographyOptimizer(const MotionModel& model, const AdjustmentSettings& settings,
+                      int sparse_from = NormalEquations::sparse_from);
 
   /// Adjust all images that are linked to the image `seed`; `to_seed` holds the start values.
   /// @param links Matched points of all linked pairs.
@@ -60,7 +63,7 @@ class HomographyOptimizer {
   /// @param normal Gets the matrix of the equations.
   /// @param gradient Gets the right side.
   void linearize(const std::vector<Matrix3>& to_seed, const std::vector<LinkedPoints>& links,
-                 const std::vector<int>& column, const MotionModel::Basis& basis, Eigen::MatrixXd& normal,
+                 const std::vector<int>& column, const MotionModel::Basis& basis, NormalEquations& normal,
                  Eigen::VectorXd& gradient) const;
   /// Take steps until the cost hardly falls any more. Returns their number.
   /// @param to_seed Start values; replaced by the adjusted homographies.
@@ -86,6 +89,7 @@ class HomographyOptimizer {
   double lambda_ = 1e-3;
   double max_matches_;
   int max_iterations_;
+  int sparse_from_;
 };
 
 }  // namespace autopanostitch

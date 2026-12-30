@@ -1,0 +1,175 @@
+#include "utils/block_cholesky.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace autopanostitch {
+
+BlockCholesky::BlockCholesky(const std::vector<Range>& images, const std::vector<std::array<int, 2>>& links)
+    : rank_(images.size(), none) {
+  std::vector<std::size_t> used;  // images with parameters
+  std::vector<std::size_t> place(images.size(), none);
+  for (std::size_t image = 0; image < images.size(); ++image) {
+    if (images[image].first < 0) continue;
+    place[image] = used.size();
+    used.push_back(image);
+  }
+  std::vector<std::vector<char>> is_linked(used.size(), std::vector<char>(used.size(), 0));
+  for (const auto& [i, j] : links) {
+    const std::size_t a = place[static_cast<std::size_t>(i)];
+    const std::size_t b = place[static_cast<std::size_t>(j)];
+    if (a != none && b != none && a != b) is_linked[a][b] = is_linked[b][a] = 1;
+  }
+
+  const std::vector<std::vector<std::size_t>> steps = eliminate(is_linked);
+  for (std::size_t k = 0; k < steps.size(); ++k) rank_[used[steps[k].front()]] = k;
+  std::size_t entries = 0;
+  std::size_t largest = 0;
+  for (const std::vector<std::size_t>& step : steps) {
+    const Range& range = images[used[step.front()]];
+    Panel panel{.first = static_cast<std::size_t>(range.first),
+                .width = static_cast<std::size_t>(range.width),
+                .start = entries,
+                .blocks = {}};
+    for (const std::size_t neighbor : step) panel.blocks.push_back({.rank = rank_[used[neighbor]]});
+    std::ranges::sort(panel.blocks, {}, &Block::rank);
+    for (Block& block : panel.blocks) {
+      block.row_at = panel.height;
+      panel.height += static_cast<std::size_t>(images[used[steps[block.rank].front()]].width);
+    }
+    entries += panel.height * panel.width;
+    largest = std::max(largest, panel.height * panel.width);
+    panels_.push_back(std::move(panel));
+  }
+  values_.resize(entries);
+  turned_.resize(largest);
+}
+
+std::vector<std::vector<std::size_t>> BlockCholesky::eliminate(std::vector<std::vector<char>>& is_linked) {
+  const std::size_t count = is_linked.size();
+  std::vector<std::size_t> neighbors(count);
+  for (std::size_t a = 0; a < count; ++a)
+    neighbors[a] = static_cast<std::size_t>(std::ranges::count(is_linked[a], char{1}));
+  std::vector<std::vector<std::size_t>> steps;
+  while (steps.size() < count) {
+    const auto best = static_cast<std::size_t>(std::ranges::min_element(neighbors) - neighbors.begin());
+    std::vector<std::size_t> step{best};
+    neighbors[best] = none;
+    for (std::size_t a = 0; a < count; ++a)
+      if (is_linked[best][a] != 0 && neighbors[a] != none) step.push_back(a);
+    // Eliminating an image links all of its neighbors with each other
+    for (std::size_t p = 1; p < step.size(); ++p) {
+      const std::size_t a = step[p];
+      --neighbors[a];
+      for (std::size_t q = 1; q < step.size(); ++q) {
+        if (p == q || is_linked[a][step[q]] != 0) continue;
+        is_linked[a][step[q]] = 1;
+        ++neighbors[a];
+      }
+    }
+    steps.push_back(std::move(step));
+  }
+  return steps;
+}
+
+void BlockCholesky::set_zero() { std::ranges::fill(values_, 0.0); }
+
+void BlockCholesky::add(int a, int b, const Eigen::Ref<const Eigen::MatrixXd>& block) {
+  const std::size_t row = rank_[static_cast<std::size_t>(a)];
+  const std::size_t column = rank_[static_cast<std::size_t>(b)];
+  if (row < column) return;
+  const Panel& panel = panels_[column];
+  const auto found = std::ranges::lower_bound(panel.blocks, row, {}, &Block::rank);
+  double* to = values_.data() + panel.start + found->row_at * panel.width;
+  for (Eigen::Index r = 0; r < block.rows(); ++r)
+    for (Eigen::Index c = 0; c < block.cols(); ++c) *to++ += block(r, c);
+}
+
+bool BlockCholesky::solve(const Eigen::VectorXd& damping, Eigen::VectorXd& right) {
+  factor_ = values_;
+  for (const Panel& panel : panels_)
+    for (std::size_t c = 0; c < panel.width; ++c)
+      factor_[panel.start + c * panel.width + c] += damping[static_cast<Eigen::Index>(panel.first + c)];
+  for (const Panel& panel : panels_) {
+    if (!factor(panel)) return false;
+    update(panel);
+  }
+  substitute(right);
+  return true;
+}
+
+bool BlockCholesky::factor(const Panel& panel) {
+  double* const values = factor_.data() + panel.start;
+  for (std::size_t r = 0; r < panel.height; ++r) {
+    double* const row = values + r * panel.width;
+    for (std::size_t c = 0; c < std::min(r + 1, panel.width); ++c) {
+      const double* const pivot = values + c * panel.width;
+      double total = row[c];
+      for (std::size_t p = 0; p < c; ++p) total -= row[p] * pivot[p];
+      if (r != c) {
+        row[c] = total / pivot[c];
+      } else if (total > 0) {
+        row[c] = std::sqrt(total);
+      } else {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+void BlockCholesky::update(const Panel& panel) {
+  const double* const values = factor_.data() + panel.start;
+  for (std::size_t r = 0; r < panel.height; ++r)
+    for (std::size_t c = 0; c < panel.width; ++c) turned_[c * panel.height + r] = values[r * panel.width + c];
+  for (std::size_t b = 1; b < panel.blocks.size(); ++b) {
+    const Panel& other = panels_[panel.blocks[b].rank];
+    auto target = other.blocks.begin();
+    for (std::size_t a = b; a < panel.blocks.size(); ++a) {
+      const std::size_t rank = panel.blocks[a].rank;
+      while (target->rank != rank) ++target;  // the other panel has all of these blocks
+      const double* from = values + panel.blocks[a].row_at * panel.width;
+      double* to = factor_.data() + other.start + target->row_at * other.width;
+      for (std::size_t r = 0; r < panels_[rank].width; ++r, from += panel.width, to += other.width)
+        for (std::size_t p = 0; p < panel.width; ++p) {
+          const double* const source = turned_.data() + p * panel.height + panel.blocks[b].row_at;
+          for (std::size_t c = 0; c < other.width; ++c) to[c] -= from[p] * source[c];
+        }
+    }
+  }
+}
+
+void BlockCholesky::substitute(Eigen::VectorXd& right) const {
+  double* const x = right.data();
+  for (const Panel& panel : panels_) {
+    const double* row = factor_.data() + panel.start;
+    double* const own = x + panel.first;
+    for (std::size_t r = 0; r < panel.width; ++r, row += panel.width) {
+      for (std::size_t c = 0; c < r; ++c) own[r] -= row[c] * own[c];
+      own[r] /= row[r];
+    }
+    for (std::size_t b = 1; b < panel.blocks.size(); ++b) {
+      const Panel& other = panels_[panel.blocks[b].rank];
+      for (std::size_t r = 0; r < other.width; ++r, row += panel.width)
+        for (std::size_t c = 0; c < panel.width; ++c) x[other.first + r] -= row[c] * own[c];
+    }
+  }
+  for (std::size_t k = panels_.size(); k-- > 0;) {
+    const Panel& panel = panels_[k];
+    const double* const values = factor_.data() + panel.start;
+    double* const own = x + panel.first;
+    for (std::size_t b = 1; b < panel.blocks.size(); ++b) {
+      const Panel& other = panels_[panel.blocks[b].rank];
+      const double* row = values + panel.blocks[b].row_at * panel.width;
+      for (std::size_t r = 0; r < other.width; ++r, row += panel.width)
+        for (std::size_t c = 0; c < panel.width; ++c) own[c] -= row[c] * x[other.first + r];
+    }
+    for (std::size_t r = panel.width; r-- > 0;) {
+      const double* const row = values + r * panel.width;
+      own[r] /= row[r];
+      for (std::size_t c = 0; c < r; ++c) own[c] -= row[c] * own[r];
+    }
+  }
+}
+
+}  // namespace autopanostitch

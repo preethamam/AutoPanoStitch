@@ -1,8 +1,10 @@
 #pragma once
 
 #include <cstddef>
+#include <optional>
 #include <vector>
 
+#include "adjustment/normal_equations.h"
 #include "autopanostitch/bundle_adjuster.h"
 
 namespace autopanostitch {
@@ -21,7 +23,9 @@ class CameraOptimizer {
   /// Prepares the matches once for all calls of refine().
   /// @param links Matched points of all linked pairs.
   /// @param settings Settings of the user; the needed values are copied.
-  CameraOptimizer(const std::vector<LinkedPoints>& links, const AdjustmentSettings& settings);
+  /// @param sparse_from Number of cameras from which on the normal equations are sparse.
+  CameraOptimizer(const std::vector<LinkedPoints>& links, const AdjustmentSettings& settings,
+                  int sparse_from = NormalEquations::sparse_from);
 
   /// Adjusts the cameras with is_active != 0. The rotation of the seed camera stays.
   /// @param cameras Start values; replaced by the adjusted cameras.
@@ -94,16 +98,17 @@ class CameraOptimizer {
 
   double lambda_;
   double huber_;
+  int sparse_from_;
   std::vector<Direction> directions_;
   std::vector<Points> points_;
 
   // Workspace of refine()
   std::vector<const Direction*> active_;
   std::vector<Sums> sums_;
-  std::vector<int> first_parameter_;  // of each camera: three angles and f, or only f; -1: not adjusted
+  std::vector<BlockCholesky::Range> parameters_;  // of each camera: three angles and f, or only f
   std::vector<Vector2> centers_;
   int seed_ = 0;
-  Eigen::MatrixXd normal_;
+  std::optional<NormalEquations> normal_;
   Eigen::VectorXd gradient_;
 };
 

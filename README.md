@@ -1236,9 +1236,11 @@ Only in the Python version:
 Planned for version 4.1.0: image sets with thousands of images, for example from one large HDF5 or Arrow file. The size of the file is not a problem today, because only the image that is being loaded is read from it. The later steps, however, need more and more time and memory as the number of images in one set grows. The largest Arrow set tested has 235 images. If a file holds many separate scenes, save each scene in its own folder, so that it is an image set of its own.
 
 * **Image pairs:** keep only the pairs with matches instead of all possible ones.
-* **Bundle adjustment:** store and solve only the entries of linked images (sparse matrix).
+* **Bundle adjustment:** all images are adjusted again after each added image, which takes too long for thousands of images.
 * **Matching:** search the features in parts if they do not fit into the memory.
 * **Images:** do not keep all of them in memory, and warn before the memory runs out.
+
+Also planned for version 4.1.0: saving panoramas in the Large Document Format of Photoshop (`.psb`), which allows up to 300,000 pixels per side, in all versions.
 
 ## Version history
 
@@ -1260,6 +1262,7 @@ Planned for version 4.1.0: image sets with thousands of images, for example from
   * Faster: RANSAC computes its trials in batches (image matching takes 3-6 times less time on larger sets), images are loaded and searched for features in one step, and the block gains of the seams and the filter of global matching are vectorized. With the same feature matches and random numbers, the panoramas are the same as before.
   * Pairwise matching runs on the GPUs (`input.matching.useGPU = true`). It compares all features, so the matches are the same as those of `matchFeatures` with `'Exhaustive'` and do not change between runs; the approximate search missed about 0.5% of them. The matching of 56 images takes 7 s with four GPUs and 16 s with one, instead of 25 s with 32 CPU workers. Without a GPU and for binary features, nothing changes.
   * Bundle adjustment is about three times as fast on large sets with the same result, and several panoramas of one image set are adjusted at the same time.
+  * Sparse bundle adjustment for large panoramas, for every camera motion: only the entries of linked images are stored and solved. The program switches by itself, from 100 images on in Python and C++ and from 1,000 images on in MATLAB, whose full solver is faster. Smaller panoramas use the full matrix as before, with the same result.
   * `input.parallel.imageSets` stitches several small image sets at the same time (`'auto'` by default; `1`: one after another).
   * Less memory: the workers read the features from a shared temporary file instead of receiving a copy each, original images are kept only for full-size rendering, and every picture is saved and released before the next one is rendered.
   * The image outlines on the annotated panorama follow the border of the warped images pixel by pixel, in all versions. Before, they were smooth lines a little inside of the images. A thicker line grows inwards only, so it never leaves the images. The line width now grows with the panorama in every projection. Panoramas above 715 megapixels are annotated too.

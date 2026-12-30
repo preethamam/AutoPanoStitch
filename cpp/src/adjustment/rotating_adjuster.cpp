@@ -13,8 +13,8 @@
 
 namespace autopanostitch {
 
-RotatingAdjuster::RotatingAdjuster(const AdjustmentSettings& settings, bool detect_flat)
-    : settings_{settings}, detect_flat_{detect_flat}, flat_{settings, "auto"} {}
+RotatingAdjuster::RotatingAdjuster(const AdjustmentSettings& settings, bool detect_flat, int sparse_from)
+    : settings_{settings}, detect_flat_{detect_flat}, flat_{settings, "auto", sparse_from}, sparse_from_{sparse_from} {}
 
 BundleAdjuster::Result RotatingAdjuster::adjust(const std::vector<LinkedPoints>& links,
                                                 const std::vector<ImageSize>& sizes, MessageLog& log) const {
@@ -26,7 +26,7 @@ BundleAdjuster::Result RotatingAdjuster::adjust(const std::vector<LinkedPoints>&
   const double start_focal = cameras[static_cast<std::size_t>(seed)].focal();
   const double most = settings_.max_matches;
   counts = (counts.cast<double>().array().min(most) < 4).select(0, counts);  // too few for a camera
-  CameraOptimizer optimizer{links, settings_};
+  CameraOptimizer optimizer{links, settings_, sparse_from_};
   bool detect_flat = detect_flat_;
 
   std::vector<char> is_added(sizes.size(), 0);

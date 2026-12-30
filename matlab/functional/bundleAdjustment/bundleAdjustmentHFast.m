@@ -46,6 +46,8 @@ function [G, info] = bundleAdjustmentHFast(pairs, imageSizes, seed, G0, opts)
     %   FunctionTolerance - Stop when the relative cost drop is smaller (default 1e-6).
     %   MaxMatches        - Largest number of matches per pair (default Inf). The random
     %                       subset is the same in every run.
+    %   SparseFrom        - Number of images from which on the normal equations are
+    %                       sparse (default 1000).
     %   Verbose           - true: print the progress (default false).
     %
     % Outputs
@@ -71,6 +73,7 @@ function [G, info] = bundleAdjustmentHFast(pairs, imageSizes, seed, G0, opts)
         opts.PriorSigma (1, 1) double {mustBePositive} = pi / 16
         opts.FunctionTolerance (1, 1) double {mustBePositive} = 1e-6
         opts.MaxMatches (1, 1) double {mustBePositive} = Inf
+        opts.SparseFrom (1, 1) double {mustBePositive} = 1000
         opts.Verbose (1, 1) logical = false
     end
 
@@ -153,7 +156,7 @@ function [G, info] = bundleAdjustmentHFast(pairs, imageSizes, seed, G0, opts)
             inSet(order(k)) = true;
             sel = inSet(obs.a) & inSet(obs.b);
             [Gst, it, lambda] = runLM(Gst, obs, sel, inSet, seed, B, sig, delta, lambda, ...
-                opts.MaxItersPerStep, opts.FunctionTolerance);
+                opts.MaxItersPerStep, opts.FunctionTolerance, opts.SparseFrom);
             totalIters = totalIters + it;
 
             if opts.Verbose
@@ -170,7 +173,7 @@ function [G, info] = bundleAdjustmentHFast(pairs, imageSizes, seed, G0, opts)
     inSet = false(1, N); inSet(order) = true;
     sel = inSet(obs.a) & inSet(obs.b);
     [Gst, it] = runLM(Gst, obs, sel, inSet, seed, B, sig, delta, max(lambda, opts.Lambda), ...
-        opts.MaxIters, opts.FunctionTolerance);
+        opts.MaxIters, opts.FunctionTolerance, opts.SparseFrom);
     totalIters = totalIters + it;
 
     % Images never connected to the seed keep their initial homography.
@@ -199,12 +202,12 @@ end
 % ======================================================================
 % Levenberg-Marquardt (Eq. 17-18)
 % ======================================================================
-function [Gst, it, lambda] = runLM(Gst, obs, sel, inSet, seed, B, sig, delta, lambda, maxIters, tol)
+function [Gst, it, lambda] = runLM(Gst, obs, sel, inSet, seed, B, sig, delta, lambda, maxIters, tol, sparseFrom)
     %RUNLM Levenberg-Marquardt minimization of the robust transfer error.
     %
     % Syntax
     %   [Gst, it, lambda] = runLM(Gst, obs, sel, inSet, seed, B, sig, delta, ...
-    %       lambda, maxIters, tol)
+    %       lambda, maxIters, tol, sparseFrom)
     %
     % Description
     %   Optimizes the homographies of images in inSet (except the seed) using the
@@ -223,6 +226,7 @@ function [Gst, it, lambda] = runLM(Gst, obs, sel, inSet, seed, B, sig, delta, la
     %   lambda   - Initial LM damping.
     %   maxIters - Maximum number of LM iterations.
     %   tol      - Stop when the relative cost decrease is below this.
+    %   sparseFrom - Number of images from which on the matrix is sparse.
     %
     % Outputs
     %   Gst    - Refined homographies.
@@ -241,6 +245,7 @@ function [Gst, it, lambda] = runLM(Gst, obs, sel, inSet, seed, B, sig, delta, la
         lambda (1, 1) double {mustBeNonnegative}
         maxIters (1, 1) double {mustBeNonnegative}
         tol (1, 1) double {mustBeNonnegative}
+        sparseFrom (1, 1) double {mustBePositive}
     end
 
     P = size(B, 3);
@@ -253,22 +258,21 @@ function [Gst, it, lambda] = runLM(Gst, obs, sel, inSet, seed, B, sig, delta, la
     sub = selectObs(obs, sel);
 
     cost = evaluate(Gst, sub, delta);
-    [A, g] = normalEquations(Gst, sub, col, B, sig, delta, nPar);
+    [A, g] = normalEquations(Gst, sub, col, B, sig, delta, nPar, sparseFrom);
 
     while it < maxIters
         it = it + 1;
         accepted = false;
 
         while ~accepted
-            [R, p] = chol(A + lambda * eye(nPar));
+            [phi, isSolved] = solveNormalEquations(A, repmat(lambda, nPar, 1), g);
 
-            if p ~= 0
+            if ~isSolved
                 lambda = lambda * 10;
                 if lambda > 1e10, return; end
                 continue
             end
 
-            phi = -(R \ (R' \ g));
             Gtry = applyUpdate(Gst, free, phi, B, sig);
             costTry = evaluate(Gtry, sub, delta);
 
@@ -282,7 +286,7 @@ function [Gst, it, lambda] = runLM(Gst, obs, sel, inSet, seed, B, sig, delta, la
                     return
                 end
 
-                [A, g] = normalEquations(Gst, sub, col, B, sig, delta, nPar);
+                [A, g] = normalEquations(Gst, sub, col, B, sig, delta, nPar, sparseFrom);
             else
                 lambda = lambda * 10;
 
@@ -439,11 +443,11 @@ function [cost, rn] = evaluate(Gst, sub, delta)
     cost = sum(sub.w .* h);
 end
 
-function [A, g] = normalEquations(Gst, sub, col, B, sig, delta, nPar)
+function [A, g] = normalEquations(Gst, sub, col, B, sig, delta, nPar, sparseFrom)
     %NORMALEQUATIONS Gauss-Newton matrix and gradient of the robust cost.
     %
     % Syntax
-    %   [A, g] = normalEquations(Gst, sub, col, B, sig, delta, nPar)
+    %   [A, g] = normalEquations(Gst, sub, col, B, sig, delta, nPar, sparseFrom)
     %
     % Description
     %   J'WJ and J'Wr in scaled parameters, accumulated per directed image pair.
@@ -461,9 +465,10 @@ function [A, g] = normalEquations(Gst, sub, col, B, sig, delta, nPar)
     %   sig   - 1-by-P prior standard deviations.
     %   delta - Huber sigma in pixels (Inf = plain least squares).
     %   nPar  - Total number of free parameters.
+    %   sparseFrom - Number of images from which on the matrix is sparse.
     %
     % Outputs
-    %   A - NPar x nPar matrix J'WJ.
+    %   A - NPar x nPar matrix J'WJ, sparse for many images.
     %   g - NPar x 1 vector J'Wr.
 
     arguments
@@ -474,6 +479,7 @@ function [A, g] = normalEquations(Gst, sub, col, B, sig, delta, nPar)
         sig (1, :) double
         delta (1, 1) double {mustBePositive}
         nPar (1, 1) double {mustBeInteger, mustBeNonnegative}
+        sparseFrom (1, 1) double {mustBePositive}
     end
 
     [x, proj, res, M9] = transfer(Gst, sub);
@@ -501,7 +507,10 @@ function [A, g] = normalEquations(Gst, sub, col, B, sig, delta, nPar)
     end
 
     r1 = res(1, :)'; r2 = res(2, :)';
-    A = zeros(nPar); g = zeros(nPar, 1);
+    n = nPar / P; g = zeros(nPar, 1);
+    own = zeros(P, P, n);             % blocks on the diagonal, one per image
+    shared = zeros(P, P, sub.nG);     % blocks of two linked images
+    isShared = false(1, sub.nG);
 
     for t = 1:sub.nG
         m = sub.first(t):sub.last(t);
@@ -511,27 +520,33 @@ function [A, g] = normalEquations(Gst, sub, col, B, sig, delta, nPar)
         if ca > 0
             ia = P * (ca - 1) + (1:P);
             Wa1 = w .* Ja1(m, :); Wa2 = w .* Ja2(m, :);
-            A(ia, ia) = A(ia, ia) + Ja1(m, :)' * Wa1 + Ja2(m, :)' * Wa2;
+            own(:, :, ca) = own(:, :, ca) + Ja1(m, :)' * Wa1 + Ja2(m, :)' * Wa2;
             g(ia) = g(ia) + Wa1' * r1(m) + Wa2' * r2(m);
         end
 
         if cb > 0
             ib = P * (cb - 1) + (1:P);
             Wb1 = w .* Jb1(m, :); Wb2 = w .* Jb2(m, :);
-            A(ib, ib) = A(ib, ib) + Jb1(m, :)' * Wb1 + Jb2(m, :)' * Wb2;
+            own(:, :, cb) = own(:, :, cb) + Jb1(m, :)' * Wb1 + Jb2(m, :)' * Wb2;
             g(ib) = g(ib) + Wb1' * r1(m) + Wb2' * r2(m);
 
             if ca > 0
-                Mab = Ja1(m, :)' * Wb1 + Ja2(m, :)' * Wb2;
-                A(ia, ib) = A(ia, ib) + Mab;
-                A(ib, ia) = A(ib, ia) + Mab';
+                shared(:, :, t) = Ja1(m, :)' * Wb1 + Ja2(m, :)' * Wb2;
+                isShared(t) = true;
             end
 
         end
 
     end
 
+    ca = reshape(col(sub.ga(isShared)), 1, []); cb = reshape(col(sub.gb(isShared)), 1, []);
+    shared = shared(:, :, isShared);
+    blocks = cat(3, own, shared, pagetranspose(shared));
+    rows = P * (reshape([1:n, ca, cb], 1, 1, []) - 1) + repmat((1:P)', 1, P);
+    cols = P * (reshape([1:n, cb, ca], 1, 1, []) - 1) + repmat(1:P, P, 1);
+    A = sparse(rows(:), cols(:), blocks(:), nPar, nPar);
     A = (A + A') / 2;
+    if n + 1 < sparseFrom, A = full(A); end % faster for few images; the seed has no parameters
 end
 
 function [cost, rmse] = costOf(Gst, obs, sel, delta)
