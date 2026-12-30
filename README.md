@@ -1209,7 +1209,7 @@ Matching tells the program how two neighboring images fit together. If the image
 
 ## How a panorama is adjusted
 
-1. **Start with the best connected image.** It becomes the reference image, and its rotation stays fixed.
+1. **Start with the best connected image.** It becomes the reference image. Its rotation is the identity matrix (`R = I`) and stays fixed, so the rotations of all other images are relative to it; only its focal length is adjusted. In a flat scene, its whole homography is the identity matrix. After the adjustment, straightening turns all cameras of a rotating panorama together, so the final rotation of the reference image can differ from the identity.
 2. **Add the best matching image.** Its first rotation is fitted to the matches with all images already added, so an image that closes a loop is held from both sides.
 3. **Adjust all cameras added so far.** Up to 10 Levenberg-Marquardt steps reduce the distances between the matched points, measured in pixels in both images. The Huber error function limits the influence of wrong matches.
 4. **Repeat** steps 2 and 3 until all images are added, then adjust everything once more with up to 100 steps.
@@ -1266,12 +1266,15 @@ The limit of MATLAB is higher because its full solver uses all processor cores, 
 
 ## Time on real image sets
 
-**Aerial234,** 235 images, the whole adjustment with the same links:
+**Aerial234,** 235 images, the whole adjustment with both solvers. The solver that the program chooses by itself is in bold:
 
-| Version | Full   | Sparse | Gain       |
-| ------- | ------ | ------ | ---------- |
-| C++     | 6.3 s  | 1.7 s  | 3.8 times  |
-| Python  | 22.6 s | 2.0 s  | 11 times   |
+| Version | Full        | Sparse    | Sparse is        |
+| ------- | ----------- | --------- | ---------------- |
+| MATLAB  | **40-42 s** | 39-40 s   | About as fast    |
+| C++     | 6.3 s       | **1.7 s** | 3.8 times faster |
+| Python  | 22.6 s      | **2.0 s** | 11 times faster  |
+
+C++ and Python adjusted the same 844 links; MATLAB found 846 links with its own matching. MATLAB gains almost nothing here, because solving the equations is only a small part of its time.
 
 **Ordinary image sets,** below 100 images and therefore with the full matrix. This is the time of the whole stage, from finding the panoramas to the final cameras, range of three runs with default settings:
 
@@ -1287,7 +1290,7 @@ The MATLAB times are those of the object-oriented version. C++ and Python gain m
 
 ## Is the result the same?
 
-* **Full and sparse agree.** The cameras of 19 real image sets differ by less than 0.00000000000001 (1e-14), those of Aerial234 by about 1e-13. These are rounding errors.
+* **Full and sparse agree.** The cameras of 19 real image sets differ by less than 0.00000000000001 (1e-14), those of Aerial234 by at most about 1e-13. These are rounding errors.
 * **Ordinary panoramas did not change.** The C++ program before and after adding the sparse solver made 372 byte-identical pictures from 170 image sets.
 * **Every camera motion is tested** in all versions with both solvers, on synthetic grids of images whose true positions are known, with up to 1,040 images.
 
