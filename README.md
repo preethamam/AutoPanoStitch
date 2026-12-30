@@ -305,11 +305,11 @@ For both MATLAB versions (see also [C++ version](#c-version) and [Python version
 
 All versions read these files. The folder of an image set can hold one of the following; the program finds out by itself which one it is, in this order:
 
-| Folder contains                                          | Content                                                                                                                                                                                                          |
-| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Image files                                              | JPEG, PNG and TIFF; the MATLAB versions also read the other formats of `imread`                                                                                                                                                                                             |
-| One HDF5 file (`.h5`, `.hdf5`)                           | Whole image files, not pixels: `data` (all files one after another, `uint8`), `offsets` (start of each file, and the end of the last one) and `names`. The Python version needs `h5py`, which is in `requirements.txt`             |
-| Arrow files (`.arrow`), also in a subfolder named `train` | Data sets saved with the library `datasets` of Hugging Face, with a column of the type `Image` (fields `bytes` and `path`), not compressed. All files of the folder are one image set. No other library is needed |
+| Folder contains                                               | Content                                                                                                                                                                                                                            |
+| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Image files                                                   | JPEG, PNG and TIFF; the MATLAB versions also read the other formats of `imread`                                                                                                                                                  |
+| One HDF5 file (`.h5`, `.hdf5`)                            | Whole image files, not pixels: `data` (all files one after another, `uint8`), `offsets` (start of each file, and the end of the last one) and `names`. The Python version needs `h5py`, which is in `requirements.txt` |
+| Arrow files (`.arrow`), also in a subfolder named `train` | Data sets saved with the library `datasets` of Hugging Face, with a column of the type `Image` (fields `bytes` and `path`), not compressed. All files of the folder are one image set. No other library is needed          |
 
 The panoramas are the same as from the single image files. Upper and lower case of the extensions do not matter (`.H5` works, too). Other container files, such as `.he5`, `.feather` and `.parquet`, are not read.
 
@@ -918,11 +918,11 @@ python examples/stitch_folder.py
 
 AutoPanoStitch can also be installed like any other Python package, for example to use it in your own program. `pip` then installs all needed libraries by itself, without `requirements.txt`:
 
-| Install from                                                            | Command                                                                                                                                           |
-| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The folder `python`, CPU only                                         | `pip install .`                                                                                                                                 |
-| The folder `python`, with GPU                                         | `pip install ".[gpu]"`                                                                                                                          |
-| The folder `python`, with GPU and a driver that supports only CUDA 12 | `pip install ".[gpu-cuda12]"`                                                                                                                   |
+| Install from                                                            | Command                                                                                                          |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| The folder `python`, CPU only                                         | `pip install .`                                                                                                |
+| The folder `python`, with GPU                                         | `pip install ".[gpu]"`                                                                                         |
+| The folder `python`, with GPU and a driver that supports only CUDA 12 | `pip install ".[gpu-cuda12]"`                                                                                  |
 | GitHub, CPU only                                                        | `pip install "autopanostitch @ git+https://github.com/preethamam/AutoPanoStitch.git#subdirectory=python"`      |
 | GitHub, with GPU                                                        | `pip install "autopanostitch[gpu] @ git+https://github.com/preethamam/AutoPanoStitch.git#subdirectory=python"` |
 
@@ -1156,7 +1156,144 @@ The program can recognize multiple panoramas in one image set. This work is in p
 
 Based on the extensive tests on the [AutoPanoStitch Stitching Datasets Compilation](https://1drv.ms/f/s!AlFYM4jwmzqrtaBpxVMpJegvN9QVZw?e=UIaYug) datasets, AutoPanoStitch's robustness and stability to stitch images are comparable to AutoStitch or Microsoft Image Composite Editor, which automatically stitches challenging panoramas. The bundle adjustment has been rewritten for better runtime and robustness (see [Version history](#version-history)). Lastly, on many occasions, PTGui, OpenPano, and OpenCV's stitching module fail to stitch autonomously.
 
-# Bundle adjustment compared with Brown and Lowe
+# Full-size panoramas
+
+The images are always aligned at a reduced size, at most 800 x 800 pixels by default (`input.images.maxHeight`, `input.images.maxWidth`). Feature detection, matching and bundle adjustment all use these reduced images. The panorama can be made from either size:
+
+* `input.panorama.fullSize = false` (default): from the reduced images.
+* `input.panorama.fullSize = true`: from the original images. The estimated cameras are scaled to the original sizes, and the originals are warped and blended. Nothing is matched or adjusted again at full size.
+
+In `inputs.yaml`, for the C++ and Python versions, the settings have the same names without `input.`.
+
+Matching at full size is slower and can be less reliable: in a test, only 2 of the 5 images of the set Cafe were linked.
+
+## How the cameras are scaled
+
+Every image `k` has its own scaling matrix, made from the ratios of original to reduced width (`sx`) and height (`sy`). Sets with images of different sizes therefore work, too.
+
+```
+S_k = [ sx  0   0.5 (1 - sx)
+        0   sy  0.5 (1 - sy)
+        0   0   1            ]
+```
+
+The terms with 0.5 are needed because the center of the first pixel is at 1 in MATLAB: `x_new = s (x_old - 0.5) + 0.5`. In C++ and Python it is at 0, so the terms have the opposite sign.
+
+* **Rotating camera:** the camera matrix is scaled, `K_full = S_k * K`. This changes the focal length and the image center. The rotation `R` does not depend on the image size and stays the same. No homographies are scaled, because the panorama is rendered directly from `K` and `R`.
+* **Flat scene:** the homography from image `k` to the reference image is scaled on both sides, `H_full = S_ref * H * inv(S_k)`. The panorama grows by the scale of the reference image.
+
+The MATLAB code is in [scaleCamerasToImages.m](matlab/functional/rendering/scaleCamerasToImages.m).
+
+## Accuracy
+
+**The scaling adds no error, however many images there are.** Each camera is scaled on its own, so nothing is passed on from one image to the next.
+
+**Errors of the alignment are magnified with the images.** An error of 0.5 pixels in the reduced images becomes about 2 pixels at 4 times the size, and 3.75 pixels for originals 6000 pixels wide that were aligned at 800 pixels.
+
+* **Many images:** small errors can add up along a long chain of images. Bundle adjustment adjusts all cameras together and spreads the errors out. Closed loops and grids with many overlaps hold the images in place best, long open strips least. Flat scans with a projective motion can drift the most. Such drift mostly bends or stretches the panorama as a whole; ghosting depends on the error between overlapping images.
+* **Lens distortion and parallax** are not modeled. The misalignment they cause is magnified, too, and more images do not average it out.
+
+The full-size alignment was checked by eye on small sets only. It has not been measured for sets with hundreds or thousands of images.
+
+## If you see ghosting at full size
+
+1. Raise `input.images.maxHeight` and `input.images.maxWidth` to align on larger images, for example from 800 to 1600. This halves the magnification and usually reduces the error as well. Matching takes longer and the links between the images can change, so check that no image is missing.
+2. Keep `input.blending.seamFinder = 'graphcut'` (default), which hides small misalignments by cutting around them.
+3. For large sets, check the overlaps at 100% zoom, above all far from the reference image and where a loop closes.
+
+More accurate alignment is planned, see [Future work](#future-work).
+
+# Bundle adjustment
+
+Matching tells the program how two neighboring images fit together. If the images were simply attached to each other, one after another, every small error would be passed on to the next image. After a full turn, the last image would no longer meet the first one. Bundle adjustment prevents this: it moves all cameras together until all matches of all image pairs fit as well as possible. All four versions use the same method.
+
+## How a panorama is adjusted
+
+1. **Start with the best connected image.** It becomes the reference image, and its rotation stays fixed.
+2. **Add the best matching image.** Its first rotation is fitted to the matches with all images already added, so an image that closes a loop is held from both sides.
+3. **Adjust all cameras added so far.** Up to 10 Levenberg-Marquardt steps reduce the distances between the matched points, measured in pixels in both images. The Huber error function limits the influence of wrong matches.
+4. **Repeat** steps 2 and 3 until all images are added, then adjust everything once more with up to 100 steps.
+
+## Turning camera or flat scene
+
+What is adjusted depends on how the camera moved (`input.panorama.cameraMotion`):
+
+| Camera motion       | Values per image | Adjusted                                             |
+| ------------------- | ---------------- | ---------------------------------------------------- |
+| `rotating`          | 4                | Three rotation angles and the focal length           |
+| `translation`       | 2                | Shift                                                |
+| `planar`            | 4                | Shift, rotation and scale                            |
+| `planarSkew`        | 6                | As `planar`, with skew and unequal scale             |
+| `planarPerspective` | 8                | As `planarSkew`, with perspective (full homography) |
+
+With `'auto'`, the program starts with a turning camera. If the camera in fact moved along a flat scene, the estimated focal length grows without limit. When it exceeds 4 times the image size and the panorama spans less than 60 degrees, all four flat motions are fitted. The Bayesian information criterion (BIC) then selects the simplest one that explains the matches well.
+
+## Lessons from difficult image sets
+
+The method of the paper works well for most panoramas. These image sets needed more; the numbers are from the development of the MATLAB version:
+
+| Problem                                                                               | Solution                                                            | Before                        | After     |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ----------------------------- | --------- |
+| The focal length collapsed, and the panorama was only a few pixels wide (Cracks sets) | Reject steps that change a focal length by more than a factor of 2  | 6 of 35 runs                  | 0 of 35   |
+| The 360-degree panorama Grail was crooked                                             | Fit a new image to all its neighbors, not only to the best one      | 5 of 12 runs                  | 0 of 12   |
+| Matches fell behind a camera while the loop was still open (Grail)                    | Reject steps that put more points behind a camera                   | Error of 155 pixels           | 1.1 pixels |
+
+The three solutions work together. They also reduced the error of the set Campus 2 from 40-46 to 1.5 pixels.
+
+## Full and sparse equations
+
+Every step solves a system of linear equations with one block for each pair of images. Only the blocks of linked images are not zero. Aerial234, an aerial survey with 235 images and 844 links, fills only 3.5% of its blocks.
+
+A full matrix stores the zeros, too, and the time to solve it grows with the third power of the number of images. For 5,000 images it would need 3.2 GB for turning cameras and 12.8 GB for `planarPerspective`. The sparse solver stores and solves only the blocks that matter. It works for all camera motions, and the program switches to it by itself:
+
+| Version            | Full matrix            | Sparse from  | Sparse solver                                            |
+| ------------------ | ---------------------- | ------------ | -------------------------------------------------------- |
+| MATLAB (both)      | Below 1,000 images     | 1,000 images | Sparse Cholesky factorization of MATLAB                  |
+| C++                | Below 100 images       | 100 images   | Own block Cholesky factorization, without another library |
+| Python             | Below 100 images       | 100 images   | The same as in C++, compiled by Numba                    |
+
+The limit of MATLAB is higher because its full solver uses all processor cores, while those of C++ and Python use one. For small panoramas, organizing the blocks would cost more than it saves.
+
+**One solution of the equations, full / sparse.** Synthetic grids, each image linked to its neighbors to the right, below and diagonally:
+
+| Images and motion                        | MATLAB         | C++             | Python          |
+| ---------------------------------------- | -------------- | --------------- | --------------- |
+| 100, `rotating`                          | 1.5 / 2.8 ms   | 1.8 / 0.5 ms    | 3.8 / 0.5 ms    |
+| 240 (MATLAB: 235), `rotating`            | 6.2 / 8.6 ms   | 22 / 1.2 ms     | 60 / 2.1 ms     |
+| 1,000, `rotating`                        | 157 / 55 ms    | 1,450 / 16 ms   | 7,470 / 27 ms   |
+| 5,000, `rotating`                        | 14.7 / 0.76 s  | not run / 0.19 s | not run / 0.28 s |
+| 1,000, `planarPerspective`               | 1.17 / 0.27 s  | 11.2 / 0.10 s   | 55.6 / 0.15 s   |
+
+## Time on real image sets
+
+**Aerial234,** 235 images, the whole adjustment with the same links:
+
+| Version | Full   | Sparse | Gain       |
+| ------- | ------ | ------ | ---------- |
+| C++     | 6.3 s  | 1.7 s  | 3.8 times  |
+| Python  | 22.6 s | 2.0 s  | 11 times   |
+
+**Ordinary image sets,** below 100 images and therefore with the full matrix. This is the time of the whole stage, from finding the panoramas to the final cameras, range of three runs with default settings:
+
+| Image set                          | Images | Motion found        | MATLAB     | C++         | Python      |
+| ---------------------------------- | ------ | ------------------- | ---------- | ----------- | ----------- |
+| Grand Canyon 1                     | 35     | `rotating`          | 2.3-3.4 s  | 0.07 s      | 0.16-0.18 s |
+| Rio                                | 56     | `rotating`          | 6.4-7.1 s  | 0.15-0.16 s | 0.29-0.32 s |
+| Cracks - Experiment 1              | 63     | `planarPerspective` | 3.6-5.5 s  | 0.17-0.20 s | 0.35-0.40 s |
+| Faculty of Engineering parking lot | 80     | `rotating`          | 8.8-10.3 s | 0.24-0.27 s | 0.46-0.55 s |
+| DendriticCrystal                   | 90     | `planar`            | 2.4-2.7 s  | 0.27-0.39 s | 0.41-0.43 s |
+
+The MATLAB times are those of the object-oriented version. C++ and Python gain most here because the adjustment consists of very many small steps, which suit compiled code. All times are from the PC described in [Speed and GPU memory](#speed-and-gpu-memory).
+
+## Is the result the same?
+
+* **Full and sparse agree.** The cameras of 19 real image sets differ by less than 0.00000000000001 (1e-14), those of Aerial234 by about 1e-13. These are rounding errors.
+* **Ordinary panoramas did not change.** The C++ program before and after adding the sparse solver made 372 byte-identical pictures from 170 image sets.
+* **Every camera motion is tested** in all versions with both solvers, on synthetic grids of images whose true positions are known, with up to 1,040 images.
+
+One limit remains: all cameras are adjusted again after each added image. With thousands of images this takes too long even with the sparse solver, see [Future work](#future-work).
+
+## Bundle adjustment compared with Brown and Lowe
 
 The bundle adjustment (`bundleAdjustmentRKfFast`) is based on Section 4 of [Brown and Lowe (2007)](https://link.springer.com/article/10.1007/s11263-006-0002-3). The camera model, error function and solver are the same. The initialization, rotation update and step control are modified to make it more robust, mainly for wide and 360-degree panoramas.
 
@@ -1193,8 +1330,8 @@ All these datasets are public! Some of them were from my Ph.D. studies (especial
 
 Below are some samples from the datasets. There are 150+ `panorama` or `image stitching/registration` datasets in total. You can download them in [AutoPanoStitch Stitching Datasets Compilation](https://1drv.ms/f/s!AlFYM4jwmzqrtaBpxVMpJegvN9QVZw?e=UIaYug). Please note that this dataset compilation is more aligned towards the qualitative analysis of the image stitching problem. For quantitative analaysis, I recommend using [Quantitative Image Stitching Datasets](https://github.com/visionxiang/Image-Stitching-Dataset). If I come across any interesting and challenging datasets, I will expand this compilation.
 
-| Type         | Images                                                                 |
-| ------------ | ---------------------------------------------------------------------- |
+| Type         | Images                                                                                 |
+| ------------ | -------------------------------------------------------------------------------------- |
 | CMU          | ![dataset_samples_CMU0](assets/dataset_samples/dataset_samples_CMU0.png)               |
 | Grand Canyon | ![dataset_samples_grandcanyon](assets/dataset_samples/dataset_samples_grandcanyon.png) |
 | Shanghai     | ![dataset_samples_shanghai](assets/dataset_samples/dataset_samples_shanghai.png)       |
@@ -1242,6 +1379,12 @@ Planned for version 4.1.0: image sets with thousands of images, for example from
 
 Also planned for version 4.1.0: saving panoramas in the Large Document Format of Photoshop (`.psb`), which allows up to 300,000 pixels per side, in all versions.
 
+Also planned for version 4.1.0, for more accurate alignment:
+
+* **Full-size refinement:** with `input.panorama.fullSize = true`, the images are aligned at the reduced size, and small errors are magnified with the images. The matched points are to be located again in the original images, followed by one more bundle adjustment.
+* **Lens distortion:** estimate it in the bundle adjustment and correct it in the panorama.
+* **Parallax:** align the overlaps locally, so that fewer objects look broken or appear twice when the camera moved between the shots.
+
 ## Version history
 
 * [AutoPanoStitch release 4.0.0](https://github.com/preethamam/AutoPanoStitch/releases/tag/4.0.0):
@@ -1262,7 +1405,7 @@ Also planned for version 4.1.0: saving panoramas in the Large Document Format of
   * Faster: RANSAC computes its trials in batches (image matching takes 3-6 times less time on larger sets), images are loaded and searched for features in one step, and the block gains of the seams and the filter of global matching are vectorized. With the same feature matches and random numbers, the panoramas are the same as before.
   * Pairwise matching runs on the GPUs (`input.matching.useGPU = true`). It compares all features, so the matches are the same as those of `matchFeatures` with `'Exhaustive'` and do not change between runs; the approximate search missed about 0.5% of them. The matching of 56 images takes 7 s with four GPUs and 16 s with one, instead of 25 s with 32 CPU workers. Without a GPU and for binary features, nothing changes.
   * Bundle adjustment is about three times as fast on large sets with the same result, and several panoramas of one image set are adjusted at the same time.
-  * Sparse bundle adjustment for large panoramas, for every camera motion: only the entries of linked images are stored and solved. The program switches by itself, from 100 images on in Python and C++ and from 1,000 images on in MATLAB, whose full solver is faster. Smaller panoramas use the full matrix as before, with the same result.
+  * Sparse bundle adjustment for large panoramas, for every camera motion: only the entries of linked images are stored and solved. The program switches by itself, from 100 images on in Python and C++ and from 1,000 images on in MATLAB, whose full solver is faster. Smaller panoramas use the full matrix as before, with the same result. See [Bundle adjustment](#bundle-adjustment).
   * `input.parallel.imageSets` stitches several small image sets at the same time (`'auto'` by default; `1`: one after another).
   * Less memory: the workers read the features from a shared temporary file instead of receiving a copy each, original images are kept only for full-size rendering, and every picture is saved and released before the next one is rendered.
   * The image outlines on the annotated panorama follow the border of the warped images pixel by pixel, in all versions. Before, they were smooth lines a little inside of the images. A thicker line grows inwards only, so it never leaves the images. The line width now grows with the panorama in every projection. Panoramas above 715 megapixels are annotated too.
